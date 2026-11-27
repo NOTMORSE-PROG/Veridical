@@ -21,6 +21,8 @@ from alembic import command
 from app import db
 from app.archive.router import router as archive_router
 from app.audit.router import router as audit_router
+from app.auth.access_log import hide_invite_tokens_in_access_log
+from app.auth.router import PUBLIC_INVITE_PATH_PREFIX
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.dashboard.router import router as dashboard_router
@@ -39,6 +41,7 @@ from app.ingest.upload_worker import upload_worker_loop
 from app.library.router import router as library_router
 from app.llm.router import router as llm_router
 from app.ml.embeddings import prefetch_embedding_model
+from app.panel.router import router as panel_router
 from app.pipeline.router import router as pipeline_router
 from app.pipeline.worker import worker_loop
 from app.report.router import (
@@ -248,11 +251,14 @@ app.include_router(ingest_router)
 app.include_router(direct_upload_router)
 app.include_router(library_router)
 app.include_router(llm_router)
+app.include_router(panel_router)
 app.include_router(pipeline_router)
 app.include_router(report_router)
 app.include_router(rubric_router)
 app.include_router(settings_router)
 app.include_router(share_router)
+
+hide_invite_tokens_in_access_log(PUBLIC_INVITE_PATH_PREFIX)
 
 _cors_origins = get_settings().cors_allowed_origins_list
 if _cors_origins:
@@ -297,6 +303,11 @@ async def add_public_share_response_headers(
     if is_public_share:
         for name, value in PUBLIC_SHARE_RESPONSE_HEADERS:
             response.headers[name] = value
+    if request.url.path.startswith(PUBLIC_INVITE_PATH_PREFIX):
+        # The address holds the invite token. Applied here so the refusals
+        # written by the error handler are covered as well as the successes.
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
     # Routing populates endpoint before dependencies or validation can fail.
     # Inspect it after call_next so handled errors use the private policy too.
     endpoint = request.scope.get("endpoint")

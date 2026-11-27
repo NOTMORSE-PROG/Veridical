@@ -10,6 +10,14 @@ migration; membership is validated app-side by SQLAlchemy on every write.
 from enum import StrEnum
 
 
+class AccountRole(StrEnum):
+    """Who an account is (F9). An instructor runs checks and owns the
+    panelists they invite; a panelist only reaches the panel screens."""
+
+    instructor = "instructor"
+    panelist = "panelist"
+
+
 class CriterionType(StrEnum):
     """F3.1 criterion router: deterministic rule vs AI grading vs (BUG-092)
     not checkable from the document at all."""

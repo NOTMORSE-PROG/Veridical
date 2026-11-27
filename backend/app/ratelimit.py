@@ -33,6 +33,7 @@ def _get_limiter(settings: Settings, scope: str) -> LoginRateLimiter:
         limiter = LoginRateLimiter(
             max_attempts=_max_attempts_for(settings, scope),
             window_seconds=settings.action_rate_limit_window_seconds,
+            max_keys=settings.rate_limit_max_tracked_keys,
         )
         _limiters[scope] = limiter
     return limiter

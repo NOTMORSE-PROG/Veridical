@@ -48,6 +48,7 @@ EXPECTED_TABLES = {
     "library_entry",  # V-077 (migration 0037)
     "upload_attempt",  # V-081 (migration 0044)
     "flag_stat_correction",  # V-105 (migration 0056)
+    "account_invite",  # V-100 (migration 0054)
 }
 
 

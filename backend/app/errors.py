@@ -60,6 +60,22 @@ class UnauthenticatedError(VeridicalError):
     code = "unauthenticated"
 
 
+class ForbiddenError(VeridicalError):
+    """Signed in, but this account's role may not use the route: a panelist
+    asking for an instructor screen, or the reverse. Distinct from
+    `unauthenticated` so the client does not send them to sign in again."""
+
+    code = "forbidden"
+
+
+class InviteInvalidError(VeridicalError):
+    """An invite link that cannot be used. Unknown, spent, withdrawn and
+    expired links all raise this with the same message, so the answer says
+    nothing about which links exist."""
+
+    code = "invite_invalid"
+
+
 class NotFoundError(VeridicalError):
     """The requested resource (rubric, manuscript, ...) doesn't exist —
     user-fixable (bad id, stale link), never a generic 500."""
@@ -74,6 +90,12 @@ class ConflictError(VeridicalError):
     mutation."""
 
     code = "conflict"
+
+
+class EmailInUseError(ConflictError):
+    """Another account already signs in with this address."""
+
+    code = "email_in_use"
 
 
 class RubricLockedError(ConflictError):
@@ -234,6 +256,9 @@ HTTP_STATUS: dict[str, int] = {
     "quota_exhausted": 429,
     "api_down": 502,
     "unauthenticated": 401,
+    "forbidden": 403,
+    "invite_invalid": 410,
+    "email_in_use": 409,
     "not_found": 404,
     "conflict": 409,
     "rubric_locked": 409,

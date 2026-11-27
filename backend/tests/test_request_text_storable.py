@@ -84,11 +84,16 @@ def _text_inputs():
 
 
 # Passwords are only ever hashed, never stored or compared as text, so they
-# stay plain str: refusing one would lock out an account for no reason.
+# stay plain str: refusing one would lock out an account for no reason. An
+# invite token is likewise only hashed, and a malformed one must get the
+# same answer as any other link that does not work.
 NOT_STORED = {
     ("POST /auth/login", "password"),
     ("POST /auth/password", "current_password"),
     ("POST /auth/password", "new_password"),
+    ("POST /auth/invite/{token}", "password"),
+    ("GET /auth/invite/{token}", "token"),
+    ("POST /auth/invite/{token}", "token"),
 }
 TEXT_INPUTS = [row for row in _text_inputs() if (row[0], row[2]) not in NOT_STORED]
 
