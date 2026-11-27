@@ -188,6 +188,24 @@ class ActorContextChangedError(VeridicalError):
     code = "actor_context_changed"
 
 
+class StatCorrectionInvalidError(VeridicalError):
+    """A corrected statistic the instructor entered cannot be used (not a
+    finite number, outside its range, or nothing changed); `details.fields`
+    names each rejected value and why. Nothing was saved."""
+
+    code = "stat_correction_invalid"
+
+    def __init__(self, message: str, fields: list[dict[str, str]]) -> None:
+        super().__init__(message)
+        self.details = {"fields": fields}
+
+
+class StatCorrectionUnavailableError(ConflictError):
+    """This finding has no values that can be corrected and rechecked."""
+
+    code = "stat_correction_unavailable"
+
+
 class ReportExportUnavailableError(VeridicalError):
     """Saved text cannot be rendered faithfully; the assessment is unaffected."""
 
@@ -232,6 +250,8 @@ HTTP_STATUS: dict[str, int] = {
     "actor_context_changed": 409,
     "invalid_api_key": 422,
     "report_export_unavailable": 422,
+    "stat_correction_invalid": 422,
+    "stat_correction_unavailable": 409,
     "source_read_unavailable": 503,
     # A rubric-decomposition parse that failed schema validation (V-010) —
     # user-actionable (re-review/re-upload); V-011 wraps this in a retry
