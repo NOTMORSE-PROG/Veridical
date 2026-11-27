@@ -173,7 +173,8 @@ async def library_record_refs(
     active entry is named by its own label, every other record by its number
     only. A record that is no longer an active entry gets the number too, so
     nothing about a removed or another account's manuscript is disclosed here
-    that the Library itself would not show."""
+    that the Library itself would not show. `is_own` follows ownership alone:
+    a record the requester removed, or one still pending, is still theirs."""
     refs = {
         manuscript_id: LibraryRecordRefOut(
             manuscript_id=manuscript_id,
@@ -186,20 +187,22 @@ async def library_record_refs(
     if not manuscript_ids:
         return refs
     rows = await session.execute(
-        select(LibraryEntry, Manuscript)
-        .join(Manuscript, Manuscript.id == LibraryEntry.manuscript_id)
-        .where(
-            Manuscript.id.in_(manuscript_ids),
-            LibraryEntry.status == LibraryEntryStatus.active,
-        )
+        select(Manuscript, LibraryEntry)
+        .outerjoin(LibraryEntry, LibraryEntry.manuscript_id == Manuscript.id)
+        .where(Manuscript.id.in_(manuscript_ids))
     )
-    for entry, manuscript in rows:
+    for manuscript, entry in rows:
         is_own = manuscript.instructor_id == instructor_id
+        in_library = entry is not None and entry.status == LibraryEntryStatus.active
         refs[manuscript.id] = LibraryRecordRefOut(
             manuscript_id=manuscript.id,
-            label=_own_label(entry, manuscript) if is_own else _record_label(manuscript.id),
+            label=(
+                _own_label(entry, manuscript)
+                if is_own and in_library
+                else _record_label(manuscript.id)
+            ),
             is_own=is_own,
-            in_library=True,
+            in_library=in_library,
         )
     return refs
 

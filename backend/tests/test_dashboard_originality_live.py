@@ -255,7 +255,13 @@ async def test_empty_account_returns_zeros_not_an_error(session_factory):
         "compared_against_max": None,
     }
     assert overview.not_included.total == 0
-    assert _band_counts(overview) == {"none": 0, "low": 0, "medium": 0, "high": 0}
+    assert _band_counts(overview) == {
+        "none": 0,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "not_compared": 0,
+    }
     assert overview.by_program == [] and overview.top_matched_records == []
     assert overview.manuscripts.items == [] and overview.manuscripts.total == 0
 
@@ -278,7 +284,8 @@ async def test_no_library_puts_every_manuscript_in_nothing_to_compare(session_fa
     # No comparison ran, so there is no "compared against N" to report.
     assert summary.library.compared_against_min is None
     assert summary.library.records_now == 0
-    assert _band_counts(overview)["none"] == 3
+    assert _band_counts(overview)["not_compared"] == 3
+    assert _band_counts(overview)["none"] == 0
 
 
 async def test_scope_reasons_follow_what_the_check_recorded(session_factory):
@@ -372,12 +379,20 @@ async def test_mixed_levels_and_states_are_counted_once_each(session_factory):
     }
     assert by_level["literal_overlap"].total == by_level["same_work"].total == 1
 
-    assert _band_counts(overview) == {"none": 2, "low": 1, "medium": 0, "high": 1}
+    # The lead about the same work lifts "Again" to High with no passages.
+    assert _band_counts(overview) == {
+        "none": 1,
+        "low": 1,
+        "medium": 0,
+        "high": 2,
+        "not_compared": 0,
+    }
     assert [(b.band.value, b.min_passages, b.max_passages) for b in overview.distribution] == [
         ("none", 0, 0),
         ("low", 1, 1),
         ("medium", 2, 3),
         ("high", 4, None),
+        ("not_compared", None, None),
     ]
 
     rows = {row.manuscript_id: row for row in overview.manuscripts.items}
@@ -403,6 +418,122 @@ async def test_mixed_levels_and_states_are_counted_once_each(session_factory):
     assert [(r.record.manuscript_id, r.manuscripts) for r in overview.top_matched_records] == [
         (source.id, 2)
     ]
+
+
+async def test_a_whole_document_or_section_finding_lifts_the_band(session_factory):
+    async with session_factory() as session:
+        owner = await _instructor(session, "floors")
+        source = await _library_record(session, owner, "Source")
+        cases = {
+            "WholeDocument": [_flag("reuse_exact_duplicate", source.id)],
+            "Confirmed": [_flag("reuse_exact_duplicate_chapter", source.id, state="confirmed")],
+            "Section": [_flag("reuse_high_similarity_chapter", source.id)],
+            "SameWork": [_flag("reuse_same_instructor_resubmission", source.id)],
+            "OnePassage": [_flag("reuse_literal_overlap_passage", source.id)],
+            # A set-aside finding never lifts the band.
+            "SetAside": [_flag("reuse_exact_duplicate", source.id, state="set_aside")],
+            # The higher of the passage count and the finding's floor wins.
+            "ManyPassages": [
+                _flag("reuse_high_similarity", source.id),
+                *_passages(4, source.id),
+            ],
+        }
+        for label, flags in cases.items():
+            await _checked(session, owner, label, flags)
+        overview = await get_originality_overview(session, owner.id, settings=_bands(2, 4))
+
+    rows = {row.group_label: row for row in overview.manuscripts.items}
+    assert {label: row.band.value for label, row in rows.items()} == {
+        "WholeDocument": "high",
+        "Confirmed": "high",
+        "Section": "medium",
+        "SameWork": "high",
+        "OnePassage": "low",
+        "SetAside": "none",
+        "ManyPassages": "high",
+    }
+    assert rows["WholeDocument"].matched_passage_count == 0
+    assert rows["WholeDocument"].highest_level.level == "exact_duplicate"
+    assert rows["WholeDocument"].band_label == "High"
+    assert _band_counts(overview) == {
+        "none": 1,
+        "low": 1,
+        "medium": 1,
+        "high": 4,
+        "not_compared": 0,
+    }
+
+
+async def test_nothing_to_compare_is_not_compared_never_band_none(session_factory):
+    async with session_factory() as session:
+        owner = await _instructor(session, "notcompared")
+        source = await _library_record(session, owner, "Source")
+        await _checked(session, owner, "EmptyLibrary", detail=EMPTY_LIBRARY)
+        await _checked(session, owner, "NoText", detail={"comparison_ran": False})
+        await _checked(session, owner, "Clean")
+        await _checked(session, owner, "OnePassage", _passages(1, source.id))
+        await _checked(session, owner, "Several", _passages(2, source.id))
+        await _checked(session, owner, "Whole", [_flag("reuse_exact_duplicate", source.id)])
+        # No text was compared, but the same file was found in the
+        # instructor's own Library: the lead still places the manuscript.
+        await _checked(
+            session,
+            owner,
+            "SameFile",
+            [_flag("reuse_same_instructor_resubmission", source.id)],
+            detail={"comparison_ran": False, "archive_size_n": 1},
+        )
+        settings = _bands(2, 4)
+        overview = await get_originality_overview(session, owner.id, settings=settings)
+        by_filter = {}
+        for band in OriginalityBand:
+            filtered = await get_originality_overview(
+                session, owner.id, settings=settings, band=band, sort=OriginalitySort.group_asc
+            )
+            by_filter[band.value] = [row.group_label for row in filtered.manuscripts.items]
+            assert filtered.manuscripts.total == len(by_filter[band.value])
+            assert all(row.band == band for row in filtered.manuscripts.items)
+
+    assert by_filter == {
+        "none": ["Clean"],
+        "low": ["OnePassage"],
+        "medium": ["Several"],
+        "high": ["SameFile", "Whole"],
+        "not_compared": ["EmptyLibrary", "NoText"],
+    }
+    assert _band_counts(overview) == {
+        "none": 1,
+        "low": 1,
+        "medium": 1,
+        "high": 2,
+        "not_compared": 2,
+    }
+    last = overview.distribution[-1]
+    assert (last.band.value, last.label) == ("not_compared", "Not compared")
+    assert (last.min_passages, last.max_passages) == (None, None)
+    rows = {row.group_label: row for row in overview.manuscripts.items}
+    assert rows["EmptyLibrary"].band_label == "Not compared"
+    assert overview.summary.nothing_to_compare.total == 3
+
+
+async def test_a_legacy_result_with_findings_counts_as_compared(session_factory):
+    async with session_factory() as session:
+        owner = await _instructor(session, "legacy")
+        source = await _library_record(session, owner, "Source")
+        await _checked(session, owner, "WithFindings", _passages(1, source.id), detail={})
+        await _checked(
+            session, owner, "AllSetAside", _passages(1, source.id, state="set_aside"), detail={}
+        )
+        await _checked(session, owner, "Bare", detail={})
+        overview = await get_originality_overview(session, owner.id, settings=_bands(2, 4))
+
+    summary = overview.summary
+    assert summary.manuscripts_checked == 3
+    # Only the result with no finding at all is filed as not recorded.
+    assert _reasons(summary.nothing_to_compare) == {"not_recorded": 1}
+    assert summary.compared == 2
+    rows = {row.group_label: row.band.value for row in overview.manuscripts.items}
+    assert rows == {"WithFindings": "low", "AllSetAside": "none", "Bare": "not_compared"}
 
 
 async def test_dismissed_findings_are_set_aside_never_open(session_factory):
@@ -492,11 +623,12 @@ async def test_another_instructors_manuscripts_and_records_stay_private(session_
     }
     assert records[own_record.id].record.label == "My earlier capstone"
     assert records[own_record.id].record.is_own is True
-    # A record that left the Library keeps only its number.
+    # A record that left the Library keeps only its number, and is still
+    # marked as the instructor's own.
     assert records[removed_record.id].record.model_dump() == {
         "manuscript_id": removed_record.id,
         "label": f"Library record #{removed_record.id}",
-        "is_own": False,
+        "is_own": True,
         "in_library": False,
     }
     # The other account's seven findings never raise this account's counts.
@@ -523,6 +655,10 @@ async def test_excluded_manuscripts_are_counted_with_their_reason(session_factor
         no_result = await _manuscript(session, owner, "NoResult")
         await _run(session, no_result)
         await _manuscript(session, owner, "NeverChecked")
+        # Both dismissed and purged: counted once, as dismissed from the desk.
+        await _checked(
+            session, owner, "Both", _passages(3, source.id), dismissed_at=now, purged_at=now
+        )
         failed = await _manuscript(session, owner, "FailedRun")
         await _run(session, failed, status=CheckRunStatus.failed)
         overview = await get_originality_overview(session, owner.id)
@@ -531,16 +667,16 @@ async def test_excluded_manuscripts_are_counted_with_their_reason(session_factor
     assert overview.summary.findings.total == 1
     assert overview.manuscripts.total == 1
     assert overview.top_matched_records[0].findings == 1
-    assert overview.not_included.total == 5
+    assert overview.not_included.total == 6
     assert _reasons(overview.not_included) == {
         "purged": 1,
-        "dismissed_from_desk": 1,
+        "dismissed_from_desk": 2,
         "no_originality_result": 1,
         "no_completed_check": 2,
     }
     assert all(reason.label != "Reason not recorded" for reason in overview.not_included.reasons)
     # Library submissions are not check uploads, so they appear nowhere here.
-    assert overview.summary.manuscripts_checked + overview.not_included.total == 6
+    assert overview.summary.manuscripts_checked + overview.not_included.total == 7
 
 
 async def test_list_is_paginated_sorted_and_filtered(session_factory):
@@ -635,7 +771,13 @@ async def test_list_is_paginated_sorted_and_filtered(session_factory):
         # A filter narrows the list only; the charts keep describing the account.
         assert filtered.manuscripts.total == 1
         assert filtered.summary.manuscripts_checked == 5
-        assert _band_counts(filtered) == {"none": 1, "low": 1, "medium": 2, "high": 1}
+        assert _band_counts(filtered) == {
+            "none": 1,
+            "low": 1,
+            "medium": 2,
+            "high": 1,
+            "not_compared": 0,
+        }
         assert [
             (p.program, p.manuscripts_checked, p.manuscripts_with_open_findings)
             for p in filtered.by_program
@@ -702,7 +844,7 @@ async def test_statement_count_does_not_grow_with_manuscripts(session_factory, e
     small_count = await count_for(small.id)
     large_count = await count_for(large.id)
     assert large_count == small_count
-    assert small_count <= 7
+    assert small_count <= 6
 
 
 def test_band_floors_must_be_in_order():

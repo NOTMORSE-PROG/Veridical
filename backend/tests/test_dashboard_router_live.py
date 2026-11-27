@@ -149,8 +149,20 @@ def test_originality_overview_is_zeros_and_bands_for_a_fresh_instructor(logged_i
     assert body["summary"]["nothing_to_compare"] == {"total": 0, "reasons": []}
     assert body["summary"]["findings"] == {"total": 0, "open": 0, "confirmed": 0, "set_aside": 0}
     assert body["not_included"] == {"total": 0, "reasons": []}
-    assert [band["band"] for band in body["distribution"]] == ["none", "low", "medium", "high"]
-    assert [band["label"] for band in body["distribution"]] == ["None", "Low", "Medium", "High"]
+    assert [band["band"] for band in body["distribution"]] == [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "not_compared",
+    ]
+    assert [band["label"] for band in body["distribution"]] == [
+        "None",
+        "Low",
+        "Medium",
+        "High",
+        "Not compared",
+    ]
     settings = get_settings()
     assert body["distribution"][3]["min_passages"] == (
         settings.originality_overview_high_min_passages

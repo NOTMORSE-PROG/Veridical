@@ -62,6 +62,10 @@ class _Level:
     # work: that is a resubmission question, so its record is not listed as a
     # matched source.
     names_matched_record: bool
+    # A finding of one of `floor_kinds` that was not set aside puts the
+    # manuscript in at least `floor_band`, however few passages matched.
+    floor_band: OriginalityBand | None = None
+    floor_kinds: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=1)
@@ -81,8 +85,11 @@ def _levels() -> tuple[_Level, ...]:
             label=level["label"],
             kinds=tuple(level["kinds"]),
             names_matched_record=level["names_matched_record"],
+            floor_band=OriginalityBand(floor["band"]) if floor else None,
+            floor_kinds=tuple(floor["kinds"]) if floor else (),
         )
         for level in copy["levels"]
+        for floor in (level.get("band_floor"),)
     )
     other = copy["other_level"]
     return (*listed, _Level(other["key"], other["label"], (), True))
@@ -99,7 +106,16 @@ def _reason_counts(counts: dict[str, int], labels: dict[str, str]) -> ReasonCoun
     )
 
 
-def _band_floors(settings: Settings) -> dict[OriginalityBand, tuple[int, int | None]]:
+# The steps of the scale, lowest first; a step's position is its rank.
+_SCALE = (
+    OriginalityBand.none,
+    OriginalityBand.low,
+    OriginalityBand.medium,
+    OriginalityBand.high,
+)
+
+
+def _passage_ranges(settings: Settings) -> dict[OriginalityBand, tuple[int | None, int | None]]:
     medium = settings.originality_overview_medium_min_passages
     high = settings.originality_overview_high_min_passages
     return {
@@ -107,6 +123,7 @@ def _band_floors(settings: Settings) -> dict[OriginalityBand, tuple[int, int | N
         OriginalityBand.low: (1, medium - 1),
         OriginalityBand.medium: (medium, high - 1),
         OriginalityBand.high: (high, None),
+        OriginalityBand.not_compared: (None, None),
     }
 
 
@@ -188,6 +205,20 @@ def _manuscript_rows(
             )
             .filter(Flag.overridden.is_(False))
             .label("top_level"),
+            func.count().label("findings"),
+            # A set-aside finding never lifts the band.
+            func.max(
+                case(
+                    *(
+                        (kind.in_(level.floor_kinds), _SCALE.index(level.floor_band))
+                        for level in levels
+                        if level.floor_band is not None
+                    ),
+                    else_=0,
+                )
+            )
+            .filter(Flag.overridden.is_(False))
+            .label("floor_rank"),
             *(
                 func.count()
                 .filter(_level_filter(level, listed_kinds), states[state])
@@ -212,7 +243,16 @@ def _manuscript_rows(
             func.coalesce(coverage, detail["not_compared_reason"].astext, literal("no_text")),
         ),
         (coverage == "no_comparison_archive", literal("no_comparison_archive")),
-        (and_(comparison_ran.is_(None), archive_size_text.is_(None)), literal("not_recorded")),
+        # Nothing saved about scope. With findings the comparison clearly
+        # ran, so only a result without any is filed as not recorded.
+        (
+            and_(
+                comparison_ran.is_(None),
+                archive_size_text.is_(None),
+                func.coalesce(flag_counts.c.findings, 0) == 0,
+            ),
+            literal("not_recorded"),
+        ),
         # Results saved before the check recorded a coverage reason.
         (
             and_(
@@ -233,11 +273,20 @@ def _manuscript_rows(
     matched_passages = func.coalesce(flag_counts.c.matched_passages, 0)
     medium = settings.originality_overview_medium_min_passages
     high = settings.originality_overview_high_min_passages
+    passage_rank = case(
+        (matched_passages >= high, _SCALE.index(OriginalityBand.high)),
+        (matched_passages >= medium, _SCALE.index(OriginalityBand.medium)),
+        (matched_passages >= 1, _SCALE.index(OriginalityBand.low)),
+        else_=_SCALE.index(OriginalityBand.none),
+    )
+    # The higher of the passage count and the strongest finding's floor.
+    rank = func.greatest(passage_rank, func.coalesce(flag_counts.c.floor_rank, 0))
     band = case(
-        (matched_passages >= high, OriginalityBand.high.value),
-        (matched_passages >= medium, OriginalityBand.medium.value),
-        (matched_passages >= 1, OriginalityBand.low.value),
-        else_=OriginalityBand.none.value,
+        # Nothing to compare against and nothing found is its own answer, not
+        # the bottom of the scale. A lead found anyway (the same file already
+        # in the instructor's Library, say) still places the manuscript.
+        (and_(nothing_reason.is_not(None), rank == 0), OriginalityBand.not_compared.value),
+        *((rank == index, each.value) for index, each in enumerate(_SCALE)),
     )
     scope = case(
         (Manuscript.dismissed_at.is_not(None), "dismissed_from_desk"),
@@ -432,12 +481,12 @@ async def get_originality_overview(
         OriginalitySort.group_asc: (func.lower(rows.c.group_label).asc(),),
         OriginalitySort.newest: (),
     }[sort]
-    total = await session.scalar(select(func.count()).select_from(rows).where(*filters))
     page_rows = (
         (
             await session.execute(
                 select(
                     rows,
+                    func.count().over().label("total"),
                     open_total.label("open"),
                     _state_total(rows, "confirmed").label("confirmed"),
                     _state_total(rows, "set_aside").label("set_aside"),
@@ -451,6 +500,13 @@ async def get_originality_overview(
         .mappings()
         .all()
     )
+    if page_rows:
+        total = page_rows[0]["total"]
+    elif page == 1:
+        total = 0
+    else:
+        # A page past the end has no row to carry the count.
+        total = await session.scalar(select(func.count()).select_from(rows).where(*filters))
 
     row_records: dict[int, list[tuple[int, int]]] = {}
     result_ids = [row["result_id"] for row in page_rows]
@@ -484,7 +540,7 @@ async def get_originality_overview(
         | {matched_id for records in row_records.values() for matched_id, _ in records},
     )
 
-    floors = _band_floors(settings)
+    floors = _passage_ranges(settings)
     band_labels = copy["bands"]
     state_totals = {
         state: sum(level_counts[level.key][state] for level in levels) for state in _STATES

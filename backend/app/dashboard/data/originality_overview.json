@@ -3,7 +3,8 @@
     "none": "None",
     "low": "Low",
     "medium": "Medium",
-    "high": "High"
+    "high": "High",
+    "not_compared": "Not compared"
   },
   "levels": [
     {
@@ -14,13 +15,22 @@
         "reuse_exact_duplicate_chapter",
         "reuse_exact_duplicate_passage"
       ],
-      "names_matched_record": true
+      "names_matched_record": true,
+      "band_floor": {
+        "band": "high",
+        "kinds": [
+          "reuse_exact_duplicate",
+          "reuse_exact_duplicate_chapter",
+          "reuse_exact_duplicate_passage"
+        ]
+      }
     },
     {
       "key": "literal_overlap",
       "label": "Shared contiguous wording",
       "kinds": ["reuse_literal_overlap_passage"],
-      "names_matched_record": true
+      "names_matched_record": true,
+      "band_floor": null
     },
     {
       "key": "high_similarity",
@@ -30,13 +40,21 @@
         "reuse_high_similarity_chapter",
         "reuse_high_similarity_passage"
       ],
-      "names_matched_record": true
+      "names_matched_record": true,
+      "band_floor": {
+        "band": "medium",
+        "kinds": ["reuse_high_similarity", "reuse_high_similarity_chapter"]
+      }
     },
     {
       "key": "same_work",
       "label": "Possible other upload of the same work",
       "kinds": ["reuse_same_instructor_resubmission"],
-      "names_matched_record": false
+      "names_matched_record": false,
+      "band_floor": {
+        "band": "high",
+        "kinds": ["reuse_same_instructor_resubmission"]
+      }
     }
   ],
   "other_level": {

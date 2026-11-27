@@ -47,13 +47,19 @@ class DashboardStats(BaseModel):
 
 
 class OriginalityBand(StrEnum):
-    """How many of a manuscript's passages match a Library record, as a band.
-    The cut-offs are settings; the response carries them beside each band."""
+    """How much of a manuscript matches Library records, as a band: the
+    higher of its matched-passage count (cut-offs are settings, carried beside
+    each band) and the floor its strongest finding sets (a data file).
+
+    `not_compared` is not a step on that scale. It marks a manuscript whose
+    check had nothing to compare against and found nothing, so it can never
+    be read as "compared, no matches"."""
 
     none = "none"
     low = "low"
     medium = "medium"
     high = "high"
+    not_compared = "not_compared"
 
 
 class OriginalitySort(StrEnum):
@@ -121,9 +127,11 @@ class OriginalitySummary(BaseModel):
 class OriginalityBandCount(BaseModel):
     band: OriginalityBand
     label: str
-    # Matched passages that put a manuscript in this band; no upper bound on
-    # the last band.
-    min_passages: int
+    # Matched passages that put a manuscript in this band on their own; no
+    # upper bound on High. A finding of a strong enough kind can also lift a
+    # manuscript into Medium or High with fewer passages. Both are None for
+    # "not compared", which is not decided by a count.
+    min_passages: int | None
     max_passages: int | None
     manuscripts: int
 
