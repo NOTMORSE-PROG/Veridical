@@ -11,11 +11,16 @@ import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ProcessStatus } from "../ui/ProcessStatus";
 import { useCancelCheckRun, useCheckRun } from "./useCheckRun";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
+import { ProcessStepper } from "../ui/ProcessStepper";
+import { buildProcessSteps } from "../domain/processSteps";
+import { workspaceStepPath } from "../report/reviewStep";
 
 const STAGE_ORDER = [
-  { key: "ingesting", label: "Ingestion" },
-  { key: "structural", label: "Structural checks" },
-  { key: "semantic", label: "AI grading" },
+  { key: "ingesting", label: "Preparing the manuscript" },
+  { key: "structural", label: "Structure checks" },
+  { key: "semantic", label: "Criteria grading" },
   { key: "integrity", label: "Integrity checks" },
   { key: "aggregating", label: "Readiness report" },
 ] as const;
@@ -130,6 +135,20 @@ const STAGE_MARKS: Record<StageState, string> = {
   skipped: "-",
 };
 
+// A check exists only for a confirmed rubric and a prepared manuscript, so
+// those two steps are done. What review still needs is not known here; the
+// review workspace states it.
+function processSteps(run: CheckRun) {
+  return buildProcessSteps({
+    rubric: { confirmed: true, href: "/rubric" },
+    manuscript: { state: "ready", href: "/dashboard" },
+    check: { status: run.status, href: `/checks/${run.id}` },
+    review: { href: run.status === "done" ? `/report/${run.id}/document` : undefined },
+    panel: null,
+    result: { decision: null, href: run.status === "done" ? workspaceStepPath(run.id, "decision") : undefined },
+  });
+}
+
 function manuscriptLabel(run: CheckRun): string {
   return manuscriptIdentity(run.manuscript_group_label ?? `Manuscript #${run.manuscript_id}`, run.manuscript_original_filename).primary;
 }
@@ -157,17 +176,22 @@ export function CheckProgressPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-check-progress">
-      <header className="signal-route-header signal-check-progress__header">
-        <div>
-          <nav aria-label="Breadcrumb"><ReviewDeskReturnLink fallback="/dashboard?queue=checking">Review Desk</ReviewDeskReturnLink><span aria-hidden="true">/</span><span>Check progress</span></nav>
-          <p className="signal-eyebrow">Manuscript check</p>
-          <h1 ref={headingRef} tabIndex={-1}>Check progress</h1>
-          <p className="signal-route-header__intro">Follow the recorded stages. Leaving this page does not cancel the check.</p>
-        </div>
-        {run && summary && (summary.kind === "current" || summary.kind === "blocked" || summary.kind === "cancelling"
-          ? <span className={`signal-process-status signal-process-status--${summary.kind === "current" ? "running" : "attention"}`}>{summary.title}</span>
-          : <ProcessStatus status={run.status} />)}
-      </header>
+      <PageHeader
+        title="Check progress"
+        headingRef={headingRef}
+        breadcrumb={[
+          <ReviewDeskReturnLink key="parent" fallback="/dashboard?queue=checking">Manuscripts</ReviewDeskReturnLink>,
+          run ? manuscriptLabel(run) : "Check progress",
+        ]}
+        meta={run && <>
+          <span>{run.manuscript_original_filename ?? "Filename unavailable"}</span>
+          <span>Check {run.id}</span>
+          {summary && (summary.kind === "current" || summary.kind === "blocked" || summary.kind === "cancelling"
+            ? <span className={`signal-process-status signal-process-status--${summary.kind === "current" ? "running" : "attention"}`}>{summary.title}</span>
+            : <ProcessStatus status={run.status} />)}
+        </>}
+        actions={<ReviewDeskReturnLink className="signal-button signal-button--secondary" fallback="/dashboard?queue=checking">Back to Manuscripts</ReviewDeskReturnLink>}
+      />
 
       <p role="status" aria-atomic="true" className="signal-live-region">{announcement}</p>
 
@@ -177,6 +201,9 @@ export function CheckProgressPage() {
         <Alert title="Could not load this check's progress" tone="error" role="alert"><Button variant="secondary" onClick={() => refetch()}>Try again</Button></Alert>
       ) : (
         <>
+          <Panel label="Where this manuscript stands" bodyClassName="signal-check-progress__process" flow="none">
+            <ProcessStepper steps={processSteps(run)} density="full" />
+          </Panel>
 
 
           {summary?.kind === "queued" && <Alert title="Waiting to start" tone="info">Your check is saved and waiting to start. Checks share capacity across instructors, so start order can change. A start time is not available. You can leave this page and return later.</Alert>}
@@ -187,7 +214,7 @@ export function CheckProgressPage() {
 
           <div className="signal-check-layout">
           <section className="signal-check-pipeline" aria-labelledby="pipeline-heading">
-            <div className="signal-section-heading"><div><p className="signal-section-kicker">Check stages</p><h2 id="pipeline-heading">Recorded progress</h2></div><p>Completed work remains traceable even if this run stops.</p></div>
+            <div className="signal-section-heading"><div><h2 id="pipeline-heading">Stages</h2></div><p>Completed work remains traceable even if this run stops.</p></div>
             <ol className="signal-check-track">
               {STAGE_ORDER.map(({ key, label }) => toStage(run, key, label, summary!)).map((stage) => (
                 <li key={stage.id} className={`signal-check-stage signal-check-stage--${stage.state}`} aria-current={stage.state === "running" || stage.state === "blocked" ? "step" : undefined}>
@@ -200,10 +227,10 @@ export function CheckProgressPage() {
           </section>
           <div className="signal-check-context">
           <section className="signal-check-identity" aria-labelledby="check-manuscript-heading">
-            <div><p className="signal-section-kicker">Manuscript</p><h2 id="check-manuscript-heading">{manuscriptLabel(run)}</h2><p className="signal-check-filename">{run.manuscript_original_filename ?? "Filename unavailable"}</p></div>
+            <div><h2 id="check-manuscript-heading">{manuscriptLabel(run)}</h2><p className="signal-check-filename">{run.manuscript_original_filename ?? "Filename unavailable"}</p></div>
             <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>Required format</dt><dd>{run.rubric_title ?? "Active format"}</dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
           </section>
-          {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><p className="signal-section-kicker">Next: Review</p><h2 id="check-complete-heading">Review available</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals before you make a final decision.</p></div><ActionLink to={`/report/${run.id}/document`} variant="brand">Open manuscript review</ActionLink></section>}
+          {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><h2 id="check-complete-heading">Check finished</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals before you make a final decision.</p></div><ActionLink to={`/report/${run.id}/document`} variant="brand">Review</ActionLink></section>}
           </div>
           </div>
 
@@ -216,8 +243,8 @@ export function CheckProgressPage() {
 
 
           <div className="signal-check-actions">
-            <ReviewDeskReturnLink fallback="/dashboard?queue=checking" variant="quiet">Back to Review Desk</ReviewDeskReturnLink>
-            {ACTIVE_STATUSES.has(run.status) && <Button variant="danger" disabled={Boolean(run.cancel_requested_at)} onClick={() => {
+            {/* Stopping a check is never the heaviest control on the page. */}
+            {ACTIVE_STATUSES.has(run.status) && <Button variant="danger-outline" disabled={Boolean(run.cancel_requested_at)} onClick={() => {
               if (!cancel.isPending || cancellationReturnRun.current !== id) cancellationReturnRun.current = null;
               setShowCancel(true);
             }}>{run.cancel_requested_at ? "Cancellation requested" : "Cancel check"}</Button>}

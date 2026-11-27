@@ -1,6 +1,6 @@
 import type { LinkProps } from "react-router";
 import { WorkflowLink } from "../routing/WorkflowLink";
-import { cx } from "../components/cx";
+import { cx } from "./cx";
 
 interface ActionLinkProps extends Omit<LinkProps, "className"> {
   className?: string;

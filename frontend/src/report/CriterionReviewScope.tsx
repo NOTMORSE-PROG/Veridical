@@ -270,7 +270,7 @@ export function CriterionReviewProvider({ checkRunId, instructorId, children }: 
     {blocker.state === "blocked" && <Dialog
       title={exitKind.current === "drafts" ? "Leave this review with unsaved changes?"
         : exitKind.current === "revisionUnknown" ? "Leave with an unconfirmed revision save?" : "Stay in this review"}
-      initialFocusTitle onClose={() => blocker.reset()}
+      initialFocus="title" onClose={() => blocker.reset()}
       actions={<>
         <Button variant="secondary" onClick={() => blocker.reset()}>Keep reviewing</Button>
         {exitKind.current === "revisionUnknown" && <Button variant="danger" disabled={!revisions.canStop()} onClick={() => {

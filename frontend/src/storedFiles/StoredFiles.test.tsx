@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaginatedStoredFiles, StoredFileOut } from "../api/types";
-import { SIGNAL_NAVIGATION } from "../config/signalRoutes";
+import { HISTORY_SECTIONS, SIGNAL_NAVIGATION } from "../config/signalRoutes";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { StoredFilesPage } from "./StoredFiles";
 
@@ -90,11 +90,11 @@ function rowFor(name: string): HTMLElement {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Stored files (V-078)", () => {
-  it("is in the workspace navigation, named as stored files and not as the Library", () => {
-    const item = SIGNAL_NAVIGATION.find((route) => route.to === "/stored-files");
-    expect(item?.label).toBe("Stored files");
-    expect(item?.matches("/stored-files")).toBe(true);
+  it("is reached under History in the navigation, named as stored files and not as the Library", () => {
+    const item = SIGNAL_NAVIGATION.find((route) => route.matches("/stored-files"));
+    expect(item?.label).toBe("History");
     expect(item?.matches("/library")).toBe(false);
+    expect(HISTORY_SECTIONS.find((section) => section.to === "/stored-files")?.label).toBe("Stored files");
   });
 
   it("lists each upload with its stored file state and no report content", async () => {
@@ -116,7 +116,7 @@ describe("Stored files (V-078)", () => {
     expect(within(deleted).queryByRole("button", { name: "Delete stored file" })).not.toBeInTheDocument();
 
     const dismissed = rowFor("broken.docx");
-    expect(within(dismissed).getByText(/Removed from the Review Desk on .*VERIDICAL kept the record\./)).toBeInTheDocument();
+    expect(within(dismissed).getByText(/Removed from Manuscripts on .*VERIDICAL kept the record\./)).toBeInTheDocument();
     expect(within(dismissed).getByText("Upload preparation failed")).toBeInTheDocument();
 
     expect(within(rowFor("legacy.pdf")).getByText(/Also in the Library/)).toBeInTheDocument();
@@ -132,12 +132,12 @@ describe("Stored files (V-078)", () => {
     expect(within(row).getByRole("link", { name: "Open check progress" })).toHaveAttribute("href", "/checks/45");
   });
 
-  it("explains an empty page and points back to the Review Desk", async () => {
+  it("explains an empty page and points back to Manuscripts", async () => {
     vi.stubGlobal("fetch", archiveFetch([]));
     renderWithProviders(<StoredFilesPage />, { route: "/stored-files" });
 
     expect(await screen.findByRole("heading", { name: "No stored files" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to the Review Desk" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("link", { name: "Go to Manuscripts" })).toHaveAttribute("href", "/dashboard");
   });
 
   it("confirms what is deleted and kept, then announces the result and focuses the row", async () => {

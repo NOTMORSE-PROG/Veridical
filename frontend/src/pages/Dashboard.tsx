@@ -1,4 +1,4 @@
-// V-073 screen 4b/4e — Signal Review Desk. The page is a prioritized work
+// V-073 screen 4b/4e — Signal Manuscripts. The page is a prioritized work
 // queue, not an analytics dashboard: each record names what happened, what
 // still needs the instructor, and one honest next action.
 import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -32,6 +32,7 @@ import { ProcessStatus } from "../ui/ProcessStatus";
 import { ReadinessBand } from "../ui/ReadinessBand";
 import { isPagePastEnd } from "../api/fieldRefusal";
 import { PAGE_PAST_END_COPY } from "../domain/pagePastEnd";
+import { PageHeader } from "../ui/PageHeader";
 
 const QUEUES: ReadonlyArray<{
   id: ReviewDeskQueue;
@@ -315,7 +316,7 @@ function WorkQueueRecord({
                 disabled={dismiss.isPending}
                 onClick={() => dismiss.mutate(row.id)}
               >
-                {dismiss.isPending ? "Removing…" : "Remove from Review Desk"}
+                {dismiss.isPending ? "Removing…" : "Remove from Manuscripts"}
               </button>
             )}
           </div>
@@ -457,7 +458,7 @@ function ReviewDesk({
 
   return (
     <>
-      <nav aria-label="Review Desk queues" className="signal-queue-tabs">
+      <nav aria-label="Manuscripts queues" className="signal-queue-tabs">
         {QUEUES.map((item) => (
           <button
             type="button"
@@ -492,8 +493,8 @@ function ReviewDesk({
             <h2 id="desk-heading" ref={queueHeading} tabIndex={-1}>{queueTitle}</h2>
           </div>
           <p role="status" aria-live="polite" aria-atomic="true" aria-busy={loading}>
-            {loading ? <span className="sr-only">{loadingMessage}</span> : usableList ? <>
-              <span className="sr-only">{queueTitle}: Page {data.page} of {totalPages}. </span><strong>{data.total}</strong>{matching ? " matching" : ""} manuscript{data.total === 1 ? "" : "s"}.
+            {loading ? <span className="signal-visually-hidden">{loadingMessage}</span> : usableList ? <>
+              <span className="signal-visually-hidden">{queueTitle}: Page {data.page} of {totalPages}. </span><strong>{data.total}</strong>{matching ? " matching" : ""} manuscript{data.total === 1 ? "" : "s"}.
             </> : null}
           </p>
         </div>
@@ -617,7 +618,7 @@ function ReviewDesk({
         )}
 
         {data && totalPages > 1 && (
-          <nav className="signal-pagination" aria-label="Review Desk pages">
+          <nav className="signal-pagination" aria-label="Manuscripts pages">
             <Button
               variant="secondary"
               disabled={page <= 1}
@@ -652,7 +653,7 @@ export function DashboardPage() {
   const [setGroupManuscriptId, setSetGroupManuscriptId] = useState<number>();
   const [deskUsed, setDeskUsed] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useRouteFocus("Review Desk - VERIDICAL", headingRef);
+  useRouteFocus("Manuscripts - VERIDICAL", headingRef);
 
   // BUG-128: a report's integrity-check coverage gap (SignalReport.tsx's
   // `CoverageStatement`) links here with `?rerun=<manuscript_id>` instead
@@ -709,24 +710,20 @@ export function DashboardPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-review-desk">
-      <header className="signal-route-header">
-        <div>
-          <p className="signal-eyebrow">Instructor work queue</p>
-          <h1 ref={headingRef} tabIndex={-1}>Review Desk</h1>
-          <p className="signal-route-header__intro">
-            Find the next manuscript that needs work. VERIDICAL shows evidence and system readiness;
-            you review the evidence and record the final decision.
-          </p>
-        </div>
-        <div className="signal-route-actions">
+      <PageHeader
+        title="Manuscripts"
+        headingRef={headingRef}
+        actions={<>
           <Button variant="secondary" onClick={() => setUploadManuscriptOpen(true)}>
             Add manuscript
           </Button>
-          <Button variant="brand" data-tour="new-check-cta" onClick={() => openCheck()}>
+          {/* One brand action per screen: while a rubric still has to be
+              uploaded, that upload is the forward step, not a check. */}
+          <Button variant={hasActiveRubric ? "brand" : "primary"} data-tour="new-check-cta" onClick={() => openCheck()}>
             Start a check
           </Button>
-        </div>
-      </header>
+        </>}
+      />
 
       {familiesPending && <p role="status">Checking your required format.</p>}
       {familyQuery.isError && (

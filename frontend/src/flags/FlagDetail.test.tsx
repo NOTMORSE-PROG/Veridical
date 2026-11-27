@@ -771,8 +771,8 @@ describe("FlagDetail — BUG-078 confirm-source", () => {
       name: "Confirm this source exists?",
     });
     const blockquote = within(dialog).getByText(/A very long citation\./);
-    expect(blockquote.className).toContain("max-h-");
-    expect(blockquote.className).toContain("overflow-y-auto");
+    // The capped, scrolling note keeps the quote from growing past its box.
+    expect(blockquote).toHaveClass("signal-note--scroll");
   });
 
   it("shows a distinct caution note for a title-keyed (non-unique) match", async () => {

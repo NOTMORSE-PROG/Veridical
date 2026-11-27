@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { reviewDeskDestination } from "../routing/reviewDeskReturn";
 import { ApiError } from "../api/client";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { Dialog } from "../ui/Dialog";
 import { formatManuscriptOption, manuscriptIdentity } from "../domain/manuscriptLabel";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
 import { useRubricFamilies } from "../rubric/useRubric";
@@ -15,7 +15,7 @@ import { useCreateCheckRun, useManuscripts } from "./useCheckRun";
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -275,17 +275,15 @@ export function NewCheckModal({
         : null;
 
   return (
-    <ModalBackdrop>
-      <Modal
+    <Dialog
         title="New manuscript check"
-        onClose={create.isPending ? undefined : onClose}
-        footer={
+        onClose={create.isPending ? undefined : onClose} actions={
           <>
             <button
               type="button"
               onClick={onClose}
               disabled={create.isPending}
-              className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg disabled:opacity-45"
+              className="signal-button signal-button--secondary"
             >
               Cancel
             </button>
@@ -294,7 +292,7 @@ export function NewCheckModal({
               onClick={handleStart}
               disabled={create.isPending || requestedDeleted}
               aria-busy={create.isPending ? "true" : undefined}
-              className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-60"
+              className="signal-button signal-button--brand"
             >
               {create.isPending ? "Starting check." : "Start check"}
             </button>
@@ -307,14 +305,14 @@ export function NewCheckModal({
               ref={summaryRef}
               tabIndex={-1}
               role="alert"
-              className="rounded-md border-2 border-status-attention-text/40 bg-status-attention-bg p-3.5 text-sm text-status-attention-text"
+              className="signal-note signal-note--warning"
             >
-              <p className="font-semibold">Fix the following before starting this check:</p>
-              <ul className="mt-1.5 list-disc pl-5">
+              <p className="signal-text-strong">Fix the following before starting this check:</p>
+              <ul className="signal-bullets signal-gap-before">
                 {currentProblems.map((p) => (
                   <li key={p.id}>
                     {p.action ? (
-                      <button type="button" onClick={p.action} className="text-link underline hover:text-link-hover">
+                      <button type="button" onClick={p.action} className="signal-link-button">
                         {p.message}
                       </button>
                     ) : (
@@ -334,25 +332,25 @@ export function NewCheckModal({
               the button's name became "Manuscript Could not load your
               manuscripts. ." instead of "Try again"). aria-labelledby on
               the select alone avoids this while still naming it. */}
-          <div className="flex flex-col gap-1.5">
-            <span id="manuscript-label" className="text-sm font-medium text-ink">
+          <div className="signal-attached-flow">
+            <span id="manuscript-label" className="signal-text-label">
               Manuscript
             </span>
             {manuscriptsPending ? (
-              <div role="status" aria-live="polite" aria-busy="true" className="flex h-9 items-center gap-2 rounded-md border border-border bg-page px-3 text-sm text-ink-secondary">
+              <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
                 <SpinnerIcon />
                 Loading manuscripts.
               </div>
             ) : manuscriptsError ? (
-              <div role="alert" className="rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text">
+              <div role="alert" className="signal-note signal-note--warning">
                 Could not load your manuscripts.{" "}
-                <button type="button" onClick={() => refetchManuscripts()} className="font-medium underline">
+                <button type="button" onClick={() => refetchManuscripts()} className="signal-link-button">
                   Try again
                 </button>
                 .
               </div>
             ) : readyManuscripts.length === 0 ? (
-              <p className="rounded-md border border-border bg-page px-3 py-2.5 text-sm text-ink-secondary">
+              <p className="signal-note">
                 {manuscripts && manuscripts.length === 0
                   ? "No manuscripts have been ingested yet. Once one finishes processing, it will appear here."
                   : pendingManuscripts.length > 0
@@ -370,7 +368,7 @@ export function NewCheckModal({
                   }
                   aria-invalid={manuscriptInvalid ? "true" : undefined}
                   aria-describedby={manuscriptInvalid ? "manuscript-err" : undefined}
-                  className={`min-h-11 w-full rounded-md border bg-panel px-3 text-base text-ink sm:h-9 ${manuscriptInvalid ? "border-2 border-status-attention-text" : "border-border-input"}`}
+                  className="signal-input"
                 >
                   <option value="">Select a manuscript.</option>
                   {readyManuscripts.map((m) => (
@@ -383,7 +381,7 @@ export function NewCheckModal({
                   ))}
                 </select>
                 {manuscriptInvalid && (
-                  <p id="manuscript-err" className="text-sm text-status-attention-text">
+                  <p id="manuscript-err" className="signal-text-warning">
                     Choose a manuscript.
                   </p>
                 )}
@@ -394,8 +392,8 @@ export function NewCheckModal({
                       selectedManuscript.original_filename,
                     );
                     return (
-                      <p className="text-sm text-ink-secondary break-words">
-                        Selected: <b className="font-medium text-ink">{identity.primary}</b>
+                      <p className="signal-text-help signal-wrap">
+                        Selected: <b className="signal-text-label">{identity.primary}</b>
                         {identity.secondary && <> ({identity.secondary})</>}, uploaded{" "}
                         {dateFormatter.format(new Date(selectedManuscript.created_at))}. Upload {selectedManuscript.id}.
                       </p>
@@ -405,7 +403,7 @@ export function NewCheckModal({
                     rubric choice, this just tells the instructor why every
                     active rubric is still on offer. */}
                 {selectedManuscript && selectedManuscript.program == null && (
-                  <p className="text-sm text-ink-tertiary">
+                  <p className="signal-text-help">
                     This manuscript's program is not set, so every active required format is offered.
                   </p>
                 )}
@@ -415,17 +413,17 @@ export function NewCheckModal({
 
           {familiesForPicker.length > 1 && (
             <fieldset className="signal-format-choices" aria-describedby={rubricInvalid ? "rubric-hint rubric-err" : "rubric-hint"}>
-              <legend id="rubric-label" className="text-sm font-medium text-ink">Required format</legend>
-              <p id="rubric-hint" className="text-sm text-ink-secondary">Choose the requirements for this check.</p>
+              <legend id="rubric-label" className="signal-text-label">Required format</legend>
+              <p id="rubric-hint" className="signal-text-help">Choose the requirements for this check.</p>
               {familiesPending ? (
-                <div role="status" aria-live="polite" aria-busy="true" className="flex h-9 items-center gap-2 rounded-md border border-border bg-page px-3 text-sm text-ink-secondary">
+                <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
                   <SpinnerIcon />
                   Loading rubrics.
                 </div>
               ) : familiesError ? (
-                <div role="alert" className="rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text">
+                <div role="alert" className="signal-note signal-note--warning">
                   Could not load your rubrics.{" "}
-                  <button type="button" onClick={() => refetchFamilies()} className="font-medium underline">
+                  <button type="button" onClick={() => refetchFamilies()} className="signal-link-button">
                     Try again
                   </button>
                   .
@@ -438,7 +436,7 @@ export function NewCheckModal({
                     <span><strong>{f.title} <span>Version {f.version}</span></strong><span className="signal-format-choice-context">{formatChoiceContext(f, familiesForPicker)}</span></span>
                   </label>)}
                   {rubricInvalid && (
-                    <p id="rubric-err" className="text-sm text-status-attention-text">
+                    <p id="rubric-err" className="signal-text-warning">
                       Choose the required format for this check.
                     </p>
                   )}
@@ -453,7 +451,7 @@ export function NewCheckModal({
             // a `title` tooltip is mouse-hover-only and unreachable by
             // keyboard/touch, so the safer fix is not hiding anything in
             // the first place (UX review finding, V-055 4f review).
-            <div className="rounded-md bg-status-info-bg px-3 py-2 text-sm break-words text-status-info-text">
+            <div className="signal-note signal-note--info signal-wrap">
               Selected requirements: <b>{selectedRubric.title}</b>, version {selectedRubric.version}, with {formatCriteriaCount(selectedRubric.criteria_count)}.
             </div>
           )}
@@ -466,26 +464,25 @@ export function NewCheckModal({
               remained eligible, same "explained, not silently hidden"
               gap AC4 already covers for the zero-eligible case. */}
           {excludedForProgramCount > 0 && eligibleFamilies.length > 0 && (
-            <p className="text-sm text-ink-tertiary">
+            <p className="signal-text-help">
               {excludedForProgramCount} other active rubric{excludedForProgramCount === 1 ? "" : "s"} not
               shown: {excludedForProgramCount === 1 ? "its" : "their"} program doesn't match this
               manuscript's ({selectedManuscript!.program}).
             </p>
           )}
 
-          <p className="text-sm text-ink-tertiary">
+          <p className="signal-text-help">
             Checks run one at a time. If another is already in progress, this one queues automatically and starts
             as soon as it's free.
           </p>
 
           {serverError && (
-            <p role="alert" className="text-sm font-medium text-status-attention-text">
-              <span className="sr-only">Error: </span>
+            <p role="alert" className="signal-text-warning">
+              <span className="signal-visually-hidden">Error: </span>
               {serverError}
             </p>
           )}
         </div>
-      </Modal>
-    </ModalBackdrop>
+      </Dialog>
   );
 }

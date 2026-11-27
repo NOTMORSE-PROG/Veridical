@@ -7,7 +7,7 @@ import { Link, useBlocker, useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { isDocumentPreparationBusy } from "../api/documentPreparation";
 import { StaleUploadContextError, UploadSessionUnavailableError } from "../api/uploadOutcome";
-import { UploadSessionNotice } from "../components/UploadAttemptNotice";
+import { UploadSessionNotice } from "../upload/UploadAttemptNotice";
 import type { LibraryDuplicateRefOut, LibraryItemOut, LibrarySubmissionOut, PassageIndexing } from "../api/types";
 import { usePrograms } from "../dashboard/useDashboard";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -23,6 +23,7 @@ import { formatLibraryDate, normalizeSchoolYear } from "./libraryFormat";
 import { useLibraryInvalidation } from "./useLibrary";
 import { decideOwnedLibraryEntry, removeOwnedLibraryEntry, submitOwnedLibraryEntry } from "./libraryUploadRequests";
 import { useLibraryUploadOwner, type LibraryWriteOperation } from "./useLibraryUploadOwner";
+import { PageHeader } from "../ui/PageHeader";
 
 const ACCEPT =
   ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -589,20 +590,15 @@ export function SignalLibraryAddPage() {
 
   return (
     <div ref={pageRef} className="signal-route signal-page-flow signal-library-add">
-      <header className="signal-route-header">
-        <div>
-          <nav className="signal-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/library">Manuscript Library</Link>
-            <span aria-hidden="true">/</span>
-            <span>Add manuscripts</span>
-          </nav>
-          <h1 ref={headingRef} tabIndex={-1}>Add manuscripts to the Library</h1>
-          <p className="signal-route-header__intro">
-            Add finished manuscripts so originality checks have something to compare against. Adding a
-            manuscript does not check it and produces no grade or report.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        title="Add manuscripts to the Library"
+        headingRef={headingRef}
+        breadcrumb={[<Link key="parent" to="/library">Library</Link>, "Add manuscripts"]}
+        purpose={<p>
+          Add finished manuscripts so originality checks have something to compare against. Adding a
+          manuscript does not check it and produces no grade or report.
+        </p>}
+      />
 
       <div ref={sessionNoticeRef} tabIndex={-1} aria-label="Upload sign-in status" hidden={!noticeStatus && !sessionRecovery}>
         {noticeStatus && <UploadSessionNotice status={noticeStatus} onCheck={() => { void checkSignIn(); }} onClose={closeForm} />}
@@ -611,7 +607,7 @@ export function SignalLibraryAddPage() {
 
       {ownsContext && <div className="contents">
 
-      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
+      <p role="status" aria-live="polite" aria-atomic="true" className="signal-visually-hidden">{announcement}</p>
 
       {phase === "form" && (
         <form
@@ -636,7 +632,7 @@ export function SignalLibraryAddPage() {
                 multiple
                 disabled={!canWrite}
                 accept={ACCEPT}
-                className="sr-only"
+                className="signal-visually-hidden"
                 aria-labelledby={`${fileInputId}-label`}
                 aria-describedby={filesError ? `${filesHintId} ${filesErrorId}` : filesHintId}
                 aria-invalid={filesError ? true : undefined}
@@ -1053,7 +1049,7 @@ export function AuthorFields({
       <legend>Authors</legend>
       {authors.map((author, index) => (
         <div key={index} className="signal-library-authors__row">
-          <label className="sr-only" htmlFor={`${baseId}-${index}`}>Author {index + 1}</label>
+          <label className="signal-visually-hidden" htmlFor={`${baseId}-${index}`}>Author {index + 1}</label>
           <input
             id={`${baseId}-${index}`}
             maxLength={200}

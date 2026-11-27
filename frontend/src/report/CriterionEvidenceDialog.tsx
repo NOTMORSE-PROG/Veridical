@@ -31,7 +31,7 @@ export function CriterionEvidenceDialog({ run, request, context, onClose }: {
     placement.current?.dispose();
     placement.current = claimFocusContinuation(action);
   };
-  return <Dialog title={`Evidence and explanation: ${context.title}`} wide className="signal-dialog--source-context" onClose={onClose}
+  return <Dialog title={`Evidence and explanation: ${context.title}`} size="xl" onClose={onClose}
     actions={<><Button variant="quiet" onClick={event => {
       retry(event.currentTarget); setManual(false); setAttempt(value => value + 1);
     }}>Reload manuscript</Button><Button variant="secondary" onClick={onClose}>Close manuscript</Button></>}>

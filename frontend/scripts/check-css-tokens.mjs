@@ -1,8 +1,8 @@
-// Purge guard (V-002 edge case): Tailwind only emits classes its scanner
-// finds written out whole, so a dynamically composed variant class would
-// silently vanish from the build. This script collects every token-utility
-// class referenced in component source and asserts each one survived into
-// the built CSS. Run after `vite build`; CI fails if any class is missing.
+// Design-system guard for the built CSS and the source that produces it.
+// It started as a purge check for legacy token utility classes. Every
+// signed-in file has since moved to Signal classes and primitives, so the
+// check now runs the other way: a legacy token class anywhere in src fails
+// the build. Run after `vite build`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,25 @@ const SIGNAL_ROUTE_FILES = new Set([
   "library/SignalLibraryAdd.tsx",
   "library/SignalLibraryDetail.tsx",
   "library/SignalLibraryCompare.tsx",
-  "shell/SignalShell.tsx",
+  "shell/SideNavShell.tsx",
+  "settings/Settings.tsx",
+  "audit/AuditLog.tsx",
+  "audit/HistorySections.tsx",
+  "storedFiles/StoredFiles.tsx",
+  "auth/RequireAuth.tsx",
+  "check/NewCheck.tsx",
+  "check/UploadManuscriptModal.tsx",
+  "check/GroupProposalDialog.tsx",
+  "check/GroupProposalFields.tsx",
+  "check/GroupAssignmentFields.tsx",
+  "check/SavedGroupFields.tsx",
+  "rubric/UploadRubricModal.tsx",
+  "rubric/RerunModal.tsx",
+  "document/ReuseExplorePanel.tsx",
+  "document/PassagePairPanel.tsx",
+  "document/WorkspaceSteps.tsx",
+  "library/LibraryContentPane.tsx",
+  "upload/UploadAttemptNotice.tsx",
 ]);
 const SIGNAL_SELF_BOUNDARY_FILES = new Set(["pages/Landing.tsx", "pages/SignIn.tsx"]);
 const SIGNAL_PAGE_FLOW_FILES = new Set([
@@ -48,26 +66,9 @@ const SIGNAL_PAGE_FLOW_FILES = new Set([
   "audit/AuditLog.tsx",
 ]);
 
-// Utilities bound to VERIDICAL color tokens (see src/tokens.css @theme).
-const TOKEN_CLASS_RE =
-  /(?:bg|text|border)-(?:status|severity|step)-[a-z0-9]+(?:-[a-z0-9]+)*/g;
-
 const sourceFiles = readdirSync(SRC_DIR, { recursive: true })
   .map(String)
   .filter((name) => /\.(?:ts|tsx)$/.test(name) && !/\.test\./.test(name));
-
-const expected = new Set();
-for (const name of sourceFiles) {
-  const text = readFileSync(join(SRC_DIR, name), "utf8");
-  for (const match of text.matchAll(TOKEN_CLASS_RE)) {
-    expected.add(match[0]);
-  }
-}
-
-if (expected.size === 0) {
-  console.error("check-css-tokens: found no token classes in src — regex or layout broke");
-  process.exit(1);
-}
 
 const cssFiles = readdirSync(DIST_ASSETS_DIR)
   .filter((name) => name.endsWith(".css"))
@@ -79,15 +80,6 @@ if (cssFiles.length === 0) {
 }
 
 const builtCss = cssFiles.join("\n");
-const missing = [...expected].filter((cls) => !builtCss.includes(cls)).sort();
-
-if (missing.length > 0) {
-  console.error(
-    `check-css-tokens: ${missing.length} token class(es) referenced in src but absent from built CSS (purged?):`,
-  );
-  for (const cls of missing) console.error(`  - ${cls}`);
-  process.exit(1);
-}
 
 // ---------------------------------------------------------------------------
 // Guards added 2026-08-16. Each exists because the thing it checks already
@@ -125,6 +117,10 @@ const REQUIRED_IN_BUILD = [
   "--signal-rhythm-section-compact",
   "--signal-rhythm-dialog",
   "--signal-link-underline-offset",
+  "--signal-sidenav-width",
+  "--signal-sidenav-rail-width",
+  "--signal-page-header-compact-height",
+  "--signal-section-nav-width",
 ];
 for (const token of REQUIRED_IN_BUILD) {
   if (!builtCss.includes(token)) {
@@ -245,18 +241,18 @@ function validateRhythmContract(candidateTokens, candidateRhythm) {
 
   const settingsNavOffsets = rulePropertyValues(
     candidateRhythm,
-    ".signal-settings-nav",
+    ".signal-section-nav",
     "inset-block-start",
   );
   const expectedSettingsNavOffsets = [
-    "var(--signal-workspace-header-height)",
+    "calc(var(--signal-workspace-header-height) + var(--signal-space-5))",
   ];
   if (
     settingsNavOffsets.length !== expectedSettingsNavOffsets.length
     || settingsNavOffsets.some((value, index) => value !== expectedSettingsNavOffsets[index])
   ) {
     violations.push(
-      `.signal-settings-nav offsets must clear the desktop workspace header; found ${settingsNavOffsets.join(" then ") || "missing"}`,
+      `.signal-section-nav must stick below the top chrome of the shell; found ${settingsNavOffsets.join(" then ") || "missing"}`,
     );
   }
 
@@ -346,6 +342,34 @@ const ARBITRARY_VISUAL_CLASS = /-\[[^\]]+\]/;
 const INLINE_STYLE = /\bstyle\s*=\s*\{\{/;
 const LEGACY_VISUAL_CLASS =
   /(?:bg|text|border)-(?:tip|accent|action|panel|canvas|ink|neutral|danger|status|severity|step)-/;
+// Anything the legacy token block turned into a utility class or a custom
+// property: its colours, type scale, radii, shadows, layers and animations.
+// No file may use these again; the public pages never did.
+const LEGACY_TOKEN_CLASS = new RegExp(
+  "(?:^|[\\s\"'`:])(?:"
+    + "(?:bg|text|border|ring|divide|outline|fill|stroke|accent|decoration)-"
+    + "(?:tip|accent|action|panel|page|ink|neutral|danger|status|severity|step|scrim|link|on-action|on-danger|on-tip|focus-inner|border-input|border-disabled|reuse)(?:-[a-z0-9/]+)*"
+    + "|border-border(?:\\/[0-9]+)?"
+    + "|text-(?:xs|sm|md|base|lg|xl|2xl)"
+    + "|font-(?:sans|medium|semibold|bold)"
+    + "|rounded-(?:sm|md|lg|pill)"
+    + "|shadow-(?:sm|md|lg)"
+    + "|tracking-header"
+    + "|z-(?:raised|sticky|nav-scrim|header|dropdown|modal|tour-spotlight|tour-card|toast|skip-link)"
+    + "|animate-(?:scrim-in|dialog-in|coachmark-in|panel-in)"
+    + ")(?=[\\s\"'`]|$)",
+);
+const LEGACY_TOKEN_REFERENCE =
+  /var\(\s*--(?:color-(?:page|panel|ink|border|action|on-action|link|danger|on-danger|accent|focus-inner|status|severity|step|neutral|tip|on-tip|scrim)|font-sans|text-(?:xs|sm|md|base|lg|xl|2xl)|radius-(?:sm|md|lg|pill)|border-width-|shadow-|z-|elevation-|motion-|animate-|header-height|spacing)/;
+// A brand-coloured top border belongs to the public pages and the shared
+// adviser view only. Inside the product, yellow marks the current place,
+// step or selection, never a card.
+const BRAND_TOP_BORDER = /border-(?:block-start|top)\s*:[^;]*var\(--color-signal-brand\)/;
+const BRAND_TOP_BORDER_ALLOWED = new Set([
+  ".signal-auth-card",
+  ".signal-shared-verdict",
+  ".signal-shared-decision",
+]);
 const RAW_CSS_SIZE = /-?(?:\d+\.?\d*|\.\d+)(?:px|rem|em|ch|vh|vw)\b/i;
 const CSS_Z_DECLARATION = /\bz-index\s*:\s*([^;]+)/i;
 const TRANSITION_ALL = /\btransition(?:-property)?\s*:\s*all\b/i;
@@ -368,6 +392,32 @@ const MEDIA_BREAKPOINT = /^@media \(max-width: (?:767|1023|1199)px\) \{$/;
 
 function isCommentLine(code) {
   return code.startsWith("//") || code.startsWith("*") || code.startsWith("/*");
+}
+
+function scanLegacyTokens(name, source, target) {
+  for (const [index, line] of source.split(/\r?\n/).entries()) {
+    const code = line.trim();
+    if (!code || isCommentLine(code)) continue;
+    if (LEGACY_TOKEN_CLASS.test(line)) {
+      target.push(`${name}:${index + 1} legacy token class -- use a Signal class or primitive`);
+    }
+    if (LEGACY_TOKEN_REFERENCE.test(line)) {
+      target.push(`${name}:${index + 1} legacy token reference -- use a Signal token`);
+    }
+  }
+}
+
+function scanBrandBorders(source, target) {
+  let selector = "";
+  for (const [index, line] of source.split(/\r?\n/).entries()) {
+    const code = line.trim();
+    if (!code || isCommentLine(code)) continue;
+    const opens = code.match(/^([^{}@][^{}]*)\{/);
+    if (opens) selector = opens[1].trim();
+    if (BRAND_TOP_BORDER.test(line) && !BRAND_TOP_BORDER_ALLOWED.has(selector)) {
+      target.push(`ui/signal.css:${index + 1} brand top border on ${selector || "a rule"} -- yellow marks selection, not a card`);
+    }
+  }
 }
 
 function scanSignalTsx(name, source, target) {
@@ -449,8 +499,10 @@ function scanSignalCss(source, target, definedTokens = DEFINED_SIGNAL_TOKENS) {
 
 for (const name of sourceFiles) {
   const normalized = name.replaceAll("\\", "/");
-  if (!normalized.startsWith("ui/") && !SIGNAL_ROUTE_FILES.has(normalized)) continue;
   const source = readFileSync(join(SRC_DIR, name), "utf8");
+  // Every file: nothing uses a legacy token again.
+  scanLegacyTokens(normalized, source, failures);
+  if (!normalized.startsWith("ui/") && !SIGNAL_ROUTE_FILES.has(normalized)) continue;
   scanSignalTsx(normalized, source, failures);
   if (
     SIGNAL_SELF_BOUNDARY_FILES.has(normalized) &&
@@ -480,6 +532,8 @@ if (
 
 const signalCss = readFileSync(SIGNAL_CSS_FILE, "utf8");
 scanSignalCss(signalCss, failures);
+scanLegacyTokens("ui/signal.css", signalCss, failures);
+scanBrandBorders(signalCss, failures);
 
 // Permanent negative controls. Each planted defect is passed through the same
 // scanner as production source. A regex rewrite cannot keep printing OK after
@@ -503,6 +557,26 @@ const negativeControls = [
   ["legacy hybrid", () => {
     const found = [];
     scanSignalTsx("negative.tsx", 'className="bg-tip-yellow"', found);
+    return found;
+  }],
+  ["legacy token class in any file", () => {
+    const found = [];
+    scanLegacyTokens("negative.tsx", 'className="flex text-sm text-ink-secondary"', found);
+    return found;
+  }],
+  ["legacy state class in a template", () => {
+    const found = [];
+    scanLegacyTokens("negative.tsx", "className={`h-11 ${bad ? \"border-status-attention-text\" : \"border-border-input\"}`}", found);
+    return found;
+  }],
+  ["legacy token in an inline style", () => {
+    const found = [];
+    scanLegacyTokens("negative.tsx", 'style={{ backgroundColor: "var(--color-panel)" }}', found);
+    return found;
+  }],
+  ["brand top border on a card", () => {
+    const found = [];
+    scanBrandBorders(".signal-x-card {\n  border-block-start: var(--signal-border-brand) solid var(--color-signal-brand);\n}", found);
     return found;
   }],
   ["raw CSS size", () => {
@@ -543,9 +617,9 @@ const negativeControls = [
     tokenSource,
     `${rhythmSource}\n.signal-page-flow { gap: 0; }`,
   )],
-  ["settings navigation header collision", () => validateRhythmContract(
+  ["section navigation header collision", () => validateRhythmContract(
     tokenSource,
-    `${rhythmSource}\n.signal-settings-nav { inset-block-start: 0; }`,
+    `${rhythmSource}\n.signal-section-nav { inset-block-start: 0; }`,
   )],
   ["desktop window horizontal-overflow guard", () => validateRhythmContract(
     tokenSource,
@@ -564,5 +638,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `check-css-tokens: OK -- ${expected.size} token classes present, ${REQUIRED_IN_BUILD.length} required tokens emitted, Signal source tokenized, ${negativeControls.length} negative controls rejected`,
+  `check-css-tokens: OK -- ${sourceFiles.length} source files free of legacy tokens, ${REQUIRED_IN_BUILD.length} required tokens emitted, Signal source tokenized, ${negativeControls.length} negative controls rejected`,
 );

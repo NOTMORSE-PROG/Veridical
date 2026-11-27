@@ -97,7 +97,7 @@ describe("Page text source and explicit focus context", () => {
   it.each([401, 403, 404])("private failure %s leads to the established recovery route", async (status) => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "denied", message: "denied" } }), { status })));
     render("/report/5/document?source=page_text&text_page=3");
-    const link = await screen.findByRole("link", { name: status === 401 ? "Sign in again" : "Return to Review Desk" });
+    const link = await screen.findByRole("link", { name: status === 401 ? "Sign in again" : "Return to Manuscripts" });
     expect(new URL(link.getAttribute("href")!, "http://localhost").pathname).toBe(status === 401 ? "/signin" : "/dashboard");
   });
 

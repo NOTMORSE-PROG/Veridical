@@ -46,7 +46,7 @@ describe("authentication cache boundaries", () => {
   it("BUG-414: AccountDisclosure shows both the display name and signed-in email address", async () => {
     const { fireEvent, render, screen } = await import("@testing-library/react");
     const { MemoryRouter } = await import("react-router");
-    const { SignalShell } = await import("../shell/SignalShell");
+    const { SideNavShell } = await import("../shell/SideNavShell");
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -69,9 +69,9 @@ describe("authentication cache boundaries", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/dashboard"]}>
-          <SignalShell>
+          <SideNavShell>
             <div>Desk content</div>
-          </SignalShell>
+          </SideNavShell>
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -79,16 +79,17 @@ describe("authentication cache boundaries", () => {
     const trigger = screen.getByRole("button", { name: /Account/i });
     fireEvent.click(trigger);
 
-    expect(screen.getByText("Prof. Santos")).toBeInTheDocument();
+    const panel = document.getElementById("signal-account-panel")!;
+    expect(panel).toHaveTextContent("Signed in as Prof. Santos");
     expect(screen.getByText("prof.santos@tip.edu.ph")).toBeInTheDocument();
     expect((await screen.findAllByText("Test mode")).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/calls left/i)).not.toBeInTheDocument();
   });
 
-  it("BUG-415: SignalShell names the daily budget 'Local AI budget' instead of an ambiguous 'calls left'", async () => {
-    const { fireEvent, render, screen } = await import("@testing-library/react");
+  it("BUG-415: the shell names the daily budget as local AI requests instead of an ambiguous 'calls left'", async () => {
+    const { render, screen } = await import("@testing-library/react");
     const { MemoryRouter } = await import("react-router");
-    const { SignalShell } = await import("../shell/SignalShell");
+    const { SideNavShell } = await import("../shell/SideNavShell");
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -111,16 +112,17 @@ describe("authentication cache boundaries", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/dashboard"]}>
-          <SignalShell>
+          <SideNavShell>
             <div>Desk content</div>
-          </SignalShell>
+          </SideNavShell>
         </MemoryRouter>
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Account/i }));
-
-    expect(await screen.findByText("Local AI budget: 17 remaining")).toBeInTheDocument();
+    expect(await screen.findByRole("status", {
+      name: "Local AI request budget: 17 remaining. AI configuration was found. Provider access and allowance have not been verified here.",
+    })).toHaveTextContent("17 left");
+    expect(screen.getByText("AI requests today")).toBeInTheDocument();
     expect(screen.queryByText(/calls left/i)).not.toBeInTheDocument();
   });
 });

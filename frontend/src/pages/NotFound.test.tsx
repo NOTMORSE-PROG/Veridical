@@ -27,14 +27,14 @@ describe("NotFoundPage (BUG-222)", () => {
     expect(link).toHaveAttribute("href", "/signin");
   });
 
-  it("offers the Review Desk for a signed-in instructor", async () => {
+  it("offers Manuscripts for a signed-in instructor", async () => {
     vi.stubGlobal(
       "fetch",
       stubFetchByPath({ "/auth/me": { id: 1, email: "a@b.com", display_name: "A" } }),
     );
     renderWithProviders(<NotFoundPage />);
 
-    const link = await screen.findByRole("link", { name: "Go to Review Desk" });
+    const link = await screen.findByRole("link", { name: "Go to Manuscripts" });
     expect(link).toHaveAttribute("href", "/dashboard");
   });
 });

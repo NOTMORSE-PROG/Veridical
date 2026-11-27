@@ -1,6 +1,6 @@
 // F8, screens 4h/4w: saved records use actual run and criterion identities.
 import type { EscalationResolution, ResolveEscalationOut, ResultRowCommon } from "../api/types";
-import { resultDisplay } from "./ResultsTable";
+import { resultDisplay } from "../domain/resultDisplay";
 import { CRITERION_SCORE_UNITS } from "../config/ui";
 import { judgmentVersion } from "./judgmentRecord";
 

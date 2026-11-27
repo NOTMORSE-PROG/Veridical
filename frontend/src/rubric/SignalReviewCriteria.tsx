@@ -15,6 +15,7 @@ import { CriterionLevels, ReviewItemNavigator, RubricReviewStatus, SourceReading
 import {
   formatReviewState, levelAnchorId, levelIssueCopy, openIssues, orderedIssues, tidy, type OpenedAgain, type PendingAcknowledgement,
 } from "./rubricReview";
+import { PageHeader } from "../ui/PageHeader";
 
 interface CriterionRow {
   key: string;
@@ -130,14 +131,16 @@ function CriteriaHeader({ headingRef, title, count, readOnly = false, familyId, 
   instruction?: string;
 }) {
   return (
-    <header className="signal-route-header signal-criteria-header">
-      <div>
-        <nav aria-label="Breadcrumb"><Link to={familyId ? `/rubric?family=${encodeURIComponent(familyId)}` : "/rubric"}>Required format</Link><span aria-hidden="true">/</span><span>Criteria review</span></nav>
-        <h1 ref={headingRef} tabIndex={-1}>{readOnly ? "View criteria" : "Review prepared criteria"}</h1>
-        {title && <p className="signal-route-header__intro">{title}{version !== undefined ? ` · Version ${version}` : ""}{count !== undefined ? ` · ${count} ${count === 1 ? "criterion" : "criteria"}` : ""}</p>}
-        {instruction && <p>{instruction}</p>}
-      </div>
-    </header>
+    <PageHeader
+      title={readOnly ? "View criteria" : "Review prepared criteria"}
+      headingRef={headingRef}
+      breadcrumb={[
+        <Link key="parent" to={familyId ? `/rubric?family=${encodeURIComponent(familyId)}` : "/rubric"}>Rubrics</Link>,
+        "Criteria review",
+      ]}
+      meta={title ? <span>{title}{version !== undefined ? ` · Version ${version}` : ""}{count !== undefined ? ` · ${count} ${count === 1 ? "criterion" : "criteria"}` : ""}</span> : undefined}
+      purpose={instruction ? <p>{instruction}</p> : undefined}
+    />
   );
 }
 

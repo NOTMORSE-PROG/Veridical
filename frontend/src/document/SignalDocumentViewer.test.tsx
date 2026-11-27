@@ -197,7 +197,7 @@ describe("SignalDocumentViewerPage", () => {
   it.each(["", "&finding=7", "&finding=7&anchor=page%209"])("keeps criterion source context neutral with stale selection %s", async stale => {
     stubViewer();
     renderWithProviders(<SignalDocumentViewerPage />, { route: `/report/5/document?view=decision&pane=review${stale}`, path: "/report/:checkRunId/document" });
-    await screen.findByRole("heading", { name: "Readiness" });
+    await screen.findByRole("heading", { name: "System readiness" });
     const pane = await screen.findByTestId("pdf-pane");
     expect(pane).toHaveAttribute("data-regions", "0");
     expect(pane).toHaveAttribute("data-selection", "");
@@ -236,7 +236,7 @@ describe("SignalDocumentViewerPage", () => {
   it.each([undefined, false, true])("shows one record-based support notice and no age/rerun warning when flagged=%s", async (flag) => {
     stubViewer(VIEWER, { ...REPORT, historical_semantic_support_unverified: flag });
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&pane=review", path: "/report/:checkRunId/document" });
-    await screen.findByRole("heading", { name: "Readiness" });
+    await screen.findByRole("heading", { name: "System readiness" });
     expect(screen.queryAllByText("AI evidence support needs review")).toHaveLength(flag ? 1 : 0);
     expect(screen.queryByText("Historical AI grades need fresh evidence review")).not.toBeInTheDocument();
     expect(screen.queryByText(/suggestions predate criterion-support validation/)).not.toBeInTheDocument();
@@ -248,7 +248,7 @@ describe("SignalDocumentViewerPage", () => {
       "/check-runs/5/document/reuse-matches": { passage_archive_size_n: 4, matches: [] },
     }));
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&pane=review", path: "/report/:checkRunId/document" });
-    await screen.findByRole("heading", { name: "Readiness" });
+    await screen.findByRole("heading", { name: "System readiness" });
     if (mode === "fake") {
       expect(screen.getByText("Test-mode AI responses")).toBeVisible();
       expect(screen.getByText("These fixture responses are not a real manuscript assessment.")).toBeVisible();
@@ -284,7 +284,7 @@ describe("SignalDocumentViewerPage", () => {
     }));
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=grades&pane=review", path: "/report/:checkRunId/document" });
     expect(await screen.findByRole("heading", { name: "Criterion records" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Step 3: Check recorded grades\. 5 grades · 0 yours/ })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("tab", { name: "Grades, 5 grades, 0 yours" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByText("Not assessed: capacity reached")).toHaveLength(5);
     expect(screen.queryByText("All assessed criteria")).not.toBeInTheDocument();
   });
@@ -584,7 +584,7 @@ describe("SignalDocumentViewerPage", () => {
     expect(await screen.findByRole("heading", { name: "Possible internal contradiction" })).toBeInTheDocument();
     const back = "/report/5?section=findings&module=internal_agreement#signal-flag-review-7";
     expect(screen.getByRole("link", { name: "Back to findings list" })).toHaveAttribute("href", back);
-    expect(screen.getByRole("link", { name: "Open readiness report" })).toHaveAttribute("href", back);
+    expect(screen.getByRole("link", { name: "Open report" })).toHaveAttribute("href", back);
   });
 
   it("keeps the way back to the report findings when moving to the next finding", async () => {
@@ -603,7 +603,7 @@ describe("SignalDocumentViewerPage", () => {
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=finding&finding=7&location=7", path: "/report/:checkRunId/document", state: { routeReturnFocus } });
     fireEvent.click(await screen.findByRole("button", { name: "Next finding" }));
     await waitFor(() => expect(screen.getByRole("link", { name: "Back to findings list" })).toHaveAttribute("href", "/report/5?section=findings#signal-flag-review-9"));
-    expect(screen.getByRole("link", { name: "Open readiness report" })).toHaveAttribute("href", "/report/5?section=findings#signal-flag-review-9");
+    expect(screen.getByRole("link", { name: "Open report" })).toHaveAttribute("href", "/report/5?section=findings#signal-flag-review-9");
   });
 
   it("keeps unavailable source content honest while preserving a return to the report", async () => {
@@ -693,21 +693,24 @@ describe("SignalDocumentViewerPage", () => {
 
     // Nothing is waiting, so the workspace opens on the decision step.
     expect(await screen.findByText(REPORT.reason as string)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Record the decision on the readiness report" })).toHaveAttribute("href", "/report/5#final-decision");
-    expect(screen.getByRole("button", { name: /^Step 4: Decision summary/ })).toHaveAttribute("aria-current", "step");
+    // The decision is recorded here, in the Decision tab, not on the report.
+    expect(screen.getByRole("heading", { name: "Your decision" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve for defense" })).toBeEnabled();
+    expect(screen.getByRole("heading", { name: "Before you decide" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Decision/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: /^Review/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("button", { name: /^Continue:/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back: Check recorded grades" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back: Grades" }));
     expect(await screen.findByRole("heading", { name: "Criterion records" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Record the decision on the readiness report" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Step 2: Inspect findings/ }));
+    expect(screen.queryByRole("heading", { name: "Your decision" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Findings/ }));
     expect(await screen.findByRole("heading", { name: "No saved check status" })).toBeInTheDocument();
     expect(screen.getByText(/An empty list does not mean the manuscript passed/)).toBeVisible();
     expect(screen.queryByText(REPORT.reason as string)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Continue: Check recorded grades" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue: Grades" }));
     expect(await screen.findByRole("heading", { name: "Criterion records" })).toBeInTheDocument();
     // One way to the report from this workspace, not one per panel.
-    expect(screen.getAllByRole("link", { name: /readiness report/ })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Open report" })).toHaveLength(1);
   });
 
   it("stays on the findings step when another check is chosen, even with criteria waiting", async () => {
@@ -716,7 +719,7 @@ describe("SignalDocumentViewerPage", () => {
     const modules = await screen.findByRole("navigation", { name: "Manuscript check modules" });
     const other = within(modules).getAllByRole("button").find(button => button.getAttribute("aria-pressed") !== "true")!;
     fireEvent.click(other);
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Step 2: Inspect findings/ })).toHaveAttribute("aria-current", "step"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Findings/ })).toHaveAttribute("aria-selected", "true"));
     expect(screen.queryByRole("heading", { name: "Criteria needing your judgment" })).not.toBeInTheDocument();
   });
 
@@ -820,12 +823,13 @@ it("retains the workspace record and focus with qualified readiness across a tra
   });
   vi.stubGlobal("fetch", fetch);
   renderWithProviders(<><QueryAccess /><SignalDocumentViewerPage /></>, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
-  const heading = await screen.findByRole("heading", { name: "Readiness" }); heading.focus();
+  const heading = await screen.findByRole("heading", { name: "System readiness" }); heading.focus();
   failed = true; await act(async () => { await client.invalidateQueries({ queryKey: ["report", 5], exact: true }); });
   await screen.findByText("Could not update this report");
   expect(heading.isConnected).toBe(true); expect(heading).toHaveFocus();
   expect(screen.getByText("Last loaded system readiness")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Record the decision on the readiness report" })).toBeInTheDocument();
+  // A decision cannot be recorded against a report that failed to refresh.
+  expect(screen.getByRole("button", { name: "Approve for defense" })).toBeDisabled();
   failed = false; fireEvent.click(screen.getAllByRole("button", { name: "Retry report" })[0]);
   await waitFor(() => expect(screen.queryByText("Could not update this report")).not.toBeInTheDocument());
   expect(heading).toHaveFocus();
@@ -862,4 +866,55 @@ it.each([401, 403, 404, 503])("keeps the evidence queue only for a recoverable r
   }
   expect(fetch.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
   vi.unstubAllGlobals();
+});
+
+describe("review workspace frame", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names the manuscript in one compact header with the way back, the band and the process", async () => {
+    stubViewer(VIEWER, { ...REPORT, pending_review_count: 2 });
+    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document", path: "/report/:checkRunId/document" });
+    const header = screen.getByRole("banner");
+    expect(header).toHaveClass("signal-page-header--compact");
+    const title = await within(header).findByRole("heading", { level: 1, name: `${REPORT.manuscript_group_label}: ${REPORT.manuscript_original_filename}` });
+    expect(title).toHaveAttribute("title", `${REPORT.manuscript_group_label}: ${REPORT.manuscript_original_filename}`);
+    expect(within(header).getByRole("link", { name: "Manuscripts" })).toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "Open report" })).toHaveAttribute("href", "/report/5");
+    const process = within(header).getByRole("navigation", { name: "Process for this manuscript" });
+    expect(within(process).getAllByRole("listitem").map((step) => step.getAttribute("data-state")))
+      .toEqual(["done", "done", "done", "current", "not_needed", "waiting"]);
+    expect(process).toHaveTextContent("Step 4 of 6: 2 criteria need you");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("switches review views with a tab bar: arrows move focus, activation selects and updates the address", async () => {
+    stubViewer(VIEWER, { ...REPORT, pending_review_count: 2 });
+    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document", path: "/report/:checkRunId/document" });
+    const tabs = within(await screen.findByRole("tablist", { name: "Review" })).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent?.replace(/[, 0-9].*$/, ""))).toEqual(["Criteria", "Findings", "Grades", "Decision"]);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Criteria, 2 left" })).toHaveAttribute("aria-selected", "true"));
+    const criteria = screen.getByRole("tab", { name: "Criteria, 2 left" });
+    criteria.focus();
+    fireEvent.keyDown(criteria, { key: "End" });
+    const decision = screen.getByRole("tab", { name: /^Decision/ });
+    expect(decision).toHaveFocus();
+    // Manual activation: moving focus does not change the view.
+    expect(criteria).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(decision);
+    await waitFor(() => expect(decision).toHaveAttribute("aria-selected", "true"));
+    expect(await screen.findByRole("heading", { name: "Your decision" })).toBeInTheDocument();
+    // The selected tab controls the panel that holds its content.
+    const panel = document.getElementById(decision.getAttribute("aria-controls")!);
+    expect(panel).toHaveAttribute("role", "tabpanel");
+    expect(within(panel!).getByRole("heading", { name: "Your decision" })).toBeInTheDocument();
+  });
+
+  it("opens a deep link straight on the Decision tab", async () => {
+    stubViewer(VIEWER, REPORT);
+    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
+    expect(await screen.findByRole("heading", { name: "Your decision" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Decision/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "System readiness" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Before you decide" })).toBeInTheDocument();
+  });
 });

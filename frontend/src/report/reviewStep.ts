@@ -1,10 +1,14 @@
 // F8/4h/4w: URL-selected presentation, never a completion or scoring state.
+// `tab` names the view in the review workspace's tab bar.
 export const REPORT_STEPS = [
-  { id: "criteria", target: "review-criteria", label: "Review criteria" },
-  { id: "findings", target: "integrity-signals", label: "Inspect findings" },
-  { id: "grades", target: "criteria-results-heading", label: "Check recorded grades" },
-  { id: "decision", target: "final-decision", label: "Decision summary" },
+  { id: "criteria", target: "review-criteria", label: "Review criteria", tab: "Criteria" },
+  { id: "findings", target: "integrity-signals", label: "Inspect findings", tab: "Findings" },
+  { id: "grades", target: "criteria-results-heading", label: "Check recorded grades", tab: "Grades" },
+  { id: "decision", target: "final-decision", label: "Decision summary", tab: "Decision" },
 ] as const;
+
+/** Ids of the workspace's tab bar and of the panel each tab controls. */
+export const WORKSPACE_TABS_ID = "workspace-step";
 export type ReportStep = typeof REPORT_STEPS[number]["id"];
 
 export const WORKSPACE_STEP_PARAM = "step";

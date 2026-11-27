@@ -69,7 +69,7 @@ describe("Library source return context", () => {
     const source = await screen.findByRole("link", { name: "View manuscript: " + name });
     fireEvent.click(source);
     await screen.findByRole("heading", { name, level: 1 });
-    fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
     const returned = await screen.findByRole("link", { name: "View manuscript: " + name });
     expect(router.state.location.pathname + router.state.location.search).toBe(ORIGIN);
     expect(screen.getByRole("searchbox", { name: "Search Library" })).toHaveValue("#source+&%");
@@ -84,7 +84,7 @@ describe("Library source return context", () => {
     for (const box of screen.getAllByRole("checkbox").slice(0, count)) fireEvent.click(box);
     fireEvent.click(screen.getByRole("link", { name: "View manuscript: Own source" }));
     await screen.findByRole("heading", { name: "Own source", level: 1 });
-    fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
     await screen.findByRole("link", { name: "View manuscript: Own source" });
     expect(screen.getByRole("button", { name: "Exit comparison" })).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox").filter((box) => (box as HTMLInputElement).checked)).toHaveLength(count);
@@ -120,7 +120,7 @@ describe("Library source return context", () => {
       fireEvent.click(screen.getByRole("link", { name: "Return to Library" }));
     } else {
       await screen.findByRole("heading", { name: "Own source", level: 1 });
-      fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
+      fireEvent.click(screen.getByRole("link", { name: "Library" }));
     }
     const returned = await screen.findByRole("link", { name: "View manuscript: Own source" });
     expect(router.state.location.pathname + router.state.location.search).toBe(ORIGIN);
@@ -135,19 +135,19 @@ describe("Library source return context", () => {
   ])("uses the safe Library fallback for absent/invalid context: %s", async (route) => {
     const { router } = setup(route);
     await screen.findByRole("heading", { name: "Own source", level: 1 });
-    fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
     await screen.findByRole("link", { name: "View manuscript: Own source" });
     expect(router.state.location.pathname + router.state.location.search).toBe("/library");
-    expect(screen.getByRole("heading", { name: "Manuscript Library", level: 1 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Library", level: 1 })).toHaveFocus();
   });
 
   it("uses bounded heading fallback for a missing origin card", async () => {
     const { control } = setup(sourceRoute());
     control.filteredItems = [];
     await screen.findByRole("heading", { name: "Own source", level: 1 });
-    fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
     await screen.findByRole("heading", { name: "No records match your search and program" });
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Manuscript Library", level: 1 })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Library", level: 1 })).toHaveFocus());
   });
 
   it.each(["fallback", "focus", "Tab", "pointer", "blur"])("late list data yields to %s", async (intent) => {
@@ -155,8 +155,8 @@ describe("Library source return context", () => {
     let release!: () => void;
     control.holdFiltered = new Promise<void>((resolve) => { release = resolve; });
     await screen.findByRole("heading", { name: "Own source", level: 1 });
-    fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
-    const heading = await screen.findByRole("heading", { name: "Manuscript Library", level: 1 });
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
+    const heading = await screen.findByRole("heading", { name: "Library", level: 1 });
     const search = screen.getByRole("searchbox", { name: "Search Library" });
     if (intent === "fallback") {
       await waitFor(() => expect(heading).toHaveFocus());
@@ -183,8 +183,8 @@ describe("Library source return context", () => {
     await screen.findByRole("heading", { name: "Own source", level: 1 });
     await act(() => router.navigate(-2));
     await screen.findByRole("heading", { name: "Library record #2", level: 1 });
-    fireEvent.click(screen.getByRole("link", { name: "Manuscript Library" }));
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
     await screen.findByRole("link", { name: "View manuscript: Own source" });
-    expect(screen.getByRole("heading", { name: "Manuscript Library", level: 1 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Library", level: 1 })).toHaveFocus();
   });
 });

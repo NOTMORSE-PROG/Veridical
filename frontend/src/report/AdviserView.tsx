@@ -35,7 +35,7 @@ import { readinessExclusionLine } from "../domain/readinessExclusion";
 import { severityLabel } from "../domain/severity";
 import { CITATION_HISTORY_TITLE } from "../domain/citationHistory";
 import { instructorAnchor } from "../domain/sourceAnchor";
-import { resultDisplay } from "./ResultsTable";
+import { resultDisplay } from "../domain/resultDisplay";
 import { claimFocusContinuation, type FocusContinuation } from "../routing/focusContinuation";
 import { QUIET_ROUTE_CHANGE } from "../routing/RouteAnnouncer";
 import { matchedRecords, recordList } from "../domain/matchedRecords";

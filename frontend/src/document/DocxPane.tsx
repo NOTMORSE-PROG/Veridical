@@ -9,7 +9,8 @@ import { SourceViewDetails } from "./SourceViewDetails";
 import { useId, useEffect, useRef, useState } from "react";
 import type { DocumentImageOut, DocumentParagraphOut, DocumentTableOut, FlagRegionOut, FlagSummaryOut, NativeMathSourceOut } from "../api/types";
 import { NativeMathPieces, NativeMathInventoryNote, nativeMathInventoryLabel } from "./NativeMathSource";
-import { SeverityTag, type Severity } from "../components/SeverityTag";
+import type { Severity } from "../domain/severity";
+import { SeverityBand } from "../ui/StatusChip";
 import { CHECK_KIND_SHORT_LABEL } from "../domain/checkKind";
 import { truncateAtWord } from "../format/text";
 import { DocxSourceMedia } from "./DocxSourceMedia";
@@ -19,7 +20,7 @@ import { recordSourceReadingPlacement, useDocxReadingPosition } from "./useDocxR
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -219,21 +220,21 @@ export function DocxPane({
           </header>}
           <div className="signal-document-docx-paper__body">
         {paragraphsError && (
-          <p role="alert" className="p-4 text-sm text-status-attention-text">
+          <p role="alert" className="signal-text-warning">
             {formatDocument ? "The format reading view could not be opened." : "This manuscript's text couldn't be loaded."}{" "}
-            <button type="button" onClick={onRetry} className="font-medium underline">
+            <button type="button" onClick={onRetry} className="signal-link-button">
               Try again
             </button>
             .
           </p>
         )}
         {paragraphsPending && !paragraphsError && (
-          <p role="status" aria-live="polite" aria-busy="true" className="p-4 text-sm text-ink-secondary">
+          <p role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
             <SpinnerIcon /> {formatDocument ? "Loading original format." : "Loading manuscript text."}
           </p>
         )}
         {!paragraphsPending && !paragraphsError && paragraphs && bodyPositions.length === 0 && (
-          <p className="p-4 text-sm text-ink-secondary">
+          <p className="signal-text-help">
             VERIDICAL could not extract any readable text from this file.
           </p>
         )}
@@ -244,7 +245,7 @@ export function DocxPane({
         {nativeMath?.containers.some((container) => container.paragraph === null) &&
           <p className="signal-document-reconstruction-note">Native Word equations were recorded, but their reconstructed source locations are unavailable. Check the original DOCX for their formulas and layout.</p>}
         {selectedParagraphMissing && (
-          <p className="mb-3 rounded-lg bg-status-neutral-bg px-4 py-2.5 text-xs text-status-neutral-text">
+          <p className="signal-note signal-note--neutral signal-gap-after">
             VERIDICAL could not locate the recorded paragraph in the reconstructed
             text below. The evidence panel on the right is everything VERIDICAL recorded for this
             flag.
@@ -281,19 +282,19 @@ export function DocxPane({
 
             if (!primaryFlag) {
               return HeadingTag ? (
-                <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="mt-3 mb-1.5 text-md font-semibold text-ink">
+                <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-text-title signal-gap-before signal-gap-after">
                   {p.text}
                 </HeadingTag>
               ) : (
-                <p key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="mb-2 text-sm text-ink">
+                <p key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-text-body signal-gap-after">
                   {p.text}
                 </p>
               );
             }
 
             const textClassName = HeadingTag
-              ? "text-left text-md font-semibold text-ink"
-              : "text-left text-sm text-ink";
+              ? "signal-docx-text signal-docx-text--heading"
+              : "signal-docx-text";
             const primaryIdentity = sourceRecordPresentation(primaryFlag, findingNumbers.get(primaryFlagId) ?? 1, comparisonLeads);
 
             // UX review finding (2026-08-22): a single button whose
@@ -329,11 +330,11 @@ export function DocxPane({
                 </button>
               );
               return HeadingTag ? (
-                <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="mt-3 mb-1.5">
+                <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-gap-before signal-gap-after">
                   {highlightButton}
                 </HeadingTag>
               ) : (
-                <div key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="mb-2">
+                <div key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-gap-after">
                   {highlightButton}
                 </div>
               );
@@ -342,7 +343,7 @@ export function DocxPane({
             const multiFlagBlock = (
               <div className="signal-document-docx-location signal-document-docx-location--multiple">
                 <p className={textClassName}>{p.text}</p>
-                <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`${paragraphFlagIds.length} ${paragraphFlagIds.some((flagId) => { const flag = flagsById.get(flagId); return flag && isOptionalComparisonLead(flag); }) ? "recorded locations" : "findings"} in this paragraph`}>
+                <div className="signal-inline-row signal-gap-before" role="group" aria-label={`${paragraphFlagIds.length} ${paragraphFlagIds.some((flagId) => { const flag = flagsById.get(flagId); return flag && isOptionalComparisonLead(flag); }) ? "recorded locations" : "findings"} in this paragraph`}>
                   {paragraphFlagIds.map((flagId, i) => {
                     const flag = flagsById.get(flagId);
                     if (!flag) return null;
@@ -375,11 +376,11 @@ export function DocxPane({
             );
 
             return HeadingTag ? (
-              <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="mt-3 mb-1.5">
+              <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-gap-before signal-gap-after">
                 {multiFlagBlock}
               </HeadingTag>
             ) : (
-              <div key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="mb-2">
+              <div key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-gap-after">
                 {multiFlagBlock}
               </div>
             );
@@ -430,16 +431,16 @@ export function DocxPane({
             <div
               id={`docx-region-popover-${popoverFlag.id}`}
               role="tooltip"
-              className="pointer-events-none fixed z-raised max-w-xs rounded-md border border-border bg-panel p-2.5 text-xs shadow-sm"
+              className="signal-docx-popover"
               style={{ left, bottom }}
             >
-              <p className="font-semibold tracking-header text-ink-tertiary uppercase">
+              <p className="signal-text-overline">
                 {CHECK_KIND_SHORT_LABEL[popoverFlag.check_kind] ?? popoverFlag.check_kind}
               </p>
-              <p className="mt-1 text-ink">{truncateAtWord(popoverFlag.evidence_excerpt, 140)}</p>
+              <p className="signal-text-body signal-gap-before">{truncateAtWord(popoverFlag.evidence_excerpt, 140)}</p>
               {isOptionalComparisonLead(popoverFlag) && <p>{comparisonLeadIdentity(popoverFlag, comparisonLeads).label}</p>}
-              <div className="mt-1.5">
-                {isOptionalComparisonLead(popoverFlag) ? <span>{COMPARISON_LEAD_COPY.badge}</span> : <SeverityTag severity={popoverFlag.severity as Severity} />}
+              <div className="signal-gap-before">
+                {isOptionalComparisonLead(popoverFlag) ? <span>{COMPARISON_LEAD_COPY.badge}</span> : <SeverityBand severity={popoverFlag.severity as Severity} />}
               </div>
             </div>
           );

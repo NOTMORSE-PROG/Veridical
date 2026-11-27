@@ -29,7 +29,7 @@ export function NotFoundPage() {
         </p>
         <div>
           <ActionLink to={me ? "/dashboard" : "/signin"} variant="primary">
-            {me ? "Go to Review Desk" : "Go to sign in"}
+            {me ? "Go to Manuscripts" : "Go to sign in"}
           </ActionLink>
         </div>
       </main>

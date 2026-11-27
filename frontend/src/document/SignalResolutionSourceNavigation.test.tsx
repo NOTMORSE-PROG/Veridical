@@ -44,7 +44,7 @@ it("retires a saved destination when explicitly returning to unresolved criteria
   const control = await setup({ open: false, saved: true });
   const view = await screen.findByRole("button", { name: "View saved judgments (1)" }); view.focus(); fireEvent.click(view);
   await waitFor(() => expect(control.router.state.location.search).toContain("criterion_record=all"));
-  const criteria = screen.getByRole("button", { name: /^Step 1: Review criteria/ }); criteria.focus(); fireEvent.click(criteria);
+  const criteria = screen.getByRole("tab", { name: /^Criteria/ }); criteria.focus(); fireEvent.click(criteria);
   await waitFor(() => expect(document.getElementById("escalated-heading")).toHaveFocus());
   expect(control.router.state.location.search).not.toContain("criterion_record");
   expect(await control.readDraft(1)).toHaveValue("First private draft");
@@ -130,7 +130,7 @@ async function setup({ origin = ORIGIN, open = true, drafts: makeDrafts = true, 
     if (document.getElementById(`signal-resolution-heading-${id}`)) return;
     const back = screen.queryByRole("link", { name: "Back to criteria" });
     if (back) fireEvent.click(back);
-    const step = document.getElementById("escalated-heading") ? null : screen.queryByRole("button", { name: /^Step 1: Review criteria/ });
+    const step = document.getElementById("escalated-heading") ? null : screen.queryByRole("tab", { name: /^Criteria/ });
     if (step) fireEvent.click(step);
     fireEvent.click(await screen.findByRole("link", { name: `Review criterion: Criterion ${id}` }));
     await waitFor(() => expect(document.getElementById(`signal-resolution-heading-${id}`)).not.toBeNull());
@@ -181,8 +181,8 @@ afterEach(() => { clearRouteReturnFocus("signal-saved-source-"); clearRouteRetur
 it("retires a source return on an explicit queue task before delayed source data and Back", async () => {
   const control = await setup();
   const list = screen.getByRole("link", { name: "Back to criteria" }); list.focus(); fireEvent.click(list);
-  const findings = screen.getByRole("button", { name: /^Step 2: Inspect findings/ }); findings.focus(); fireEvent.click(findings);
-  const criteria = await screen.findByRole("button", { name: /^Step 1: Review criteria/ }); criteria.focus();
+  const findings = screen.getByRole("tab", { name: /^Findings/ }); findings.focus(); fireEvent.click(findings);
+  const criteria = await screen.findByRole("tab", { name: /^Criteria/ }); criteria.focus();
   await act(async () => control.release(PARAGRAPHS));
   expect(criteria).toHaveFocus();
   await act(async () => { await control.router.navigate(-1); await control.router.navigate(-1); });
@@ -228,7 +228,7 @@ it.each(["explicit return", "browser Back"])("restores the exact nested coverage
 it("does not call an automatic criterion record an instructor's saved judgment on source return", async () => {
   const control = await setup({ open: false, saved: true, instructor: false, drafts: false });
   fireEvent.click(screen.getByRole("link", { name: "Back to criteria" }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Step 3: Check recorded grades/ }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Grades/ }));
   fireEvent.click(document.getElementById("signal-criterion-evidence-5-77")!);
   const action = document.getElementById("signal-saved-source-5-77-0")!; action.focus(); fireEvent.click(action);
   await act(async () => { control.release(PARAGRAPHS); });

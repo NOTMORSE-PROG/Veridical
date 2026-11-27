@@ -4,7 +4,7 @@ import { readReviewDeskReturn, reviewDeskDestination, validDeskAction, validRevi
 
 const origin = "/dashboard?queue=ready_to_decide&status=checked&needs_review=false&q=Serbigo&program=IT&sort=oldest&page=3";
 
-describe("Review Desk return boundary", () => {
+describe("Manuscripts return boundary", () => {
   it.each(["https://evil.test/dashboard", "//evil.test/dashboard", "javascript:alert(1)", "/dashboard/../settings", "/dashboard/", "/dashboard#logout", "/dashboard?x=\n", "/dashboard?x=\u0085", "/dashboard\\evil", "/%64ashboard", "/settings", "/dashboard?" + "q".repeat(protocol.maxPathLength)])("rejects an unsafe or unsupported return target: %s", (target) => {
     expect(validReviewDeskPath(target)).toBeUndefined();
   });

@@ -7,9 +7,11 @@ import { rememberRouteReturnFocus } from "./useRouteFocus";
 interface ReviewDeskReturnLinkProps extends Omit<LinkProps, "to"> {
   fallback?: string;
   variant?: "primary" | "brand" | "secondary" | "quiet";
+  // "back" leads the label with a chevron pointing the way the link goes.
+  direction?: "forward" | "back";
 }
 
-export function ReviewDeskReturnLink({ fallback, variant, onClick, ...props }: ReviewDeskReturnLinkProps) {
+export function ReviewDeskReturnLink({ fallback, variant, direction, onClick, ...props }: ReviewDeskReturnLinkProps) {
   const location = useLocation();
   const context = readReviewDeskReturn(location);
   const to = context?.returnPath ?? validReviewDeskPath(fallback) ?? REVIEW_DESK_RETURN.fallback;
@@ -19,6 +21,6 @@ export function ReviewDeskReturnLink({ fallback, variant, onClick, ...props }: R
       || event.shiftKey || event.altKey || !context?.elementId) return;
     rememberRouteReturnFocus(to, location.pathname + location.search, context.elementId, { armed: true });
   };
-  return variant ? <ActionLink {...props} to={to} variant={variant} onClick={handleClick} />
+  return variant ? <ActionLink {...props} to={to} variant={variant} direction={direction} onClick={handleClick} />
     : <Link {...props} to={to} onClick={handleClick} />;
 }

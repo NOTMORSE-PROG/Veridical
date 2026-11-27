@@ -1,8 +1,7 @@
 // V-081 (F7.4), screen 4w: recorded passage findings and optional comparisons.
 import { type MouseEvent, useEffect, useRef } from "react";
-import { AnchorPill } from "../components/AnchorPill";
-import { SeverityTag, type Severity } from "../components/SeverityTag";
-import { StatusPill } from "../components/StatusPill";
+import type { Severity } from "../domain/severity";
+import { SeverityBand, StatusChip } from "../ui/StatusChip";
 import type { useExcludedReuseMatches } from "../report/useReport";
 import { truncateAtWord } from "../format/text";
 import type { FlagSummaryOut } from "../api/types";
@@ -14,7 +13,7 @@ import { pdfPage } from "../domain/sourceAnchor";
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -33,18 +32,17 @@ function ToggleRow({
   helper: string;
 }) {
   return (
-    <label className="flex min-h-11 flex-col gap-0.5 px-3.5 py-2">
-      <span className="flex items-center gap-2">
+    <label className="signal-attached-flow">
+      <span className="signal-inline-row">
         <input
           type="checkbox"
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
-          className="h-4 w-4"
         />
-        <span className="text-sm font-medium text-ink">{label}</span>
-        <span className="text-xs text-ink-tertiary">Default: off</span>
+        <span className="signal-text-label">{label}</span>
+        <span className="signal-text-help">Default: off</span>
       </span>
-      <span className="pl-6 text-xs text-ink-secondary">{helper}</span>
+      <span className="signal-text-help">{helper}</span>
     </label>
   );
 }
@@ -122,31 +120,31 @@ export function ReuseExplorePanel({
   }, []);
 
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-col gap-2 border-b border-border px-3.5 py-3">
-        {showBack && <button type="button" onClick={onBack} className="w-fit text-sm font-medium text-link underline hover:text-link-hover">
+    <div className="signal-stack">
+      <div className="signal-attached-flow">
+        {showBack && <button type="button" onClick={onBack} className="signal-link-button">
           ← All flags
         </button>}
-        <p className="text-xs font-semibold tracking-header text-ink-tertiary uppercase">
+        <p className="signal-text-overline">
           Originality and reuse
         </p>
-        <h2 ref={headingRef} tabIndex={-1} className="text-md font-bold text-ink">
+        <h2 ref={headingRef} tabIndex={-1} className="signal-text-title">
           Passage-level matches
         </h2>
       </div>
 
-      <div className="border-b border-border bg-status-neutral-bg px-3.5 py-2 text-xs text-status-neutral-text">
+      <div className="signal-note signal-note--neutral">
         <p role="status" aria-live="polite" aria-busy={isFetching}>
           {isFetching && <SpinnerIcon />} {coverage}
-          {!isFetching && isError && <> <button type="button" onClick={(event) => retry(event, refetch)} className="font-medium underline">Try again</button></>}
+          {!isFetching && isError && <> <button type="button" onClick={(event) => retry(event, refetch)} className="signal-link-button">Try again</button></>}
         </p>
         <p>An empty result is not evidence of originality.</p>
         {!!literalLimits && <p>Short-passage comparison was incomplete for {literalLimits} manuscript passages in this request. Some shared wording may not be listed.</p>}
         {!!data?.n_source_candidates_withheld && <p>{data.n_source_candidates_withheld} selected comparison candidates were withheld because their source passages could not be verified. Those comparisons remain unassessed.</p>}
       </div>
 
-      <fieldset className="border-b border-border py-1.5">
-        <legend className="px-3.5 text-xs font-semibold tracking-header text-ink-tertiary uppercase">
+      <fieldset className="signal-pad">
+        <legend className="signal-text-overline">
           Show excluded matches
         </legend>
         <ToggleRow
@@ -164,16 +162,16 @@ export function ReuseExplorePanel({
       </fieldset>
 
       <div>
-        <p className="border-b border-border px-3.5 py-2 text-xs font-semibold tracking-header text-ink-tertiary uppercase">
+        <p className="signal-text-overline">
           Recorded passage matches
         </p>
-        <p role="status" aria-live="polite" aria-busy={flagsFetching} className={recordedNotice ? "px-3.5 py-3 text-sm text-ink-secondary" : "sr-only"}>
+        <p role="status" aria-live="polite" aria-busy={flagsFetching} className={recordedNotice ? "signal-text-help" : "signal-visually-hidden"}>
           {recordedNotice}
-          {!flagsFetching && flagsError && <> <button type="button" onClick={(event) => retry(event, onRetryFlags)} className="font-medium underline">Retry loading recorded matches</button></>}
+          {!flagsFetching && flagsError && <> <button type="button" onClick={(event) => retry(event, onRetryFlags)} className="signal-link-button">Retry loading recorded matches</button></>}
         </p>
-        {(flagsFetching || flagsError) && passageFlags.length > 0 && <p className="px-3.5 py-2 text-xs text-ink-tertiary">Showing the last loaded recorded matches.</p>}
+        {(flagsFetching || flagsError) && passageFlags.length > 0 && <p className="signal-text-help">Showing the last loaded recorded matches.</p>}
         {recordedLoaded && passageFlags.length === 0 && (
-          <p className="border-b border-border px-3.5 py-3 text-sm text-ink-secondary">
+          <p className="signal-text-help">
             No passage-level match was recorded for this check.
           </p>
         )}
@@ -182,15 +180,15 @@ export function ReuseExplorePanel({
               key={flag.id}
               type="button"
               onClick={() => onSelectFlag(flag.id)}
-              className="flex min-h-11 w-full flex-col gap-1.5 border-b border-border px-3.5 py-3 text-left text-sm hover:bg-status-neutral-bg"
+              className="signal-note signal-note--neutral signal-attached-flow"
             >
-              <p className={flag.overridden ? "text-ink-tertiary" : "text-ink-secondary"}>
+              <p className={flag.overridden ? "signal-text-help" : "signal-text-help"}>
                 {truncateAtWord(flag.evidence_excerpt, COMPARISON_EXCERPT_PREVIEW_LENGTH)}
               </p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <AnchorPill anchor={instructorAnchor(flag.page_anchor)} />
-                {isOptionalComparisonLead(flag) ? <StatusPill tone="neutral">{COMPARISON_LEAD_COPY.badge}</StatusPill> : <SeverityTag severity={flag.severity as Severity} />}
-                {flag.overridden && <StatusPill tone="neutral">Overridden</StatusPill>}
+              <div className="signal-inline-row">
+                <StatusChip tone="neutral" icon="location">{instructorAnchor(flag.page_anchor)}</StatusChip>
+                {isOptionalComparisonLead(flag) ? <StatusChip tone="neutral">{COMPARISON_LEAD_COPY.badge}</StatusChip> : <SeverityBand severity={flag.severity as Severity} />}
+                {flag.overridden && <StatusChip tone="neutral">Overridden</StatusChip>}
               </div>
             </button>
           ))}
@@ -198,34 +196,34 @@ export function ReuseExplorePanel({
 
       {anyToggleOn && (
         <div>
-          <p className="border-b border-border px-3.5 py-2 text-xs font-semibold tracking-header text-ink-tertiary uppercase">
+          <p className="signal-text-overline">
             Not included in readiness, for verification only
           </p>
-          {(isFetching || isError) && excludedMatches.length > 0 && <p className="px-3.5 py-2 text-xs text-ink-tertiary">Showing the last loaded additional matches.</p>}
-          {!isFetching && !isError && !comparisonLoaded && <p className="px-3.5 py-3 text-sm text-ink-secondary">Additional matches are unavailable.</p>}
+          {(isFetching || isError) && excludedMatches.length > 0 && <p className="signal-text-help">Showing the last loaded additional matches.</p>}
+          {!isFetching && !isError && !comparisonLoaded && <p className="signal-text-help">Additional matches are unavailable.</p>}
           {comparisonLoaded && excludedMatches.length === 0 && (
-            <p className="px-3.5 py-3 text-sm text-ink-secondary">
+            <p className="signal-text-help">
               No additional matches found with the current toggles on.
             </p>
           )}
           {excludedMatches.map((match) => {
               const isExpanded = expandedMatchId === match.id;
               return (
-                <div key={match.id} className="border-b border-border">
+                <div key={match.id} className="signal-divided">
                   <button
                     type="button"
                     aria-expanded={isExpanded}
                     onClick={() => onExpandMatch(isExpanded ? null : match.id)}
-                    className="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm hover:bg-status-neutral-bg"
+                    className="signal-note signal-note--neutral signal-inline-row signal-inline-row--between"
                   >
-                    <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <span className="text-ink-secondary">{truncateAtWord(match.own_excerpt, COMPARISON_EXCERPT_PREVIEW_LENGTH)}</span>
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <StatusPill tone="neutral">Not included in readiness</StatusPill>
+                    <span className="signal-attached-flow signal-min-0 signal-grow">
+                      <span className="signal-text-help">{truncateAtWord(match.own_excerpt, COMPARISON_EXCERPT_PREVIEW_LENGTH)}</span>
+                      <span className="signal-inline-row">
+                        <StatusChip tone="neutral">Not included in readiness</StatusChip>
                         {match.excluded_reason.map((r) => (
                           <span
                             key={r}
-                            className="rounded-full bg-status-neutral-bg px-2 py-0.5 text-xs text-ink-tertiary"
+                            className="signal-status-chip signal-status-chip--neutral"
                           >
                             {r === "reference_list" ? "Reference list" : "Detected quotation"}
                           </span>
@@ -235,7 +233,7 @@ export function ReuseExplorePanel({
                     <span aria-hidden="true">{isExpanded ? "−" : "+"}</span>
                   </button>
                   {isExpanded && (
-                    <div className="px-3.5 pb-3">
+                    <div className="signal-pad">
                       <PassagePairPanel
                         pair={match}
                         ownAnchor={
@@ -257,7 +255,7 @@ export function ReuseExplorePanel({
         </div>
       )}
       {!anyToggleOn && (
-        <p className="px-3.5 py-3 text-sm text-ink-tertiary">
+        <p className="signal-text-help">
           Turn on a toggle above to see matches VERIDICAL excluded by default.
         </p>
       )}

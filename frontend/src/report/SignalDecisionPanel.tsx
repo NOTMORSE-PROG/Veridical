@@ -2,22 +2,25 @@ import { useContext, useId, useRef, useState, type RefObject } from "react";
 import type { Decision, ReportOut } from "../api/types";
 import { INSTRUCTOR_NOTE_MAX_LENGTH, RESOLUTION_REASON_MIN_LENGTH } from "../config/ui";
 import { automaticGradeLines, fillAutomaticConfirmation } from "../domain/automaticGrade";
-import { DECISION_LABEL } from "../domain/decisionTone";
+import { DECISION_LABEL, DECISION_TONE } from "../domain/decisionTone";
+import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { Panel } from "../ui/Panel";
+import { StatusChip } from "../ui/StatusChip";
 import { ReadinessBand } from "../ui/ReadinessBand";
 import { isAssessmentRevision } from "./assessmentRevision";
 import { ReviewContext } from "./criterionReviewContext";
 import { DecisionReadRecovery, type ReportReadRecovery } from "./ReportReadNotice";
-import { resultDisplay } from "./ResultsTable";
+import { resultDisplay } from "../domain/resultDisplay";
 import { useDecisionReview } from "./useDecisionReview";
 import { useDecideReport, useReopenReport } from "./useReport";
 import { useExplicitActionFocus } from "../routing/useExplicitActionFocus";
 import { RuleScopeSummary } from "./RuleScopeNotice";
 import { unconfirmedAutomaticRuleRows } from "../domain/ruleScope";
 import { WorkflowLink } from "../routing/WorkflowLink";
-import { useLocation } from "react-router";
+import { workspaceStepPath } from "./reviewStep";
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const DECISION_COPY: Record<Decision, { title: string; confirm: string; phrase: string }> = {
@@ -73,9 +76,9 @@ function DecisionDialog({ decision, report, manuscriptLabel, onClose, onSaved, f
       onSuccess: saved => { if (review.isCurrent()) { onSaved(saved); onClose(); } }, onError: review.freeze,
     });
   }
-  return <Dialog title={copy.title} initialFocusTitle onClose={decide.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
+  return <Dialog title={copy.title} initialFocus="title" onClose={decide.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
     actions={<><Button variant="secondary" disabled={decide.isPending} onClick={onClose}>Cancel</Button>
-      <Button variant={decision === "rejected" ? "danger" : "brand"} disabled={!review.canSubmit} busy={decide.isPending} onClick={submit}>{decide.isPending && decision === "returned" ? "Recording return" : copy.confirm}</Button></>}>
+      <Button variant="primary" disabled={!review.canSubmit} busy={decide.isPending} onClick={submit}>{decide.isPending && decision === "returned" ? "Recording return" : copy.confirm}</Button></>}>
     <div className="signal-decision-dialog" aria-busy={decide.isPending}>
       <div className="signal-decision-dialog__band"><span>{readFailed ? "Last loaded readiness band" : unconfirmedAutomaticRuleRows(report.results).length ? "Saved readiness band" : "VERIDICAL readiness band"}</span><ReadinessBand status={report.status} /></div>
       <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} linkToRecords={false} />
@@ -116,9 +119,9 @@ function ReopenDialog({ report, onClose, onSaved, fallbackFocusRef, readFailed, 
       onSuccess: saved => { if (review.isCurrent()) { onSaved(saved); onClose(); } }, onError: review.freeze,
     });
   }
-  return <Dialog title="Reopen this decision?" initialFocusTitle onClose={reopen.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
+  return <Dialog title="Reopen this decision?" initialFocus="title" onClose={reopen.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
     actions={<><Button variant="secondary" disabled={reopen.isPending} onClick={onClose}>Keep decision</Button>
-      <Button variant="brand" disabled={!review.canSubmit} busy={reopen.isPending} onClick={submit}>Reopen decision</Button></>}>
+      <Button variant="primary" disabled={!review.canSubmit} busy={reopen.isPending} onClick={submit}>Reopen decision</Button></>}>
     <div className="signal-decision-dialog">
       <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} linkToRecords={false} />
       {readFailed && <DecisionReadRecovery retrying={retrying} onRetry={onRetry} />}
@@ -133,22 +136,41 @@ function ReopenDialog({ report, onClose, onSaved, fallbackFocusRef, readFailed, 
   </Dialog>;
 }
 
-// A host that already shows the unresolved criteria on the same screen
-// passes `onReviewCriteria`, so the prompt moves focus there instead of
-// sending the instructor to the other review screen and back.
+// The three decisions are drawn with equal weight, in the same quiet style,
+// so the screen never nudges the instructor toward one of them.
+const DECISION_CHOICES: readonly { decision: Decision; title: string; description: string; needsEveryJudgment: boolean }[] = [
+  { decision: "approved", title: "Approve for defense", description: "The group may proceed to defense.", needsEveryJudgment: true },
+  { decision: "returned", title: "Return for revision", description: "The group revises and you check again.", needsEveryJudgment: false },
+  { decision: "rejected", title: "Reject", description: "The manuscript does not proceed.", needsEveryJudgment: true },
+];
+
+function ChoiceButton({ title, description, disabled, onClick }: { title: string; description: string; disabled: boolean; onClick: () => void }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  // The title alone names the button; the second line describes it.
+  return <button type="button" className="signal-choice-button" aria-labelledby={titleId} aria-describedby={descriptionId} disabled={disabled} onClick={onClick}>
+    <span id={titleId} className="signal-choice-button__title">{title}</span>
+    <span id={descriptionId} className="signal-choice-button__description">{description}</span>
+  </button>;
+}
+
+/**
+ * Screen 4w, Decision tab: where the instructor records, or reopens, the
+ * decision. `onReviewCriteria` opens the Criteria tab in place; a host
+ * without one gets a link to the review workspace.
+ */
 export function SignalDecisionPanel({ report, manuscriptLabel, readFailed, retrying, onRetry, onReviewCriteria }: ReportReadRecovery & { report: ReportOut; manuscriptLabel: string; onReviewCriteria?: () => void }) {
-  const location = useLocation();
-  const criteriaSearch = new URLSearchParams(location.search);
-  criteriaSearch.set("review_step", "criteria");
   const [openDecision, setOpenDecision] = useState<Decision>();
   const [reopen, setReopen] = useState(false);
   const [receipt, setReceipt] = useState<ReportOut>();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pending = report.pending_review_count > 0;
   const unavailable = readFailed || !isAssessmentRevision(report.assessment_revision);
+  const pendingReason = `${report.pending_review_count} ${report.pending_review_count === 1 ? "criterion still needs" : "criteria still need"} your judgment.`;
   function saved(current: ReportOut) { setReceipt(current); }
-  return <section id="final-decision" tabIndex={-1} className="signal-decision-gate" aria-labelledby="decision-heading">
-    <div className="signal-decision-gate__heading"><div><p className="signal-section-kicker">Decide - Instructor authority</p><h2 id="decision-heading" ref={headingRef} tabIndex={-1}>Final defense-readiness decision</h2></div>{report.decision && <span className={`signal-decision signal-decision--${report.decision}`}>{DECISION_LABEL[report.decision]}</span>}</div>
+  return <Panel id="final-decision" title="Your decision" headingId="decision-heading" headingRef={headingRef} headingFocusable flow="copy" className="signal-decision-gate"
+    count={report.decision ? <StatusChip tone={DECISION_TONE[report.decision]}>{DECISION_LABEL[report.decision]}</StatusChip> : undefined}>
+    <p>VERIDICAL does not approve or block a defense. You record the decision.</p>
     {receipt && <p role="status" className="signal-decision-gate__receipt">{receipt.decision === "returned" ? `Return for revision recorded. ${receipt.pending_review_count} criteria remain unresolved.` : receipt.decision === null ? "Decision reopened. Earlier drafts still need current review before confirmation." : `${DECISION_LABEL[receipt.decision]} recorded.`}</p>}
     {readFailed && <DecisionReadRecovery retrying={retrying} onRetry={onRetry} />}
     <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
@@ -157,22 +179,44 @@ export function SignalDecisionPanel({ report, manuscriptLabel, readFailed, retry
       <p>Recorded by you{report.decided_at ? ` on ${dateFormatter.format(new Date(report.decided_at))}` : ""}. This is the instructor's decision, not an automated approval or block.</p>
       {report.decision === "returned" && pending && <p>{report.pending_review_count} criteria remain unresolved. Their original outcomes and assessment limits are preserved. Reopen this decision before making further judgments.</p>}
       {report.decision_note && <blockquote><strong>Decision note</strong><span>{report.decision_note}</span></blockquote>}
-      <Button variant="secondary" disabled={unavailable} onClick={() => setReopen(true)}>Reopen this decision</Button>
-    </div> : <div className="signal-decision-choice">
-      <p>VERIDICAL provides a readiness band and checkable evidence. You make the final decision after reviewing the full record above.</p>
-      {pending && <Alert title={`${report.pending_review_count} ${report.pending_review_count === 1 ? "criterion needs" : "criteria need"} your judgment`} tone="warning">You can return this manuscript for revision with a reason. Returning does not grade or exclude these criteria. Approval remains unavailable. {onReviewCriteria
-        ? <Button variant="quiet" onClick={onReviewCriteria}>Review unresolved criteria</Button>
-        : <WorkflowLink to={{ pathname: `/report/${report.check_run_id}`, search: criteriaSearch.toString(), hash: "review-criteria" }} onClick={event => {
-        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        requestAnimationFrame(() => { const target = document.getElementById("review-criteria"); target?.scrollIntoView({ block: "start" }); target?.focus({ preventScroll: true }); });
-      }}>Review unresolved criteria.</WorkflowLink>}</Alert>}
-      <div className="signal-decision-choice__actions">
-        <Button variant="brand" disabled={pending || unavailable} onClick={() => setOpenDecision("approved")}>Approve for defense</Button>
-        <Button variant="secondary" disabled={unavailable} onClick={() => setOpenDecision("returned")}>Return for revision</Button>
-        <Button variant="danger" disabled={pending || unavailable} onClick={() => setOpenDecision("rejected")}>Reject manuscript</Button>
+      <div className="signal-control-cluster">
+        <ActionLink to={`/report/${report.check_run_id}`} variant="primary">Open report</ActionLink>
+        <Button variant="secondary" disabled={unavailable} onClick={() => setReopen(true)}>Reopen this decision</Button>
       </div>
+    </div> : <div className="signal-decision-choice">
+      <div className="signal-decision-choice__actions">
+        {DECISION_CHOICES.map((choice) => <ChoiceButton key={choice.decision} title={choice.title} description={choice.description}
+          disabled={unavailable || (pending && choice.needsEveryJudgment)} onClick={() => setOpenDecision(choice.decision)} />)}
+      </div>
+      {/* A disabled choice always has its reason printed beside it. */}
+      {pending && <p className="signal-decision-choice__reason">
+        <strong>{pendingReason}</strong> Approve and Reject wait for them. You can return this manuscript for revision with a reason; returning does not grade or exclude these criteria. {onReviewCriteria
+          ? <Button variant="quiet" onClick={onReviewCriteria}>Open Criteria</Button>
+          : <WorkflowLink className="signal-link-button" to={workspaceStepPath(report.check_run_id, "criteria")}>Open Criteria</WorkflowLink>}
+      </p>}
     </div>}
     {openDecision && <DecisionDialog key={`${report.check_run_id}:${openDecision}`} decision={openDecision} report={report} manuscriptLabel={manuscriptLabel} readFailed={readFailed} retrying={retrying} onRetry={onRetry} onClose={() => setOpenDecision(undefined)} onSaved={saved} fallbackFocusRef={headingRef} />}
     {reopen && <ReopenDialog key={`${report.check_run_id}:reopen`} report={report} readFailed={readFailed} retrying={retrying} onRetry={onRetry} onClose={() => setReopen(false)} onSaved={saved} fallbackFocusRef={headingRef} />}
-  </section>;
+  </Panel>;
+}
+
+/**
+ * Screen 4h: the report is the read-only record. It shows the decision that
+ * was recorded and links to the review workspace, the one place a decision
+ * is recorded or reopened.
+ */
+export function DecisionRecord({ report }: { report: ReportOut }) {
+  const reviewPath = workspaceStepPath(report.check_run_id, "decision");
+  return <Panel id="final-decision" title="Decision" headingId="decision-heading" headingFocusable flow="copy" className="signal-decision-gate"
+    count={report.decision ? <StatusChip tone={DECISION_TONE[report.decision]}>{DECISION_LABEL[report.decision]}</StatusChip> : undefined}>
+    {report.decision ? <div className="signal-decision-record">
+      <p>Recorded by you{report.decided_at ? ` on ${dateFormatter.format(new Date(report.decided_at))}` : ""}. This is the instructor's decision, not an automated approval or block.</p>
+      {report.decision === "returned" && report.pending_review_count > 0 && <p>{report.pending_review_count} criteria remain unresolved. Their original outcomes and assessment limits are preserved.</p>}
+      {report.decision_note && <blockquote><strong>Decision note</strong><span>{report.decision_note}</span></blockquote>}
+      <p className="signal-field-hint">To reopen this decision, open the review and go to its Decision tab.</p>
+    </div> : <>
+      <p>No decision recorded yet. VERIDICAL does not approve or block a defense; you record the decision in the review.</p>
+      <ActionLink to={reviewPath} variant="secondary">Record decision in review</ActionLink>
+    </>}
+  </Panel>;
 }

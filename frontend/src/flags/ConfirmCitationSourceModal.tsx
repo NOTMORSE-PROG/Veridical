@@ -43,14 +43,14 @@ export function ConfirmCitationSourceModal({ flag, onClose, onAccepted, continua
       }, onError: (error) => { if (!isValidationRefusal(error) && !isServiceBusy(error)) review.freeze(); },
     });
   }
-  return <Dialog title="Confirm this source exists?" initialFocusTitle fallbackFocusRef={fallbackFocusRef}
+  return <Dialog title="Confirm this source exists?" initialFocus="title" fallbackFocusRef={fallbackFocusRef}
     returnFocusTarget={() => completion.returnTarget(fallbackFocusRef?.current ?? null)} shouldRestoreFocus={() => completion.shouldRestore(continuationIsCurrent)}
     onClose={confirm.isPending || accepted ? undefined : onClose}
     actions={<><Button variant="secondary" disabled={confirm.isPending || accepted} onClick={onClose}>Cancel</Button>
-      <Button variant="brand" disabled={!review.canSubmit || accepted} busy={confirm.isPending} onClick={submit}>Confirm this source</Button></>}>
+      <Button variant="primary" disabled={!review.canSubmit || accepted} busy={confirm.isPending} onClick={submit}>Confirm this source</Button></>}>
     <div className="signal-group-flow" aria-busy={confirm.isPending}>
       <h3>Reference being reviewed</h3>
-      <blockquote className="max-h-32 overflow-y-auto rounded-md border border-border bg-page px-3 py-2 text-sm break-words text-ink">{flag.evidence_excerpt}</blockquote>
+      <blockquote className="signal-note signal-note--scroll signal-wrap">{flag.evidence_excerpt}</blockquote>
       {flag.citation_source_key && <p>Source key: {flag.citation_source_key.kind} - {flag.citation_source_key.value}</p>}
       {flag.citation_source_key?.kind === "title" && <Alert title="Title matches are less precise" tone="warning">Check that this is the reference cited in the manuscript.</Alert>}
       <p>This resolves this finding and recalculates this report. VERIDICAL may reuse your confirmation for this exact reference in later checks in your account.</p>

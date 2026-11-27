@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { DocumentImageOut, DocumentTableOut } from "../api/types";
 import { Button } from "../ui/Button";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { Dialog } from "../ui/Dialog";
 import { FigureReadingDetails } from "../report/FigureReadings";
 import { NativeMathPieces } from "./NativeMathSource";
 
@@ -90,8 +90,7 @@ function SourceImage({ image, basePath, sourceQuery, loadImage = api.getBlob, is
             <Button variant="secondary" onClick={() => { setActualSize(false); setExpanded(true); }}>Expand image {number}</Button>
           </> : <p role="status">{inView ? "Loading source image." : "Image will load when visible."}</p>}
       {url && !failed && !readingOnly && <FigureReadingDetails reading={image.figure_reading} />}
-      {expanded && url && !failed && <ModalBackdrop>
-        <Modal title={`Source image ${number}`} size="lg" onClose={() => setExpanded(false)}>
+      {expanded && url && !failed && <Dialog title={`Source image ${number}`} size="xl" onClose={() => setExpanded(false)}>
           <p>Original embedded image at extracted paragraph {image.paragraph + 1}. Word cropping and rotation are not reproduced. Display does not verify the contents.</p>
           <div className="signal-docx-image-controls" role="group" aria-label="Image size">
             <Button variant="secondary" aria-pressed={!actualSize} onClick={() => setActualSize(false)}>Fit width</Button>
@@ -102,8 +101,7 @@ function SourceImage({ image, basePath, sourceQuery, loadImage = api.getBlob, is
               className={actualSize ? "is-actual-size" : ""} />
           </div>
           {!readingOnly && <FigureReadingDetails reading={image.figure_reading} />}
-        </Modal>
-      </ModalBackdrop>}
+        </Dialog>}
     </figure>
   );
 }

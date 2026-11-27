@@ -1,10 +1,24 @@
+// The one modal of the signed-in product. Every confirm, task form and
+// workbench overlay is this component in one of three sizes, so headers,
+// close controls, focus handling and button rows cannot drift apart.
 import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useInertBackground } from "../components/useInertBackground";
-import { cx } from "../components/cx";
+import { cx } from "./cx";
+import { registerTaskModal } from "./modalActivity";
+import { useInertBackground } from "./useInertBackground";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+const FIELD = "input:not([type='hidden']), select, textarea";
+
+export type DialogSize = "md" | "lg" | "xl";
+// "start" is the full-height panel at the inline start that holds the
+// navigation when the window is too narrow for the side column.
+export type DialogPlacement = "center" | "start";
+// Where focus lands on open: the first field of a form, the title of long
+// or structured content, or the action that keeps things as they are when
+// the dialog confirms something destructive.
+export type DialogInitialFocus = "first-field" | "title" | "safe-action";
 
 function focusable(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(available);
@@ -32,20 +46,29 @@ export function Dialog({
   title,
   children,
   actions,
+  footerNote,
+  stepper,
   onClose,
-  wide = false,
+  size = "md",
+  placement = "center",
   className,
   returnFocusTarget,
   shouldRestoreFocus,
   fallbackFocusRef,
   closeButtonRef,
-  initialFocusTitle = false,
+  closeLabel = "Close",
+  initialFocus,
 }: {
   title: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
+  // A short line at the start of the footer, beside the buttons.
+  footerNote?: ReactNode;
+  // A process stepper shown above the body of a multi-step task.
+  stepper?: ReactNode;
   onClose?: () => void;
-  wide?: boolean;
+  size?: DialogSize;
+  placement?: DialogPlacement;
   className?: string;
   // Null preserves the captured trigger. Callers can supply a workflow
   // continuation and a persistent fallback without changing other dialogs.
@@ -54,13 +77,18 @@ export function Dialog({
   shouldRestoreFocus?: () => boolean;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
-  initialFocusTitle?: boolean;
+  closeLabel?: string;
+  initialFocus?: DialogInitialFocus;
 }) {
   useInertBackground();
+  // Optional guidance waits while any dialog is open.
+  useEffect(registerTaskModal, []);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const focusTitle = useRef(initialFocusTitle);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
+  const openingFocus = useRef(initialFocus);
   // Capture before the portal commits. A child with `autoFocus` can take
   // focus before effects run; capturing inside the effect would then
   // remember the soon-to-be-unmounted field instead of the trigger.
@@ -74,10 +102,24 @@ export function Dialog({
     const dialog = dialogRef.current;
     const focusReturnTarget = returnTarget.current;
     const options = returnOptions.current;
-    const [first] = dialog ? focusable(dialog) : [];
     // Focus already placed inside (a return to a control in the dialog)
     // stays where it is.
-    if (!dialog?.contains(document.activeElement)) (focusTitle.current ? titleRef.current : first ?? dialog)?.focus();
+    if (dialog && !dialog.contains(document.activeElement)) {
+      const [first] = focusable(dialog);
+      const mode = openingFocus.current;
+      const field = bodyRef.current
+        ? Array.from(bodyRef.current.querySelectorAll<HTMLElement>(FIELD)).find(available)
+        : undefined;
+      const safe = footerRef.current ? focusable(footerRef.current)[0] : undefined;
+      // A caller may mark the one control its content should open on.
+      const marked = dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]");
+      const target = available(marked) ? marked
+        : mode === "title" ? titleRef.current
+        : mode === "safe-action" ? safe ?? first
+          : mode === "first-field" ? field ?? first
+            : first;
+      (target ?? dialog).focus();
+    }
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -120,27 +162,39 @@ export function Dialog({
   }, [onClose]);
 
   return createPortal(
-    <div className="signal-dialog-backdrop">
+    <div className={cx("signal-theme signal-dialog-backdrop", placement === "start" && "signal-dialog-backdrop--start")}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cx("signal-dialog", wide && "signal-dialog--wide", className)}
+        data-size={size}
+        className={cx(
+          "signal-dialog",
+          `signal-dialog--${size}`,
+          placement === "start" && "signal-dialog--start",
+          className,
+        )}
       >
         <header>
-          <h2 id={titleId} ref={titleRef} tabIndex={initialFocusTitle ? -1 : undefined}>{title}</h2>
+          <h2 id={titleId} ref={titleRef} tabIndex={initialFocus === "title" ? -1 : undefined}>{title}</h2>
           {onClose && (
-            <button ref={closeButtonRef} type="button" className="signal-icon-button" aria-label="Close" onClick={onClose}>
+            <button ref={closeButtonRef} type="button" className="signal-icon-button" aria-label={closeLabel} onClick={onClose}>
               <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
                 <path d="M5 5l14 14M19 5 5 19" />
               </svg>
             </button>
           )}
         </header>
-        {children && <div className="signal-dialog__body">{children}</div>}
-        {actions && <footer>{actions}</footer>}
+        {stepper && <div className="signal-dialog__stepper">{stepper}</div>}
+        {children && <div ref={bodyRef} className="signal-dialog__body">{children}</div>}
+        {(actions || footerNote) && (
+          <footer ref={footerRef}>
+            {footerNote && <p className="signal-dialog__note">{footerNote}</p>}
+            {actions}
+          </footer>
+        )}
       </div>
     </div>,
     document.body,

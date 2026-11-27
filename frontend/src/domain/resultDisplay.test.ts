@@ -4,7 +4,7 @@
 // real defense-day requirement apart from a rubric-parsing gap.
 import { describe, expect, it } from "vitest";
 import type { ResultRowCommon } from "../api/types";
-import { resultDisplay, sourceCaption } from "./ResultsTable";
+import { resultDisplay, sourceCaption } from "./resultDisplay";
 
 function row(overrides: Partial<ResultRowCommon> = {}): ResultRowCommon {
   return {

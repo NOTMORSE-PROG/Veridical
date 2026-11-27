@@ -20,8 +20,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import { isKnownUploadRejection, isUploadFileError, StaleUploadContextError } from "../api/uploadOutcome";
 import { useUploadScope } from "../auth/useUploadScope";
-import { UploadAttemptNotice, UploadSessionNotice } from "../components/UploadAttemptNotice";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { UploadAttemptNotice, UploadSessionNotice } from "../upload/UploadAttemptNotice";
+import { Dialog } from "../ui/Dialog";
 import type { GroupAssignmentOutput } from "../api/groupAssignmentOutcome";
 import { formatFileSize } from "../domain/fileSize";
 import { Button } from "../ui/Button";
@@ -83,7 +83,7 @@ function RemoveIcon() {
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -255,18 +255,16 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
     else uploadAnotherRef.current?.focus();
   }, [groupResolved, summary?.existing_upload, scopeStatus, isScopeCurrent]);
 
-  if (scopeStatus === "lost") return <ModalBackdrop><Modal title="Upload manuscript" onClose={handleClose}>
+  if (scopeStatus === "lost") return <Dialog title="Upload manuscript" onClose={handleClose}>
     <UploadSessionNotice status={scopeStatus} onClose={handleClose} onCheck={checkSession} />
-  </Modal></ModalBackdrop>;
+  </Dialog>;
 
   return (
-    <ModalBackdrop>
-      <Modal
+    <Dialog
         title="Upload manuscript"
         size="lg"
         className="signal-upload-sheet"
-        onClose={ingest.isPending || assignmentBusy ? undefined : handleClose}
-        footer={
+        onClose={ingest.isPending || assignmentBusy ? undefined : handleClose} actions={
           scopeStatus !== "ready" ? null : summary ? (
             showGroupProposal ? <div ref={setActionsTarget} /> : (
               <>
@@ -274,7 +272,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                   ref={uploadAnotherRef}
                   type="button"
                   onClick={handleUploadAnother}
-                  className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg"
+                  className="signal-button signal-button--secondary"
                 >
                   Upload another
                 </button>
@@ -284,7 +282,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                   onClick={() => { void scope.verify().then(() => {
                     if (isScopeCurrent()) onUploadSuccess(summary.manuscript_id);
                   }).catch(() => {}); }}
-                  className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover"
+                  className="signal-button signal-button--primary"
                 >
                   Start a check with this manuscript
                 </button>
@@ -296,7 +294,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                 type="button"
                 onClick={handleClose}
                 disabled={ingest.isPending}
-                className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg disabled:opacity-45"
+                className="signal-button signal-button--secondary"
               >
                 {unknownFiles.length > 0 ? "Close form" : "Cancel"}
               </button>
@@ -306,7 +304,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                 onClick={() => handleUpload()}
                 disabled={ingest.isPending}
                 aria-busy={ingest.isPending ? "true" : undefined}
-                className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-60"
+                className="signal-button signal-button--primary"
               >
                 {ingest.isPending ? "Uploading." : unknownFiles.length > 0 ? "Start another upload attempt" : "Upload manuscript"}
               </button>
@@ -322,10 +320,10 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
           onConfirm={() => handleUpload(true)} onCancel={() => { setConfirming(false); submitRef.current?.focus(); }} />
         {summary ? (
           <div className="signal-group-flow signal-upload-summary">
-            <h3 ref={resultHeadingRef} tabIndex={-1} className="text-base font-bold text-ink">
+            <h3 ref={resultHeadingRef} tabIndex={-1} className="signal-text-title">
               {summary.existing_upload ? "You uploaded this file before" : "Upload complete"}
             </h3>
-            <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            <p role="status" aria-live="polite" aria-atomic="true" className="signal-visually-hidden">
               {summary.existing_upload
                 ? `Upload complete. This is the same file you uploaded on ${formatUploadDate(summary.existing_upload.created_at)}.`
                 : "Upload complete."}
@@ -334,8 +332,8 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
               {imageLine ? ` ${imageLine}` : ""}
             </p>
             {summary.existing_upload && (
-              <section className="signal-group-flow rounded-md border border-border bg-status-neutral-bg px-3 py-3 text-sm text-ink">
-                <p className="text-ink-secondary">
+              <section className="signal-group-flow signal-note signal-note--neutral">
+                <p className="signal-text-help">
                   This is the exact same file you uploaded on {formatUploadDate(summary.existing_upload.created_at)}.
                   {summary.existing_upload.original_filename
                     && summary.existing_upload.original_filename !== file?.name
@@ -343,10 +341,10 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                   {" "}This new copy was saved and can be checked on its own.
                 </p>
                 {summary.existing_upload.purged_at ? (
-                  <p className="text-ink-secondary">The earlier copy's stored file was removed.</p>
+                  <p className="signal-text-help">The earlier copy's stored file was removed.</p>
                 ) : null}
                 {showGroupProposal && (
-                  <div className="flex flex-col items-start gap-2 sm:flex-row">
+                  <div className="signal-attached-flow">
                       <Button type="button" variant="secondary" disabled={assignmentBusy} onClick={() => setGroupResolved(true)}>
                       Skip group details and continue
                     </Button>
@@ -369,12 +367,12 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
               <section className="signal-upload-summary__notes" aria-label="Extraction notes">
                 <h4>Extraction notes</h4>
                 {extractionNotes.map((note, index) => (
-                  <p key={index} className="rounded-md bg-status-caution-bg px-3 py-2 text-sm text-status-caution-text">
+                  <p key={index} className="signal-note signal-note--caution">
                     {note}
                   </p>
                 ))}
                 {showsVisionUnavailable && (
-                  <p className="rounded-md bg-status-caution-bg px-3 py-2 text-sm text-status-caution-text">
+                  <p className="signal-note signal-note--caution">
                     VERIDICAL could not analyze the images in this document right now (the image
                     reading model is unavailable). Checks that depend on image content may be
                     limited.
@@ -394,14 +392,14 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
           </div>
         ) : (
           <div className="signal-group-flow" aria-busy={ingest.isPending}>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium text-ink">Manuscript file</span>
-              <p id={hintId} className="text-sm text-ink-secondary">
+            <div className="signal-attached-flow">
+              <span className="signal-text-label">Manuscript file</span>
+              <p id={hintId} className="signal-text-help">
                 PDF or DOCX. Checked manuscripts are compared against the Library and are not added to it. To
                 add a finished manuscript to the Library, open Library and choose Add to Library.
               </p>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+              <div className="signal-attached-flow">
                 <input
                   ref={fileInputRef}
                   id={fileInputId}
@@ -416,35 +414,31 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                     setConfirming(false);
                     ingest.reset();
                   }}
-                  className="file-trigger-input sr-only"
+                  className="file-trigger-input signal-visually-hidden"
                 />
                 <label
                   htmlFor={fileInputId}
-                  className={
-                    ingest.isPending
-                      ? "inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-md border border-border-disabled bg-panel px-4 text-sm font-bold text-ink-tertiary opacity-60 sm:w-auto"
-                      : fileError
-                        ? "inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-danger bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg sm:w-auto"
-                        : "inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg sm:w-auto"
-                  }
+                  className={ingest.isPending
+                    ? "signal-button signal-button--secondary is-disabled"
+                    : fileError ? "signal-button signal-button--danger-outline" : "signal-button signal-button--secondary"}
                 >
                   <UploadIcon />
                   Choose file
                 </label>
 
-                {!file && <span className="text-sm text-ink-tertiary">No file chosen yet.</span>}
+                {!file && <span className="signal-text-help">No file chosen yet.</span>}
               </div>
             </div>
 
             {file && (
-              <div className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-page px-3 py-2 text-sm">
-                <span className="flex-none text-ink-tertiary">
+              <div className="signal-note signal-inline-row signal-min-0">
+                <span className="signal-text-help signal-no-shrink">
                   <DocIcon />
                 </span>
-                <span className="min-w-0 flex-1 truncate font-medium text-ink" title={file.name}>
+                <span className="signal-text-label signal-min-0 signal-grow signal-truncate" title={file.name}>
                   {file.name}
                 </span>
-                <span className="flex-none text-ink-tertiary">
+                <span className="signal-text-help signal-no-shrink">
                   {formatFileSize(file.size)}
                 </span>
                 <button
@@ -456,7 +450,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                     setConfirming(false);
                     fileInputRef.current?.focus();
                   }}
-                  className="flex h-11 w-11 flex-none items-center justify-center rounded-sm text-ink-tertiary hover:bg-status-neutral-bg hover:text-ink disabled:opacity-45"
+                  className="signal-icon-button signal-no-shrink"
                 >
                   <RemoveIcon />
                 </button>
@@ -470,7 +464,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                 <p>{background?.canStartCheck
                   ? "Keep this tab open until the file is sent. Once Preparing appears, the server can finish even if you close this tab."
                   : "Keep this tab open until the upload finishes."}</p>
-                <p>Once the manuscript is ready, you can review its group details on the Review Desk.</p>
+                <p>Once the manuscript is ready, you can review its group details under Manuscripts.</p>
                 {offersStartCheck && (familiesPending ? (
                   <p>Loading your required formats.</p>
                 ) : activeFamilies.length === 0 ? (
@@ -482,7 +476,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                         onChange={(event) => { setStartWhenReady(event.target.checked); setFieldError(null); }} />
                       <span>Start a check when it's ready</span>
                     </label>
-                    {!startWhenReady && <p>Left unticked, the manuscript waits under Not checked on the Review Desk until you start its check.</p>}
+                    {!startWhenReady && <p>Left unticked, the manuscript waits under Not checked under Manuscripts until you start its check.</p>}
                     {startWhenReady && (activeFamilies.length === 1 ? (
                       <p>The check uses {formatChoiceLabel(activeFamilies[0], activeFamilies)}.</p>
                     ) : (
@@ -493,7 +487,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                           aria-describedby={`${startFormatId}-hint${fieldError && startRubricId === "" ? ` ${errorId}` : ""}`}
                           aria-invalid={fieldError && startRubricId === "" ? true : undefined}
                           onChange={(event) => { setStartRubricId(event.target.value === "" ? "" : Number(event.target.value)); setFieldError(null); }}
-                          className="min-h-11 w-full rounded-md border border-border-input bg-panel px-3 text-base text-ink">
+                          className="signal-input">
                           <option value="">Select a required format.</option>
                           {activeFamilies.map((f) => <option key={f.id} value={f.id}>{formatChoiceLabel(f, activeFamilies)}</option>)}
                         </select>
@@ -505,7 +499,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
             )}
 
             {ingest.isPending && (
-              <p role="status" className="flex items-center gap-2 text-sm text-ink-secondary">
+              <p role="status" className="signal-text-help signal-inline-row">
                 <SpinnerIcon />
                 Uploading your file and preparing the manuscript.
               </p>
@@ -517,14 +511,14 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                 id={errorId}
                 role="alert"
                 tabIndex={-1}
-                className="text-sm font-medium text-danger"
+                className="signal-text-error"
               >
-                <span className="sr-only">Error: </span>
+                <span className="signal-visually-hidden">Error: </span>
                 {message}
               </p>
             )}
             {ingest.error instanceof UploadRefusedError && (
-              <p className="text-sm text-ink-secondary">
+              <p className="signal-text-help">
                 {ingest.error.keptManuscriptId !== null
                   ? <>{UPLOAD_REFUSAL_COPY.kept} <ActionLink to="/dashboard" variant="secondary">{UPLOAD_REFUSAL_COPY.openDesk}</ActionLink></>
                   : UPLOAD_REFUSAL_COPY.notKept}
@@ -533,7 +527,6 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
           </div>
         )}
         </fieldset>
-      </Modal>
-    </ModalBackdrop>
+      </Dialog>
   );
 }

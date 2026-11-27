@@ -1,9 +1,12 @@
+// Screen 4w: the views of one manuscript's review are tabs (Criteria,
+// Findings, Grades, Decision). Where the manuscript stands in the whole
+// process is the stepper's job, in the page header.
 import { useLayoutEffect, useRef } from "react";
 import type { ReportOut } from "../api/types";
-import { DECISION_LABEL } from "../domain/decisionTone";
-import { REPORT_STEPS, type ReportStep } from "../report/reviewStep";
+import { REPORT_STEPS, WORKSPACE_TABS_ID, type ReportStep } from "../report/reviewStep";
 import { WORKSPACE_STEPS_MAX_PINNED_SHARE } from "../config/ui";
 import { Button } from "../ui/Button";
+import { Tabs, type TabItem } from "../ui/Tabs";
 
 export interface WorkspaceStepCounts {
   pendingCriteria: number | undefined;
@@ -14,21 +17,27 @@ export interface WorkspaceStepCounts {
 }
 
 // Counts are plain quantities (how many are left), not judgments, so they
-// stay numbers; the decision step shows the recorded decision's own label.
-function stepStatus(step: ReportStep, counts: WorkspaceStepCounts): string {
-  if (step === "criteria") return counts.pendingCriteria === undefined ? "Loading" : counts.pendingCriteria ? `${counts.pendingCriteria} left` : "None left";
-  if (step === "findings") return counts.openFindings === undefined ? "Loading" : counts.openFindings ? `${counts.openFindings} open` : "None open";
-  // Say how many grades are the instructor's own, so automatic grades are not
-  // read as work already checked.
-  if (step === "grades") return counts.recordedGrades === undefined ? "Loading"
-    : `${counts.recordedGrades} ${counts.recordedGrades === 1 ? "grade" : "grades"} · ${counts.instructorGrades ?? 0} yours`;
-  return counts.decision ? DECISION_LABEL[counts.decision] : "Not recorded";
+// stay numbers. A count that is not known yet is left out, never shown as 0.
+function tabItems(counts: WorkspaceStepCounts): TabItem<ReportStep>[] {
+  const count: Record<ReportStep, { count?: number; countLabel?: string }> = {
+    criteria: { count: counts.pendingCriteria, countLabel: "left" },
+    findings: { count: counts.openFindings, countLabel: "open" },
+    // Say how many grades are the instructor's own, so automatic grades are
+    // not read as work already checked.
+    grades: {
+      count: counts.recordedGrades,
+      countLabel: counts.recordedGrades === undefined ? undefined
+        : `${counts.recordedGrades === 1 ? "grade" : "grades"}, ${counts.instructorGrades ?? 0} yours`,
+    },
+    decision: {},
+  };
+  return REPORT_STEPS.map((step) => ({ id: step.id, label: step.tab, ...count[step.id] }));
 }
 
 export function WorkspaceStepNavigation({ current, counts, onSelect }: { current: ReportStep | null; counts: WorkspaceStepCounts; onSelect: (step: ReportStep) => void }) {
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   // Publish the pinned height to the scrolling pane so focus and scrolling
-  // never leave a target hidden underneath the steps.
+  // never leave a target hidden underneath the tab bar.
   useLayoutEffect(() => {
     const nav = ref.current;
     const pane = nav?.parentElement;
@@ -43,32 +52,19 @@ export function WorkspaceStepNavigation({ current, counts, onSelect }: { current
     const observer = new ResizeObserver(measure); observer.observe(nav); observer.observe(pane);
     return () => { observer.disconnect(); pane.style.removeProperty("--signal-workspace-steps-height"); };
   }, []);
-  return <nav ref={ref} className="signal-workspace-steps" aria-label="Review steps">
-    <ol>{REPORT_STEPS.map((step, index) => {
-      const status = stepStatus(step.id, counts);
-      return <li key={step.id}>
-        <button type="button" id={`workspace-step-${step.id}`} aria-current={current === step.id ? "step" : undefined}
-          aria-label={`Step ${index + 1}: ${step.label}. ${status}`} onClick={() => onSelect(step.id)}>
-          <span className="signal-workspace-steps__number" aria-hidden="true">{index + 1}</span>
-          <span className="signal-workspace-steps__label">{step.label}</span>
-          <span className="signal-workspace-steps__status">{status}</span>
-        </button>
-      </li>;
-    })}</ol>
-  </nav>;
-}
-
-export function WorkspaceStepHeading({ step }: { step: ReportStep }) {
-  const index = REPORT_STEPS.findIndex(item => item.id === step);
-  return <p className="signal-section-kicker signal-workspace-step-kicker">Step {index + 1} of {REPORT_STEPS.length}</p>;
+  return <div ref={ref} className="signal-workspace-tabs">
+    {/* An address that names no view opens the first one that still needs
+        the instructor; until that is known no tab is selected. */}
+    <Tabs tabs={tabItems(counts)} value={current ?? REPORT_STEPS[0].id} onChange={onSelect} label="Review" idPrefix={WORKSPACE_TABS_ID} />
+  </div>;
 }
 
 export function WorkspaceStepFooter({ current, onSelect }: { current: ReportStep; onSelect: (step: ReportStep) => void }) {
   const index = REPORT_STEPS.findIndex(item => item.id === current);
   const previous = index > 0 ? REPORT_STEPS[index - 1] : null;
   const next = index < REPORT_STEPS.length - 1 ? REPORT_STEPS[index + 1] : null;
-  return <nav className="signal-workspace-step-footer" aria-label="Move between review steps">
-    {previous && <Button variant="secondary" onClick={() => onSelect(previous.id)}>Back: {previous.label}</Button>}
-    {next && <Button variant="primary" onClick={() => onSelect(next.id)}>Continue: {next.label}</Button>}
+  return <nav className="signal-workspace-step-footer" aria-label="Move between review views">
+    {previous && <Button variant="secondary" onClick={() => onSelect(previous.id)}>Back: {previous.tab}</Button>}
+    {next && <Button variant="primary" onClick={() => onSelect(next.id)}>Continue: {next.tab}</Button>}
   </nav>;
 }

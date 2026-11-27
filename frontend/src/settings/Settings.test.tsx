@@ -657,3 +657,27 @@ it("distinguishes recorded local limits while the one global setup explanation r
   expect(within(budget).queryByText("AI setup unavailable")).not.toBeInTheDocument();
   expect(within(budget).getByText("These are configured limits and local budget records. Provider allowance and current availability are not verified here.")).toBeVisible();
 });
+
+describe("Settings page structure", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has one H1 equal to the navigation label and lists its sections beside the panels", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      return new Response(JSON.stringify(baseHandlers()[path as "/settings"] ?? null));
+    }));
+    renderWithProviders(<SettingsPage />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    expect(document.title).toBe("Settings - VERIDICAL");
+    const sections = screen.getByRole("navigation", { name: "On this page" });
+    const links = within(sections).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "#profile-heading", "#password-heading", "#api-key-heading", "#quota-heading", "#transparency-heading",
+    ]);
+    // Each link has a real target on the page.
+    for (const link of links) {
+      await waitFor(() => expect(document.getElementById(link.getAttribute("href")!.slice(1))).not.toBeNull());
+    }
+    expect(screen.queryByText("Jump to")).not.toBeInTheDocument();
+  });
+});

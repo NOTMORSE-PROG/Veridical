@@ -97,12 +97,12 @@ export function GroupAssignmentFields({ manuscriptId, initialProposal, actionsTa
     } });
   }
 
-  const sessionNotice = !ready && <div className="flex flex-col gap-3 text-sm text-ink">
+  const sessionNotice = !ready && <div className="signal-text-body signal-copy-flow">
     <p role={assignment.scope.status === "checking" ? "status" : "alert"}>{assignment.scope.status === "checking"
       ? "Checking your sign-in status."
       : assignment.scope.status === "lost" ? "Your sign-in context changed. Close this form and reopen the manuscript's group details."
         : "Could not confirm your sign-in status. Check your session before continuing."}</p>
-    {assignment.scope.status === "unavailable" && <button type="button" className="w-fit font-bold underline" onClick={() => { void assignment.scope.verify().catch(() => {}); }}>Check sign-in status</button>}
+    {assignment.scope.status === "unavailable" && <button type="button" className="signal-link-button" onClick={() => { void assignment.scope.verify().catch(() => {}); }}>Check sign-in status</button>}
     {!working && <ProposalActions target={actionsTarget}><button type="button" onClick={() => onDone(null)} className={groupSecondary}>Close form</button></ProposalActions>}
   </div>;
   if (assignment.scope.status === "lost") return sessionNotice;
@@ -110,27 +110,27 @@ export function GroupAssignmentFields({ manuscriptId, initialProposal, actionsTa
   if (state.kind === "saved") {
     const selected = "receipt" in state.result ? state.result : null;
     const matched = selected ? null : state.result as ConfirmGroupResponse;
-    return <>{sessionNotice}<div hidden={!ready} inert={!ready} role="status" className={ready ? "flex flex-col gap-3" : "hidden"}>
-      <h3 ref={heading} tabIndex={-1} className="text-base font-bold text-ink">{selected
+    return <>{sessionNotice}<div hidden={!ready} inert={!ready} role="status" className={ready ? "signal-copy-flow" : "hidden"}>
+      <h3 ref={heading} tabIndex={-1} className="signal-text-title">{selected
         ? `Assigned to saved group: ${selected.receipt.effective.name}`
         : matched?.outcome === "unchanged" ? `Assignment unchanged: ${matched.group_label}`
           : matched?.outcome === "matched" ? `Assigned to an existing group: ${matched.group_label}`
             : `Created a new group: ${matched?.group_label}`}</h3>
-      {selected ? <SavedGroupFacts group={selected.receipt.effective} /> : <dl className="flex flex-col gap-2 text-sm text-ink">
-        <div><dt className="font-bold">Saved program</dt><dd>{matched?.program ?? "Not set"}</dd></div>
-        <div><dt className="font-bold">Saved title</dt><dd className="break-words">{matched?.title ?? "Not recorded"}</dd></div>
+      {selected ? <SavedGroupFacts group={selected.receipt.effective} /> : <dl className="signal-text-body signal-attached-flow">
+        <div><dt className="signal-text-strong">Saved program</dt><dd>{matched?.program ?? "Not set"}</dd></div>
+        <div><dt className="signal-text-strong">Saved title</dt><dd className="signal-wrap">{matched?.title ?? "Not recorded"}</dd></div>
       </dl>}
       {ready && <ProposalActions target={actionsTarget}><button type="button" onClick={() => onDone(state.result)} className={groupPrimary}>Done</button></ProposalActions>}
     </div></>;
   }
 
-  return <>{sessionNotice}<div hidden={!ready} inert={!ready} className={ready ? "flex flex-col gap-4" : "hidden"}>
-    {state.kind === "unknown" && <section className="flex flex-col gap-3 rounded-md border border-border bg-status-caution-bg p-3 text-sm text-ink" aria-label="Unconfirmed group assignment">
-      <h3 ref={heading} tabIndex={-1} className="font-bold">Assignment result unconfirmed</h3>
+  return <>{sessionNotice}<div hidden={!ready} inert={!ready} className={ready ? "signal-copy-flow" : "hidden"}>
+    {state.kind === "unknown" && <section className="signal-note signal-note--caution signal-copy-flow" aria-label="Unconfirmed group assignment">
+      <h3 ref={heading} tabIndex={-1} className="signal-text-strong">Assignment result unconfirmed</h3>
       <p>{assignment.unknownMessage}</p>
-      <button type="button" disabled={state.checking} onClick={() => { void assignment.checkSavedAssignment(); }} className="w-fit font-bold underline">{state.checking ? "Checking saved assignment." : "Check saved assignment"}</button>
+      <button type="button" disabled={state.checking} onClick={() => { void assignment.checkSavedAssignment(); }} className="signal-link-button">{state.checking ? "Checking saved assignment." : "Check saved assignment"}</button>
       {state.readError && <p role="alert">{state.readError}</p>}
-      {state.current && <><h4 className="font-bold">Saved assignment now</h4>{state.current.group ? <SavedGroupFacts group={state.current.group} /> : <p>No saved group assignment is recorded.</p>}
+      {state.current && <><h4 className="signal-text-strong">Saved assignment now</h4>{state.current.group ? <SavedGroupFacts group={state.current.group} /> : <p>No saved group assignment is recorded.</p>}
         <p>This read shows the current saved record. It does not confirm which request saved it.</p>
         <button type="button" disabled={state.checking} className={groupSecondary} onClick={() => {
           const saved = assignment.continueAfterReadback();
@@ -138,26 +138,26 @@ export function GroupAssignmentFields({ manuscriptId, initialProposal, actionsTa
         }}>Review another assignment</button></>}
       {ready && <ProposalActions target={actionsTarget}><button type="button" disabled={state.checking} onClick={() => onDone(null)} className={groupSecondary}>Close form</button></ProposalActions>}
     </section>}
-    <div hidden={state.kind === "unknown"} inert={state.kind === "unknown"} className={state.kind === "unknown" ? "hidden" : "flex flex-col gap-4"}>
-      {baseline ? <p className="text-sm text-ink-secondary">Current assignment: {baseline.group ? <><b className="break-words">{baseline.group.name}</b> · Group #{baseline.group.id}</> : "No group assigned"}.</p>
-        : <p role="status" className="text-sm text-ink-secondary">Loading the saved assignment.</p>}
-      {(current.isError || readError) && <div role="alert" className="flex flex-col gap-2 text-sm text-danger"><p>{readError ?? "Could not load the saved assignment."}</p><button type="button" disabled={refreshing} className="w-fit font-bold underline" onClick={() => { void refreshCurrent(); }}>Try loading saved assignment again</button></div>}
-      {state.kind === "rejected" && <div className="flex flex-col gap-2 text-sm text-danger" role="alert"><h3 ref={heading} tabIndex={-1} className="font-bold">Assignment was not saved</h3><p>{namesRefused(state.error) ? GROUP_NAMES_REFUSED : formRefusal(state.error, [], GROUP_REQUEST_REFUSED) ?? state.message}</p>{state.recovery === "current_assignment" && <button type="button" disabled={refreshing} className="w-fit font-bold underline" onClick={() => { void refreshCurrent(); }}>Check current assignment</button>}</div>}
-      <fieldset disabled={locked} className="flex flex-col gap-2">
-        <legend className="mb-2 text-base font-bold text-ink">Assign manuscript to a group</legend>
-        <label className="flex min-h-11 items-center gap-3 text-sm text-ink"><input type="radio" name={intentName} checked={intent === "saved"} onChange={() => setIntent("saved")} />Use a saved group</label>
-        <label className="flex min-h-11 items-center gap-3 text-sm text-ink"><input type="radio" name={intentName} checked={intent === "proposal"} onChange={() => setIntent("proposal")} />Review or enter group details</label>
+    <div hidden={state.kind === "unknown"} inert={state.kind === "unknown"} className={state.kind === "unknown" ? "hidden" : "signal-copy-flow"}>
+      {baseline ? <p className="signal-text-help">Current assignment: {baseline.group ? <><b className="signal-wrap">{baseline.group.name}</b> · Group #{baseline.group.id}</> : "No group assigned"}.</p>
+        : <p role="status" className="signal-text-help">Loading the saved assignment.</p>}
+      {(current.isError || readError) && <div role="alert" className="signal-text-error signal-attached-flow"><p>{readError ?? "Could not load the saved assignment."}</p><button type="button" disabled={refreshing} className="signal-link-button" onClick={() => { void refreshCurrent(); }}>Try loading saved assignment again</button></div>}
+      {state.kind === "rejected" && <div className="signal-text-error signal-attached-flow" role="alert"><h3 ref={heading} tabIndex={-1} className="signal-text-strong">Assignment was not saved</h3><p>{namesRefused(state.error) ? GROUP_NAMES_REFUSED : formRefusal(state.error, [], GROUP_REQUEST_REFUSED) ?? state.message}</p>{state.recovery === "current_assignment" && <button type="button" disabled={refreshing} className="signal-link-button" onClick={() => { void refreshCurrent(); }}>Check current assignment</button>}</div>}
+      <fieldset disabled={locked} className="signal-attached-flow">
+        <legend className="signal-text-title signal-gap-after">Assign manuscript to a group</legend>
+        <label className="signal-text-body signal-inline-row"><input type="radio" name={intentName} checked={intent === "saved"} onChange={() => setIntent("saved")} />Use a saved group</label>
+        <label className="signal-text-body signal-inline-row"><input type="radio" name={intentName} checked={intent === "proposal"} onChange={() => setIntent("proposal")} />Review or enter group details</label>
       </fieldset>
       <SavedGroupFields active={ready && intent === "saved" && state.kind !== "unknown"} locked={locked} needsReview={state.kind === "rejected" && state.recovery !== null} onReviewed={() => assignment.markRecoveryReviewed("saved_details")} actionsTarget={actionsTarget} cancelLabel={cancelLabel} onCancel={() => onDone(null)} onManual={() => setIntent("proposal")} onAssign={assignSaved} />
-      {intent === "proposal" && initialProposal === undefined && <div className="flex flex-col gap-2 text-sm">
+      {intent === "proposal" && initialProposal === undefined && <div className="signal-text-body signal-attached-flow">
         <button type="button" disabled={locked || proposal.isFetching} onClick={() => {
           setSourceRequested(true);
           if (source) setUseSource(true);
           else if (proposal.isError) void proposal.refetch();
-        }} className="w-fit font-bold text-link underline">Review title-page proposal</button>
+        }} className="signal-link-button">Review title-page proposal</button>
         {sourceRequested && proposal.isFetching && <p role="status">Loading title-page group details. You can still enter the details yourself.</p>}
         {sourceRequested && proposal.isError && <p role="alert">Could not load the title-page proposal. Enter group details here, or use a saved group.</p>}
-        {useSource && <button type="button" disabled={locked} onClick={() => setUseSource(false)} className="w-fit font-bold text-link underline">Return to entered details</button>}
+        {useSource && <button type="button" disabled={locked} onClick={() => setUseSource(false)} className="signal-link-button">Return to entered details</button>}
       </div>}
       {baseline && <>
         {initialProposal === undefined && <GroupProposalFields manuscriptId={manuscriptId} proposal={EMPTY} draft={draft} currentGroup={changing ? baseline.group ?? undefined : undefined} manualEntry expectedGroupId={baseline.group?.id ?? null} confirm={confirm} cancelLabel={cancelLabel} active={ready && intent === "proposal" && !useSource && state.kind !== "unknown"} onUseSaved={() => setIntent("saved")} onDone={onDone} actionsTarget={actionsTarget} />}

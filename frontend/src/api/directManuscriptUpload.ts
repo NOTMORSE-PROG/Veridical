@@ -122,7 +122,7 @@ export async function directManuscriptUpload(file: File, scope: UploadAttemptSco
   }
   if (state.status === "failed" || state.status === "expired") {
     ownerAttempts.delete(scope.actorId);
-    throw new UploadRefusedError(state.error ?? "Document processing did not finish. Check the saved record in Review Desk.",
+    throw new UploadRefusedError(state.error ?? "Document processing did not finish. Check the saved record in Manuscripts.",
       Number.isSafeInteger(state.manuscript_id) && (state.manuscript_id ?? 0) > 0 ? state.manuscript_id ?? null : null);
   }
   if (state.status !== "done" || !state.result) throw new UnconfirmedUploadError();

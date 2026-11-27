@@ -420,7 +420,7 @@ export function CriterionLevels({
 
   const rowBlock = rowStatus && <div className="signal-level-row signal-level-row--whole" data-status={rowStatus.kind}>
     <div className="signal-level-row__head">
-      <h4 id={rowHeadingId} tabIndex={-1}><span className="sr-only">{criterionName}:</span> {rowHeading ?? (levels.length ? "How these levels fit the table" : "About this criterion")}</h4>
+      <h4 id={rowHeadingId} tabIndex={-1}><span className="signal-visually-hidden">{criterionName}:</span> {rowHeading ?? (levels.length ? "How these levels fit the table" : "About this criterion")}</h4>
       <LevelStatusTag kind={rowStatus.kind} wholeFormat={wholeFormat} />
     </div>
     <IssueResolution status={rowStatus} readOnly={readOnly} pending={pending} wholeFormat={wholeFormat} openAgain={openAgain}
@@ -462,7 +462,7 @@ export function CriterionLevels({
       const refused = levelIssues.some((issue) => noteRefused.has(issue.id));
       return <li key={level.level} className="signal-level-row" data-status={status.kind}>
         <div className="signal-level-row__head">
-          <h4 id={headingId} tabIndex={-1}><span className="sr-only">{criterionName},</span> {level.name}</h4>
+          <h4 id={headingId} tabIndex={-1}><span className="signal-visually-hidden">{criterionName},</span> {level.name}</h4>
           <LevelStatusTag kind={status.kind} />
         </div>
         <p className="signal-level-row__descriptor">{level.descriptor}</p>

@@ -1,5 +1,5 @@
 import type { ReadinessStatus } from "../api/types";
-import { cx } from "../components/cx";
+import { cx } from "./cx";
 
 const BAND_LABELS: Record<ReadinessStatus, string> = {
   ready: "Ready",

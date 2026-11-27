@@ -183,7 +183,7 @@ describe("optional comparison workspace navigation", () => {
     const heading = await screen.findByRole("heading", { name: "Comparison leads", level: 2 });
     const section = heading.closest("section")!;
     expect(section.parentElement?.firstElementChild).toBe(section);
-    expect(screen.getByRole("button", { name: /^Step 2: Inspect findings/ })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("tab", { name: /^Findings/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("Your review tasks")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Review queue" })).not.toBeInTheDocument();
     expect(screen.queryByText(/0 other findings|0 resolved|No integrity findings/)).not.toBeInTheDocument();
@@ -199,7 +199,7 @@ describe("optional comparison workspace navigation", () => {
   });
   it("keeps five required judgments before 31 optional records without a combined task count", async () => {
     setup("&view=queue");
-    const criteria = await screen.findByRole("button", { name: /^Step 1: Review criteria\. 5 left/ });
+    const criteria = await screen.findByRole("tab", { name: "Criteria, 5 left" });
     const leads = await screen.findByRole("heading", { name: "Comparison leads" });
     expect(criteria.compareDocumentPosition(leads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("31 records")).toBeVisible();

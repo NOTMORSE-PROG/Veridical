@@ -142,11 +142,11 @@ export function BulkResolveDialog({ action, clusters, checkRunId, expectedRevisi
   }
 
   return <Dialog title={action === "confirm" ? BULK_REVIEW_COPY.confirmTitle(included.length) : BULK_REVIEW_COPY.dismissTitle(included.length)}
-    initialFocusTitle onClose={resolve.isPending ? undefined : onClose}
+    initialFocus="title" onClose={resolve.isPending ? undefined : onClose}
     actions={<><Button variant="secondary" disabled={resolve.isPending} onClick={onClose}>{BULK_REVIEW_COPY.cancel}</Button>
       {/* After an outcome nobody can know, review the findings first rather
           than sending the same write again. */}
-      <Button variant="brand" busy={resolve.isPending} disabled={included.length === 0 || (Boolean(resolve.error) && !refused && !isValidationRefusal(resolve.error))} onClick={submit}>
+      <Button variant="primary" busy={resolve.isPending} disabled={included.length === 0 || (Boolean(resolve.error) && !refused && !isValidationRefusal(resolve.error))} onClick={submit}>
         {action === "confirm" ? BULK_REVIEW_COPY.confirm : BULK_REVIEW_COPY.dismiss}</Button></>}>
     <div className="signal-group-flow signal-bulk-dialog" aria-busy={resolve.isPending}>
       <p><strong>{BULK_REVIEW_COPY.unopened(unopened)}</strong></p>

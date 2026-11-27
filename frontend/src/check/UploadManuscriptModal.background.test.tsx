@@ -72,7 +72,7 @@ describe("background manuscript upload dialog", () => {
     fireEvent.change(screen.getByLabelText("Choose file"), { target: { files: [file] } });
     expect(screen.getByRole("heading", { name: "This file uploads in the background" })).toBeInTheDocument();
     expect(screen.getByText(/Once Preparing appears/)).toBeInTheDocument();
-    expect(screen.getByText(/review its group details on the Review Desk/)).toBeInTheDocument();
+    expect(screen.getByText(/review its group details under Manuscripts/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Upload manuscript" }));
     expect(onClose).toHaveBeenCalledOnce();
     await waitFor(() => expect(begins).toHaveLength(1));
@@ -167,7 +167,7 @@ describe("background manuscript upload dialog", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Start a check when it's ready" }));
     expect(screen.getByText(/The check uses CS capstone format \(v1\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Start a check when it's ready" }));
-    expect(screen.getByText(/waits under Not checked on the Review Desk/)).toBeInTheDocument();
+    expect(screen.getByText(/waits under Not checked under Manuscripts/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Upload manuscript" }));
     await waitFor(() => expect(begins).toHaveLength(1));
     expect(begins[0]).not.toHaveProperty("start_check");

@@ -246,7 +246,7 @@ describe("AuditLogPage", () => {
     release(new Response(JSON.stringify(DETAIL)));
     if (intent === "closed") {
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(screen.getByRole("heading", { name: "Audit" })).toHaveFocus();
+      expect(screen.getByRole("heading", { name: "History" })).toHaveFocus();
     } else {
       await screen.findByText(/VERIDICAL completed/);
       expect(intent === "heading" ? heading : close).toHaveFocus();
@@ -535,7 +535,7 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": PAGE }));
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     await screen.findAllByText("AI call");
-    expect(document.title).toBe("Audit log - VERIDICAL");
+    expect(document.title).toBe("History - VERIDICAL");
   });
 
   it("the single desktop audit table resolves its accessible heading", async () => {
@@ -544,7 +544,7 @@ describe("AuditLogPage", () => {
     await screen.findAllByText("AI call");
     const heading = document.getElementById("audit-log-heading");
     expect(heading).not.toBeNull();
-    expect(heading?.textContent).toBe("Audit");
+    expect(heading?.textContent).toBe("History");
     expect(screen.getAllByRole("table")).toHaveLength(1);
     expect(screen.getByRole("table")).toHaveAttribute("aria-labelledby", "audit-log-heading");
   });
@@ -797,5 +797,21 @@ describe("AuditLogPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "AI calls" }));
     expect((await screen.findAllByText("No audit events match this filter.")).length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("History sections", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the activity log under the History heading with links to both pages", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({ "/audit": PAGE }));
+    renderWithProviders(<AuditLogPage />, { route: "/audit" });
+    expect(await screen.findByRole("heading", { level: 1, name: "History" })).toBeInTheDocument();
+    const sections = screen.getByRole("navigation", { name: "History sections" });
+    expect(within(sections).getByRole("link", { name: "Activity log" })).toHaveAttribute("aria-current", "page");
+    const stored = within(sections).getByRole("link", { name: "Stored files" });
+    expect(stored).toHaveAttribute("href", "/stored-files");
+    expect(stored).not.toHaveAttribute("aria-current");
+    expect(within(sections).queryByRole("tab")).toBeNull();
   });
 });

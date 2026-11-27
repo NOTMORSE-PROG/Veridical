@@ -27,6 +27,7 @@ import {
   useRemoveLibraryEntry,
   useUpdateLibraryEntry,
 } from "./useLibrary";
+import { PageHeader } from "../ui/PageHeader";
 
 function headerIntro(item: LibraryItemOut): string {
   if (!item.is_own) return "Another instructor's record. You can read the manuscript; its identifying record fields are hidden.";
@@ -258,7 +259,7 @@ function OwnDetails({ item }: { item: LibraryItemOut }) {
           </Button>
         )}
       </div>
-      <p role="status" className={savedNotice ? "signal-field-hint" : "sr-only"}>{savedNotice ? "Details saved." : ""}</p>
+      <p role="status" className={savedNotice ? "signal-field-hint" : "signal-visually-hidden"}>{savedNotice ? "Details saved." : ""}</p>
       {editing ? (
         <DetailsEditor item={item} onDone={finishEditing} />
       ) : (
@@ -345,7 +346,7 @@ export function SignalLibraryDetailPage() {
   const name = item ? libraryRecordName(item) : null;
   const notFound = isError && error instanceof ApiError && error.status === 404;
 
-  useLibraryRouteFocus(name ? `${name} - Manuscript Library - VERIDICAL` : "Manuscript Library - VERIDICAL", headingRef, returnContext ?? null);
+  useLibraryRouteFocus(name ? `${name} - Library - VERIDICAL` : "Library - VERIDICAL", headingRef, returnContext ?? null);
 
   function returnToLibrary(notice: Record<string, string>) {
     if (returnContext) {
@@ -403,19 +404,12 @@ export function SignalLibraryDetailPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-library-detail">
-      <header className="signal-route-header signal-library-detail__header">
-        <div>
-          <nav className="signal-breadcrumb" aria-label="Breadcrumb">
-            <LibraryReturnLink>Manuscript Library</LibraryReturnLink>
-            <span aria-hidden="true">/</span>
-            <span>Record</span>
-          </nav>
-          <p className="signal-eyebrow">{!item || item.status === "active" ? "Library record" : "Your upload, not in the Library"}</p>
-          <h1 ref={headingRef} tabIndex={-1}>{name ?? "Library record"}</h1>
-          {item && <p className="signal-route-header__intro">{headerIntro(item)}</p>}
-        </div>
-        {item && (
-          <div className="signal-control-cluster">
+      <PageHeader
+        title={name ?? "Library record"}
+        headingRef={headingRef}
+        breadcrumb={[<LibraryReturnLink key="parent">Library</LibraryReturnLink>, !item || item.status === "active" ? "Record" : "Your upload, not in the Library"]}
+        purpose={item ? <p>{headerIntro(item)}</p> : undefined}
+        actions={item ? <>
             {documentQuery.data?.available && (
               <a
                 className="signal-button signal-button--secondary"
@@ -434,9 +428,8 @@ export function SignalLibraryDetailPage() {
                 {removeLabel}
               </Button>
             )}
-          </div>
-        )}
-      </header>
+        </> : undefined}
+      />
 
       {!manuscriptId && (
         <section className="signal-library-state" role="alert">

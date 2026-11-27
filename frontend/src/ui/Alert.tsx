@@ -1,5 +1,5 @@
 import { forwardRef, type ReactNode } from "react";
-import { cx } from "../components/cx";
+import { cx } from "./cx";
 
 interface AlertProps {
   title: string;

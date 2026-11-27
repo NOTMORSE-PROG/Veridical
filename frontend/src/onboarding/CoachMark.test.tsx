@@ -3,11 +3,11 @@ import { useState } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, stubFetchByPath } from "../test/renderWithProviders";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { Dialog } from "../ui/Dialog";
 import { CoachMark } from "./CoachMark";
 import { TourProvider, useTour } from "./TourContext";
 import { useMe } from "../auth/useAuth";
-import { registerTaskModal, taskModalActive } from "../components/modalActivity";
+import { registerTaskModal, taskModalActive } from "../ui/modalActivity";
 
 // Mirrors AppShell's real ReplayTourButton: a SEPARATE component from
 // CoachMark that calls useTour().replay() -- both reading the same
@@ -44,9 +44,9 @@ function EntryDialogFixture({ onEntry }: { onEntry: () => void }) {
       <button data-tour="upload-format-cta" onClick={() => { onEntry(); setOpen(true); }}>
         Upload required format
       </button>
-      {open && <ModalBackdrop><Modal title="Upload required format" onClose={() => setOpen(false)}>
+      {open && <Dialog title="Upload required format" onClose={() => setOpen(false)}>
         <button onClick={() => setOpen(false)}>Cancel</button>
-      </Modal></ModalBackdrop>}
+      </Dialog>}
     </>
   );
 }
@@ -192,7 +192,7 @@ describe("CoachMark", () => {
     </TourProvider>, { route: "/rubric/1/review" });
     mountFixtureRects();
     // BUG-091: the tour is sequential -- step 1 renders first (unanchored,
-    // its control lives on the Review Desk), then this screen's step.
+    // its control lives under Manuscripts), then this screen's step.
     await screen.findByRole("dialog", { name: "Format comes first" });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByRole("dialog", { name: "Review before you confirm" });
@@ -349,13 +349,13 @@ describe("CoachMark", () => {
     mountFixtureRects();
     const dialog = await screen.findByRole("dialog", {}, { timeout: 7000 });
     expect(dialog).toHaveTextContent("Format comes first");
-    expect(dialog).toHaveTextContent("You will find this on the Review Desk.");
+    expect(dialog).toHaveTextContent("You will find this under Manuscripts.");
     expect(screen.getByTestId("coachmark-scrim")).toBeInTheDocument();
     // Entry actions need a real control; an unanchored step never offers one.
     expect(screen.queryByRole("button", { name: "Open format upload" })).not.toBeInTheDocument();
   }, 10000);
 
-  it("BUG-303: Replay introduction from another screen starts now, on the Review Desk", async () => {
+  it("BUG-303: Replay introduction from another screen starts now, under Manuscripts", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({
       "/auth/me": ME_DISMISSED,
       "/auth/onboarding/replay": ME_NOT_DISMISSED,
@@ -384,7 +384,7 @@ describe("CoachMark", () => {
     await waitFor(() => expect(screen.getByTestId("pathname")).toHaveTextContent("/dashboard"));
     mountFixtureRects();
     const dialog = await screen.findByRole("dialog", { name: "Format comes first" });
-    expect(dialog).not.toHaveTextContent("You will find this on the Review Desk.");
+    expect(dialog).not.toHaveTextContent("You will find this under Manuscripts.");
   });
 
   it("Done on the final (replay) step dismisses the tour", async () => {
@@ -456,7 +456,7 @@ describe("CoachMark", () => {
       "/auth/me": ME_NOT_DISMISSED,
       "/auth/onboarding/replay": ME_NOT_DISMISSED,
     }));
-    // The Review Desk's controls arrive with its data, after the session.
+    // Manuscripts's controls arrive with its data, after the session.
     function LateDesk() {
       const [loaded, setLoaded] = useState(false);
       return <>
@@ -496,7 +496,7 @@ describe("CoachMark", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/auth/me": ME_NOT_DISMISSED }));
     renderWithProviders(
       <TourProvider>
-        <h1 tabIndex={-1}>Review Desk</h1>
+        <h1 tabIndex={-1}>Manuscripts</h1>
         <DashboardFixture />
         <CoachMark />
       </TourProvider>,
@@ -506,7 +506,7 @@ describe("CoachMark", () => {
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     // As the page does after sign-in: it focuses its own heading.
-    act(() => screen.getByRole("heading", { name: "Review Desk" }).focus());
+    act(() => screen.getByRole("heading", { name: "Manuscripts" }).focus());
     expect(dialog.contains(document.activeElement)).toBe(true);
     // Focus dropped to the page body (its control became inert) also returns.
     act(() => (document.activeElement as HTMLElement).blur());

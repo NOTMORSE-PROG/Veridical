@@ -151,7 +151,7 @@ export function ComparisonLeadList({ collection, showActions, viewedIds, onSelec
   return <section ref={sectionRef} className="signal-comparison-index" aria-labelledby={COMPARISON_LEAD_HEADING_ID} aria-busy={state === "fetching"}>
     <div className="signal-comparison-index__heading"><Heading id={COMPARISON_LEAD_HEADING_ID} ref={headingRef} tabIndex={-1}>{title}</Heading>{snapshot && !workspaceEmpty && <span>{count}</span>}</div>
     {!workspaceEmpty && !workspaceUnknown && <p className="signal-comparison-index__qualification">{COMPARISON_LEAD_COPY.qualification}</p>}
-    <p className={progress ? "signal-comparison-index__status" : "sr-only"} role={state === "error" ? "alert" : "status"} aria-live="polite" aria-atomic="true">{progress || announcement}</p>
+    <p className={progress ? "signal-comparison-index__status" : "signal-visually-hidden"} role={state === "error" ? "alert" : "status"} aria-live="polite" aria-atomic="true">{progress || announcement}</p>
     {state === "error" && onRetry && <Button variant="quiet" onClick={() => { if (document.hasFocus()) headingRef.current?.focus(); onRetry(); }}>Try again</Button>}
     {snapshot && records.length > 0 && <>
       <div className="signal-comparison-toolbar">{selectedRecordId === undefined && <div role="group" aria-label="Filter comparison leads" className="signal-comparison-filters">{(["all", "open", "resolved"] as const).map((value) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => selectFilter(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>}
@@ -181,6 +181,6 @@ export function ComparisonLeadList({ collection, showActions, viewedIds, onSelec
       {pages > 1 && <nav className="signal-comparison-pagination" aria-label="Comparison lead pages"><PageNumbers page={page} pages={pages} onPage={selectPage} /></nav>}
     </>}
     {state === "success" && snapshot?.total === 0 && <p>{workspaceEmpty ? "This check has no integrity findings or comparison leads. Review assessment limits and readiness before recording your decision." : COMPARISON_LEAD_COPY.empty}</p>}
-    {lastLoaded && <span className="sr-only">Counts describe last loaded records.</span>}
+    {lastLoaded && <span className="signal-visually-hidden">Counts describe last loaded records.</span>}
   </section>;
 }

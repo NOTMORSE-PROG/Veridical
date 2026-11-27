@@ -1315,7 +1315,7 @@ export interface QuotaStatus {
 }
 
 // V-078: the stored files page reads `GET /archive` -- the requester's own
-// Review Desk uploads, including failed ones removed from the desk. No
+// Manuscripts uploads, including failed ones removed from the desk. No
 // verdict, score or report content; only a link to the newest check.
 export interface StoredFileOut {
   manuscript_id: number;

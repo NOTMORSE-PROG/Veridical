@@ -107,7 +107,7 @@ function RecordedPageSession({ checkRunId, snapshot, reference, cachedPage, cont
     <Button variant="secondary" aria-expanded={preview} onClick={() => setPreview(value => !value)}>{preview ? "Hide" : "Show"} page preview</Button>
     {preview && content(false)}
     {open && owner.isCurrent() && context && <CriterionEvidenceDialog run={checkRunId} request={{ snapshotId: snapshot, reference, actionId }} context={context} onClose={() => setOpen(false)} />}
-    {open && owner.isCurrent() && !context && <Dialog title={`Original source: ${instructorAnchor(reference.anchor ?? "", "long") || "Saved source"}`} wide onClose={() => setOpen(false)}>
+    {open && owner.isCurrent() && !context && <Dialog title={`Original source: ${instructorAnchor(reference.anchor ?? "", "long") || "Saved source"}`} size="lg" onClose={() => setOpen(false)}>
       <blockquote>{reference.quote}</blockquote><p>{instructorAnchor(reference.anchor ?? "")}</p>{content(true)}
     </Dialog>}
   </div>;

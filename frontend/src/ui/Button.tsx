@@ -1,7 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
-import { cx } from "../components/cx";
+import { cx } from "./cx";
 
-export type SignalButtonVariant = "primary" | "brand" | "secondary" | "quiet" | "danger";
+export type SignalButtonVariant = "primary" | "brand" | "secondary" | "quiet" | "danger" | "danger-outline";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: SignalButtonVariant;

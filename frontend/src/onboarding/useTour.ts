@@ -13,7 +13,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useDismissOnboarding, useMe, useReplayOnboarding } from "../auth/useAuth";
-import { useTaskModalActive } from "../components/modalActivity";
+import { useTaskModalActive } from "../ui/modalActivity";
 import { findTourAnchor, TOUR_HOME_PATH, TOUR_STEPS, type TourStep } from "./tourSteps";
 
 const POLL_MS = 400;
@@ -42,7 +42,7 @@ export function useTour() {
   const pendingEntry = useRef<HTMLElement | null>(null);
   const paused = useTaskModalActive();
   // BUG-581: the tour opens by itself only before the instructor starts
-  // using the page. Its first step waits for the Review Desk's data, so it
+  // using the page. Its first step waits for Manuscripts's data, so it
   // could appear a second after load, under a click already on its way,
   // and take it. Once the instructor has clicked or typed, an unopened tour
   // stays closed until Replay introduction or the next visit. Replay is
@@ -131,7 +131,7 @@ export function useTour() {
     setStepIndex(0);
     replay.mutate();
     // BUG-303: start now, on the screen that holds the introduction's
-    // controls, instead of silently firing the next time the Review Desk
+    // controls, instead of silently firing the next time Manuscripts
     // happens to open.
     if (location.pathname !== TOUR_HOME_PATH) navigate(TOUR_HOME_PATH);
   }
