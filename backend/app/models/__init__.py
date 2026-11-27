@@ -4,6 +4,7 @@ Importing this package registers every table on Base.metadata; Alembic's
 env.py relies on that for autogenerate diffs.
 """
 
+from app.models.account_invite import AccountInvite
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.citation import Citation
@@ -20,6 +21,7 @@ from app.models.share import ShareLink
 from app.models.upload_attempt import UploadAttempt
 
 __all__ = [
+    "AccountInvite",
     "AuditLog",
     "Base",
     "Citation",

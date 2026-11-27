@@ -714,6 +714,33 @@ class Settings(BaseSettings):
     # becomes multi-tenant, ENGINEERING §7-style honest limitation).
     login_rate_limit_max_attempts: int = 5
     login_rate_limit_window_seconds: float = 300.0
+
+    # --- Panelist accounts and invite links (V-100, F9) ------------------------
+    # How long an invite link works before the instructor has to issue a new
+    # one. Three days covers a panelist who opens it after a weekend.
+    account_invite_ttl_hours: int = Field(default=72, gt=0)
+    # Random bytes in a link's token; 32 bytes is 256 bits. The floor keeps a
+    # misconfiguration from producing a token short enough to guess.
+    account_invite_token_bytes: int = Field(default=32, ge=16)
+    # Unusable links one client may try, across opening a link and setting a
+    # password, before both are refused for the window. Counted per client
+    # address in this process, so it resets on restart like the sign-in
+    # throttle, and clients behind one proxy address share a count.
+    invite_rate_limit_max_attempts: int = Field(default=10, gt=0)
+    invite_rate_limit_window_seconds: float = Field(default=300.0, gt=0)
+    # Where the web app is served, used to write invite links. When this is
+    # not set the first CORS origin is used (production already names the web
+    # app there); the default below is the local dev server.
+    frontend_base_url: str = "http://localhost:5173"
+    panelist_list_default_page_size: int = Field(default=50, gt=0)
+
+    @property
+    def invite_base_url(self) -> str:
+        if "frontend_base_url" in self.model_fields_set:
+            return self.frontend_base_url
+        origins = self.cors_allowed_origins_list
+        return origins[0] if origins else self.frontend_base_url
+
     # Per-instructor throttle on quota-spending endpoints (check-run
     # creation, manuscript ingest, rubric upload — BUG-004/D-020): defense-
     # in-depth against one actor exhausting the configured shared local

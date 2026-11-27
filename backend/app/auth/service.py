@@ -79,6 +79,11 @@ async def authenticate(
     if not verify_password(password, instructor.password_hash):
         limiter.record_failure(key)
         return None
+    if instructor.deactivated_at is not None:
+        # Checked after the password so a switched-off account takes the
+        # same time, and gets the same answer, as a wrong password.
+        limiter.record_failure(key)
+        return None
     limiter.reset(key)
     return instructor
 
@@ -103,7 +108,9 @@ def _unstorable(token: str) -> bool:
     return "\x00" in token
 
 
-async def get_instructor_by_token(session: AsyncSession, token: str) -> Instructor | None:
+async def get_account_by_token(session: AsyncSession, token: str) -> Instructor | None:
+    """The signed-in account of either role, or None when the session is
+    missing, expired, or belongs to an account that has been switched off."""
     if _unstorable(token):
         return None
     row = await session.get(Session, token)
@@ -113,7 +120,12 @@ async def get_instructor_by_token(session: AsyncSession, token: str) -> Instruct
         await session.delete(row)
         await session.commit()
         return None
-    return await session.get(Instructor, row.instructor_id)
+    account = await session.get(Instructor, row.instructor_id)
+    if account is None or account.deactivated_at is not None:
+        # Deactivating deletes the account's sessions; this also stops one
+        # that was being created at that same moment.
+        return None
+    return account
 
 
 async def delete_session(session: AsyncSession, token: str) -> None:

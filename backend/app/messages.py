@@ -17,6 +17,19 @@ irrelevant, so it was never finished and shouldn't be — see BUG-079's own
 ticket for the full account of why this docstring was corrected instead.
 """
 
+ROLE_FORBIDDEN = "This account does not have access to this page."
+INVITE_INVALID = "This link is no longer valid. Ask your instructor for a new one."
+INVITE_RATE_LIMITED = "Too many attempts. Please try again in a few minutes."
+ACCOUNT_EMAIL_IN_USE = (
+    "Another account already uses this email address. Use a different address for this panelist."
+)
+PANELIST_NOT_FOUND = "This panelist could not be found."
+PANELIST_NAME_INVALID = "Enter the panelist's name, up to {max_chars} characters."
+PANELIST_EMAIL_INVALID = "Enter a full email address, such as name@school.edu."
+PANELIST_DEACTIVATED_NO_INVITE = (
+    "This panelist is deactivated. Reactivate the account before making a new link."
+)
+
 UNSUPPORTED_FILE_TYPE = "Unsupported file type '{suffix}'. Supported types: {supported}."
 
 FILE_UNRECOGNIZED = (

@@ -16,7 +16,7 @@ from app.auth.service import (
     authenticate,
     create_session,
     delete_session,
-    get_instructor_by_token,
+    get_account_by_token,
 )
 from app.config import get_settings
 from app.models.instructor import Instructor
@@ -129,7 +129,7 @@ async def test_create_and_lookup_session_round_trips(session_factory, instructor
     async with session_factory() as session:
         row = await create_session(session, instructor, settings)
     async with session_factory() as session:
-        found = await get_instructor_by_token(session, row.token)
+        found = await get_account_by_token(session, row.token)
     assert found is not None
     assert found.id == instructor.id
 
@@ -145,7 +145,7 @@ async def test_expired_session_returns_none_and_is_deleted(session_factory, inst
         await session.commit()
 
     async with session_factory() as session:
-        found = await get_instructor_by_token(session, "expired-token")
+        found = await get_account_by_token(session, "expired-token")
     assert found is None
 
     async with session_factory() as session:
@@ -163,5 +163,5 @@ async def test_logout_deletes_the_session_server_side(session_factory, instructo
         await delete_session(session, token)
 
     async with session_factory() as session:
-        found = await get_instructor_by_token(session, token)
+        found = await get_account_by_token(session, token)
     assert found is None

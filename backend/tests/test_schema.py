@@ -47,6 +47,7 @@ EXPECTED_TABLES = {
     "manuscript_passage_archive",  # V-072 (migration 0028)
     "library_entry",  # V-077 (migration 0037)
     "upload_attempt",  # V-081 (migration 0044)
+    "account_invite",  # V-100 (migration 0054)
 }
 
 
