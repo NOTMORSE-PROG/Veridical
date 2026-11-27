@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReportOut } from "../api/types";
 import { renderWithReviewProviders as renderWithProviders, stubFetchByPath } from "../test/renderWithProviders";
-import { SignalDecisionPanel } from "./SignalDecisionPanel";
+import { DecisionRecord, SignalDecisionPanel } from "./SignalDecisionPanel";
 
 function QuerySeed({ report }: { report: ReportOut }) {
   const client = useQueryClient();
@@ -74,17 +74,18 @@ const BASE_REPORT: ReportOut = {
 };
 
 describe("Adversarial Challenge: Return for Revision & Unresolved Criteria Preservation", () => {
-  it("opens the mounted criteria step from the decision recovery link and preserves return context", () => {
+  it("opens the criteria view of the review from the decision recovery link and preserves return context", () => {
     renderWithProviders(<SignalDecisionPanel report={BASE_REPORT} manuscriptLabel="Control" />, {
       route: "/report/5?review_step=decision&desk_return=%2Fdashboard&module=citation_integrity",
       path: "/report/:checkRunId",
     });
-    const link = screen.getByRole("link", { name: "Review unresolved criteria." });
+    // Without a host that shows the criteria, the link opens the Criteria
+    // view of the review workspace and keeps the way back to Manuscripts.
+    const link = screen.getByRole("link", { name: "Open Criteria" });
     const target = new URL(link.getAttribute("href")!, "https://example.test");
-    expect(target.searchParams.get("review_step")).toBe("criteria");
+    expect(target.pathname).toBe(`/report/${BASE_REPORT.check_run_id}/document`);
+    expect(target.searchParams.get("step")).toBe("criteria");
     expect(target.searchParams.get("desk_return")).toBe("/dashboard");
-    expect(target.searchParams.get("module")).toBe("citation_integrity");
-    expect(target.hash).toBe("#review-criteria");
   });
 
   it("stays on the current screen when the host already shows the unresolved criteria", () => {
@@ -93,8 +94,8 @@ describe("Adversarial Challenge: Return for Revision & Unresolved Criteria Prese
       route: "/report/5/document?view=decision&pane=review",
       path: "/report/:checkRunId/document",
     });
-    expect(screen.queryByRole("link", { name: /Review unresolved criteria/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Review unresolved criteria" }));
+    expect(screen.queryByRole("link", { name: "Open Criteria" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Criteria" }));
     expect(onReviewCriteria).toHaveBeenCalledOnce();
   });
 
@@ -117,10 +118,10 @@ describe("Adversarial Challenge: Return for Revision & Unresolved Criteria Prese
     );
 
     expect(screen.getByRole("button", { name: "Approve for defense" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Reject manuscript" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Return for revision" })).toBeEnabled();
 
-    expect(screen.getByText(/2 criteria need your judgment/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 criteria still need your judgment/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Returning does not grade or exclude these criteria/i),
     ).toBeInTheDocument();
@@ -238,7 +239,7 @@ describe("Adversarial Challenge: Return for Revision & Unresolved Criteria Prese
 
     // Decisions cannot be modified without reopening
     expect(screen.queryByRole("button", { name: "Approve for defense" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reject manuscript" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reopen this decision" })).toBeEnabled();
   });
 
@@ -325,5 +326,87 @@ describe("Adversarial Challenge: Return for Revision & Unresolved Criteria Prese
         expected_revision: 1,
       });
     });
+  });
+});
+
+describe("decision panel in the review workspace", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const READY: ReportOut = { ...BASE_REPORT, status: "ready", pending_review_count: 0 };
+
+  it("draws the three decisions with equal weight and names each by its title alone", () => {
+    renderWithProviders(<SignalDecisionPanel report={READY} manuscriptLabel="Control" onReviewCriteria={() => {}} />, {
+      route: "/report/42/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document",
+    });
+    const panel = screen.getByRole("region", { name: "Your decision" });
+    expect(within(panel).getByText("VERIDICAL does not approve or block a defense. You record the decision.")).toBeInTheDocument();
+    const choices = ["Approve for defense", "Return for revision", "Reject"].map((name) => within(panel).getByRole("button", { name }));
+    for (const choice of choices) {
+      // Same quiet style for all three: none is yellow, filled or red.
+      expect(choice.className).toBe("signal-choice-button");
+      expect(choice).toBeEnabled();
+    }
+    expect(choices[0]).toHaveAccessibleDescription("The group may proceed to defense.");
+    expect(choices[1]).toHaveAccessibleDescription("The group revises and you check again.");
+    expect(choices[2]).toHaveAccessibleDescription("The manuscript does not proceed.");
+    expect(within(panel).queryByText(/still need/)).not.toBeInTheDocument();
+  });
+
+  it("prints why a choice is disabled beside it and opens Criteria in place", () => {
+    const onReviewCriteria = vi.fn();
+    renderWithProviders(<SignalDecisionPanel report={{ ...BASE_REPORT, pending_review_count: 1 }} manuscriptLabel="Control" onReviewCriteria={onReviewCriteria} />, {
+      route: "/report/42/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document",
+    });
+    expect(screen.getByRole("button", { name: "Approve for defense" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Return for revision" })).toBeEnabled();
+    expect(screen.getByText("1 criterion still needs your judgment.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open Criteria" }));
+    expect(onReviewCriteria).toHaveBeenCalledOnce();
+  });
+
+  it("opens the same confirm dialog for a decision, with a neutral confirming button", () => {
+    renderWithProviders(<><QuerySeed report={READY} /><SignalDecisionPanel report={READY} manuscriptLabel="Control" /></>, {
+      route: "/report/42/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const dialog = screen.getByRole("dialog", { name: "Reject this manuscript?" });
+    const confirm = within(dialog).getByRole("button", { name: "Reject manuscript" });
+    expect(confirm).toHaveClass("signal-button--primary");
+    expect(confirm).not.toHaveClass("signal-button--danger");
+  });
+
+  it("shows a recorded decision with its label, the way to the report and Reopen", () => {
+    renderWithProviders(<SignalDecisionPanel report={{ ...READY, decision: "approved", decided_at: "2026-11-27T01:00:00Z", decision_note: "Checked every criterion." }} manuscriptLabel="Control" />, {
+      route: "/report/42/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document",
+    });
+    const panel = screen.getByRole("region", { name: "Your decision" });
+    expect(within(panel).getByText("Approved for defense")).toBeInTheDocument();
+    expect(within(panel).getByText("Checked every criterion.")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Open report" })).toHaveAttribute("href", "/report/42");
+    expect(within(panel).getByRole("button", { name: "Reopen this decision" })).toBeEnabled();
+    expect(within(panel).queryByRole("button", { name: "Approve for defense" })).not.toBeInTheDocument();
+  });
+});
+
+describe("decision record on the report", () => {
+  it("is read-only: a recorded decision shows its facts and no control", () => {
+    renderWithProviders(<DecisionRecord report={{ ...BASE_REPORT, pending_review_count: 0, decision: "returned", decided_at: "2026-11-27T01:00:00Z", decision_note: "Revise chapter 4." }} />, {
+      route: "/report/42", path: "/report/:checkRunId",
+    });
+    const record = screen.getByRole("region", { name: "Decision" });
+    expect(record).toHaveAttribute("id", "final-decision");
+    expect(within(record).getByText("Returned for revision")).toBeInTheDocument();
+    expect(within(record).getByText("Revise chapter 4.")).toBeInTheDocument();
+    expect(within(record).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(record).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("links to the review's Decision tab while no decision is recorded", () => {
+    renderWithProviders(<DecisionRecord report={BASE_REPORT} />, { route: "/report/42", path: "/report/:checkRunId" });
+    const record = screen.getByRole("region", { name: "Decision" });
+    expect(within(record).getByText(/No decision recorded yet/)).toBeInTheDocument();
+    expect(within(record).getByRole("link", { name: "Record decision in review" }))
+      .toHaveAttribute("href", "/report/42/document?view=decision&step=decision&pane=review");
+    expect(within(record).queryByRole("button")).not.toBeInTheDocument();
   });
 });

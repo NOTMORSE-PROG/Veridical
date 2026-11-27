@@ -44,7 +44,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: "Format comes first",
     body: "Add the required format document your program uses. VERIDICAL prepares the checks from it for you to review before using it; there is no separate evaluation sheet to upload.",
     entryActionLabel: "Open format upload",
-    whereHint: "You will find this on the Review Desk.",
+    whereHint: "You will find this under Manuscripts.",
   },
   {
     id: "confirm-rubric",
@@ -61,7 +61,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: "Run a check when you're ready",
     body: "Choose an uploaded manuscript and the active format. Review the setup before starting the check.",
     entryActionLabel: "Choose manuscript",
-    whereHint: "You will find this on the Review Desk.",
+    whereHint: "You will find this under Manuscripts.",
   },
   {
     id: "escalation",

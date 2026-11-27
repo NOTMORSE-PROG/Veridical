@@ -203,7 +203,7 @@ export function RecordedJudgmentTools({ checkRunId, criterionId, criterionText, 
       onClose={sending ? undefined : () => setConfirmation(undefined)} returnFocusTarget={() => completion.returnTarget(receiptRef.current) ?? reviewRef.current}
       fallbackFocusRef={currentHeading} shouldRestoreFocus={() => completion.shouldRestore(scope.isCurrent)}
       actions={<div className="signal-judgment-confirm-actions"><ActionAssessmentContext id={`${id}-confirm-context`} notices={review.assessmentNotices ?? []} /><div className="signal-control-cluster"><Button variant="secondary" disabled={sending} onClick={() => setConfirmation(undefined)}>Back to editing</Button>
-        <Button variant="brand" aria-describedby={confirmContextDescription} disabled={sending || !draft || !scope.canWrite(draft)} busy={sending} onClick={async event => {
+        <Button variant="primary" aria-describedby={confirmContextDescription} disabled={sending || !draft || !scope.canWrite(draft)} busy={sending} onClick={async event => {
           if (sending) return;
           completion.begin(event.currentTarget); setSending(true);
           const accepted = await scope.confirm(criterionId);

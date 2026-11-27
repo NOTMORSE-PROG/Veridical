@@ -13,7 +13,7 @@ export function UploadAttemptNotice({ kind, filenames, selectedFilename, familyI
     <p>Closing this form or continuing to another screen leaves earlier results unconfirmed. The selected file and these local attempt notices will not be retained after you leave.</p>
     {kind === "manuscript" ? <>
       <a className="signal-link-button" href="/dashboard?queue=not_checked&sort=newest&page=1" target="_blank" rel="noopener noreferrer">Review uploads (opens in new tab)</a>
-      <p>Check Not checked and Needs you in Review Desk. A record may not appear yet. A missing record does not confirm that an attempt created nothing.</p>
+      <p>Check Not checked and Needs you in Manuscripts. A record may not appear yet. A missing record does not confirm that an attempt created nothing.</p>
     </> : <>
       <a className="signal-link-button" href="/rubric" target="_blank" rel="noopener noreferrer">Review format records (opens in new tab)</a>
       <p>This opens all your format records. Check the intended format and its version history. A different selected format does not confirm this upload's result. A missing draft does not confirm that an attempt created nothing.</p>

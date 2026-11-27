@@ -696,7 +696,7 @@ describe("rubric review before activation (BUG-566)", () => {
       ? new Response(JSON.stringify({ error: { code: "rubric_changed", message: "Changed", details: { revision: 7 } } }), { status: 409 }) : undefined);
     renderPage();
     fireEvent.change(await screen.findByLabelText("Criterion text, criterion 1"), { target: { value: "Introduction, edited" } });
-    fireEvent.click(screen.getByRole("link", { name: "Required format" }));
+    fireEvent.click(screen.getByRole("link", { name: "Rubrics" }));
     const dialog = await screen.findByRole("dialog", { name: "Leave without saving your changes?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save draft and leave" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

@@ -10,6 +10,7 @@ import { Dialog } from "../ui/Dialog";
 import { LibraryContentPane, type LibraryDocumentState } from "./LibraryContentPane";
 import { libraryRecordName } from "./libraryFormat";
 import { useDecideLibraryEntry, useLibraryDocument, useLibraryItem } from "./useLibrary";
+import { PageHeader } from "../ui/PageHeader";
 
 function ownershipNote(aOwn: boolean, bOwn: boolean): string {
   if (aOwn && bOwn) return "Both records belong to your account. Read their stored manuscripts below.";
@@ -144,22 +145,16 @@ export function SignalLibraryComparePage() {
 
   return (
     <div className="signal-route signal-page-flow signal-library-compare">
-      <header className="signal-route-header signal-library-compare__header">
-        <div>
-          <nav className="signal-breadcrumb" aria-label="Breadcrumb">
-            <Link to={collectionRoute} state={collectionState}>Manuscript Library</Link>
-            <span aria-hidden="true">/</span>
-            <span>Compare</span>
-          </nav>
-          <p className="signal-eyebrow">Side-by-side evidence reading</p>
-          <h1 ref={headingRef} tabIndex={-1}>Compare records</h1>
-          <p className="signal-route-header__intro">
-            Read two records side by side. This view does not compare them for you; you decide what they have in
-            common.
-          </p>
-        </div>
-        <ActionLink to={collectionRoute} state={collectionState} variant="secondary">Change selection</ActionLink>
-      </header>
+      <PageHeader
+        title="Compare records"
+        headingRef={headingRef}
+        breadcrumb={[<Link key="parent" to={collectionRoute} state={collectionState}>Library</Link>, "Compare"]}
+        purpose={<p>
+          Read two records side by side. This view does not compare them for you; you decide what they have in
+          common.
+        </p>}
+        actions={<ActionLink to={collectionRoute} state={collectionState} variant="secondary">Change selection</ActionLink>}
+      />
 
       {(!a || !b) && (
         <section className="signal-library-state" role="alert">

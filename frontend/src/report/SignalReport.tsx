@@ -17,7 +17,7 @@ import { Button } from "../ui/Button";
 import { CoverageStatement } from "../ui/CoverageStatement";
 import { ReadinessBand } from "../ui/ReadinessBand";
 import { SignalCriteriaResults, SignalFlagsPanel } from "./SignalReviewSections";
-import { SignalDecisionPanel } from "./SignalDecisionPanel";
+import { DecisionRecord } from "./SignalDecisionPanel";
 import { workspaceStepPath } from "./reviewStep";
 import { SignalShareDialog } from "./SignalShareDialog";
 import { coverageItems } from "./reportCoverage";
@@ -38,6 +38,10 @@ import { uncountedHighLine } from "../domain/readinessExclusion";
 import { needsReviewReason } from "../domain/readinessHeadline";
 import { isUncountedRecencyNote } from "../domain/findingSummary";
 import { isLegacyUndecided } from "../domain/undecidedPairs";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
+import { ProcessStepper } from "../ui/ProcessStepper";
+import { buildProcessSteps } from "../domain/processSteps";
 
 type RecordTab = "grades" | "findings" | "images" | "limits";
 const RECORD_TAB_PARAM = "section";
@@ -129,6 +133,7 @@ export function SignalReportPage() {
   const scopeUnconfirmed = report ? unconfirmedAutomaticRuleRows(report.results).length > 0 : false;
   const findingsCurrent = flagsQuery.isSuccess && !flagsQuery.isError && flagsQuery.fetchStatus === "idle";
   const hasOpenFindings = findingsCurrent && flagsQuery.data?.some(flag => !isOptionalComparisonLead(flag) && !flag.overridden);
+  const openFindingCount = findingsCurrent ? flagsQuery.data?.filter(flag => !isOptionalComparisonLead(flag) && !flag.overridden).length : undefined;
   const jumpTo = (hash: string) => {
     const params = new URLSearchParams(location.search);
     params.delete("review_step");
@@ -148,17 +153,38 @@ export function SignalReportPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-report">
-      <header className="signal-route-header signal-report-header">
-        <div>
-          <nav aria-label="Breadcrumb"><ReviewDeskReturnLink>Review Desk</ReviewDeskReturnLink><span aria-hidden="true">/</span><span>Readiness report</span></nav>
-          <p className="signal-eyebrow">Report · Read, export, share</p>
-          <h1 ref={headingRef} id="readiness-report-heading" tabIndex={-1}>Readiness report</h1>
-          {report && <p className="signal-route-header__intro"><strong>{report.subject?.basis === "confirmed_assignment_at_check" ? report.subject.title ?? report.manuscript_original_filename ?? identity?.primary : report.manuscript_original_filename ?? identity?.primary}</strong> · checked against {report.rubric_title}</p>}
-          {report && report.subject?.basis !== "confirmed_assignment_at_check" && report.manuscript_group_label && <p className="signal-field-hint">Group: {report.manuscript_group_label}</p>}
-          {report?.subject?.basis === "confirmed_assignment_at_check" && <p className="signal-field-hint">Group members: {report.subject.member_names.join(", ") || "Not recorded"}. Recorded when this check began.</p>}
-        </div>
-        {report && <div className="signal-report-header__status">{readFailed && <span>Last loaded result</span>}<ReadinessBand status={report.status} /></div>}
-      </header>
+      <PageHeader
+        title="Readiness report"
+        headingRef={headingRef}
+        headingId="readiness-report-heading"
+        breadcrumb={[
+          <ReviewDeskReturnLink key="parent">Manuscripts</ReviewDeskReturnLink>,
+          report?.manuscript_group_label || "Readiness report",
+        ]}
+        meta={report ? <>
+          <span><strong>{report.subject?.basis === "confirmed_assignment_at_check" ? report.subject.title ?? report.manuscript_original_filename ?? identity?.primary : report.manuscript_original_filename ?? identity?.primary}</strong> · checked against {report.rubric_title}</span>
+          {readFailed && <span>Last loaded result</span>}
+        </> : undefined}
+        actions={report ? (workRemains
+          ? <ActionLink to={reviewPath} variant="brand">Continue review</ActionLink>
+          : <ActionLink to={reviewPath} variant="secondary">Open review</ActionLink>) : undefined}
+        purpose={report ? <>
+          {report.subject?.basis !== "confirmed_assignment_at_check" && report.manuscript_group_label && <p className="signal-field-hint">Group: {report.manuscript_group_label}</p>}
+          {report.subject?.basis === "confirmed_assignment_at_check" && <p className="signal-field-hint">Group members: {report.subject.member_names.join(", ") || "Not recorded"}. Recorded when this check began.</p>}
+        </> : undefined}
+      />
+
+      {report && <Panel label="Where this manuscript stands" flow="none">
+        <ProcessStepper density="full" steps={buildProcessSteps({
+          rubric: { confirmed: true, href: "/rubric" },
+          manuscript: { state: "ready", href: "/dashboard" },
+          check: { status: "done", href: `/checks/${id}` },
+          // Open findings are counted only once their list has loaded.
+          review: { pendingCriteria: report.pending_review_count, openFindings: openFindingCount, href: `/report/${id}/document` },
+          panel: null,
+          result: { decision: report.decision, href: report.decision ? `/report/${id}` : workspaceStepPath(id, "decision") },
+        })} />
+      </Panel>}
 
       {isPending && !report ? (
         <div role="status" aria-live="polite" aria-busy="true" className="signal-desk-loading"><span>Loading the readiness report…</span><i /><i /></div>
@@ -173,7 +199,7 @@ export function SignalReportPage() {
           <section className="signal-report-hero" aria-labelledby="readiness-band-heading" aria-describedby={readFailed ? "report-read-failure" : undefined}>
             <div className="signal-report-hero__branch" aria-hidden="true"><i /><i /><i /></div>
             <div className="signal-report-hero__summary"><p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="readiness-band-heading">{report.status === "ready" ? "Ready" : report.status === "conditionally_ready" ? "Conditionally Ready" : report.status === "not_ready" ? "Not Ready" : "Needs Review"}</h2>{needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}<p>{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p><RuleScopeSummary rows={report.results} checkRunId={id} />
-              <div className="signal-control-cluster signal-report-task-actions">{workRemains && <ActionLink to={reviewPath} variant="brand">Continue review</ActionLink>}
+              <div className="signal-control-cluster signal-report-task-actions">
               {limits.length > 0 && <Link to={jumpTo("coverage-statement-heading")} onClick={focusReportJumpTarget}>{limits.length} assessment {limits.length === 1 ? "limit" : "limits"}</Link>}
             </div>
             </div>
@@ -202,7 +228,6 @@ export function SignalReportPage() {
 
             <div className="signal-attached-flow signal-report-tools">
               <div className="signal-report-actions signal-control-cluster">
-                {!workRemains && <ActionLink to={reviewPath} variant="secondary">Open manuscript review</ActionLink>}
                 <ActionLink id={`${AUDIT_RETURN.actionPrefix}${id}`} to={auditDestination(id, location)} variant="secondary" onClick={event => {
                   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                   const origin = validAuditReviewOrigin(location.pathname + location.search + location.hash, id);
@@ -226,8 +251,7 @@ export function SignalReportPage() {
               </> : <EmptyState title="Nothing waiting for you"><p>Every criterion has a recorded grade or assessment limit.</p></EmptyState>}
             </div>
           </section>
-          <SignalDecisionPanel report={report} manuscriptLabel={identity?.primary ?? report.manuscript_group_label} readFailed={readFailed} retrying={fetchStatus === "fetching"}
-            onRetry={() => { void refetch(); }} onReviewCriteria={() => { void navigate(workspaceStepPath(id, "criteria")); }} />
+          <DecisionRecord report={report} />
           </div>
           <section className="signal-report-record" aria-label="Report record">
             <div role="tablist" aria-label="Report record sections" className="signal-record-tabs">

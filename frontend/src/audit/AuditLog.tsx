@@ -31,6 +31,8 @@ import { auditOwnerCurrent, useAuditLogDetail, useAuditLogPage, useAuditOwner, t
 import { Button } from "../ui/Button";
 import { CHECK_KIND_SHORT_LABEL } from "../domain/checkKind";
 import { CriterionContext } from "./CriterionContext";
+import { PageHeader } from "../ui/PageHeader";
+import { HISTORY_PURPOSE, HistorySections } from "./HistorySections";
 
 const FILTERS: ReadonlyArray<{ label: string; value?: string; eventType?: string; eventTypePrefix?: string }> = [
   { label: "All" },
@@ -434,7 +436,7 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
 export function AuditLogPage() {
   const { owner, access } = useAuditOwner();
   if (!owner) return <div className="signal-route signal-page-flow signal-audit">
-    <h1>Audit</h1>
+    <PageHeader title="History" />
     {access.isError ? <div role="alert"><p>Instructor access could not be confirmed. Private audit content is hidden.</p><button type="button" onClick={() => { void access.refetch(); }}>Retry instructor access</button></div>
       : <p role="status">Checking instructor access.</p>}
   </div>;
@@ -457,7 +459,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
     if (originPath && originAction) rememberRouteReturnFocus(originPath, location.pathname + location.search, originAction,
       { armed: true, fallbackElementId: originFallback, scrollBlock: originScrollBlock });
   }, [originPath, originAction, originFallback, originScrollBlock, location.pathname, location.search]);
-  useRouteFocus("Audit log - VERIDICAL", headingRef);
+  useRouteFocus("History - VERIDICAL", headingRef);
   const activeFilterLabel = searchParams.get("filter") ?? "All";
   const detailId = searchParams.get("detail") ? Number(searchParams.get("detail")) : null;
   const [announcement, setAnnouncement] = useState("");
@@ -525,22 +527,11 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
 
   return (
     <div className="signal-route signal-page-flow signal-audit">
-      <header className="signal-route-header">
-        <div>
-          <p className="signal-eyebrow">Activity record</p>
-        <h1
-          ref={headingRef}
-          id="audit-log-heading"
-          tabIndex={-1}
-        >
-          Audit
-        </h1>
-        <p className="signal-route-header__intro">
-          Trace system activity and instructor actions. VERIDICAL does not allow an audit entry to
-          be edited or deleted.
-        </p>
-        </div>
-      </header>
+      <PageHeader title="History" headingRef={headingRef} headingId="audit-log-heading" purpose={<p>{HISTORY_PURPOSE}</p>} />
+      <HistorySections current="activity" />
+      <p className="signal-text-help">
+        Trace system activity and instructor actions. VERIDICAL does not allow an audit entry to be edited or deleted.
+      </p>
 
       {checkRunId !== undefined && (
         <aside className="signal-audit-context" aria-label="Audit scope">

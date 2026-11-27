@@ -156,7 +156,7 @@ describe("explicit group assignment", () => {
   });
   it("keeps a draft out of the title-page form, says a refused save was not saved, and forgets it after a saved group is assigned", async () => {
     window.sessionStorage.setItem("veridical.group-draft.v1.4.9", JSON.stringify({ group_name: "Typed team", member_names: ["Ana"], program_id: null, refused: true }));
-    // Opened from Review Desk (no proposal handed in), as when changing an assignment.
+    // Opened from Manuscripts (no proposal handed in), as when changing an assignment.
     const control = mount(null);
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Typed team"));
     const name = screen.getByRole("textbox", { name: "Group name" });

@@ -68,7 +68,7 @@ describe("Library page recovery (4z)", () => {
     go.focus();
     control.data = result([OWN], 50, 1);
     fireEvent.click(go);
-    expect(screen.getByRole("heading", { name: "Manuscript Library", level: 1 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Library", level: 1 })).toHaveFocus();
     await screen.findByRole("link", { name: "View manuscript: Own source" });
     expect(router.state.location.search).toBe("?q=Pagination&program=IT&page=1&retained=value");
     expect(router.state.historyAction).toBe("REPLACE");

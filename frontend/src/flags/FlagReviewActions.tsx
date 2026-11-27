@@ -197,7 +197,7 @@ function OverrideDialog({ flag, onClose, onAccepted, continuationIsCurrent, fall
       shouldRestoreFocus={() => completion.shouldRestore(continuationIsCurrent)}
       initialFocus="title"
       onClose={override.isPending || accepted ? undefined : onClose}
-      actions={<><Button variant="secondary" disabled={override.isPending || accepted} onClick={onClose}>Cancel</Button><Button variant="brand" disabled={!review.canSubmit || accepted} busy={override.isPending} onClick={confirm}>Confirm dismissal</Button></>}
+      actions={<><Button variant="secondary" disabled={override.isPending || accepted} onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!review.canSubmit || accepted} busy={override.isPending} onClick={confirm}>Confirm dismissal</Button></>}
     >
       <div className="signal-resolution-dialog" aria-busy={override.isPending}>
         <p>The original possible inconsistency remains in the evidence record. Your reason is recorded in Audit and the readiness band is recalculated.</p>

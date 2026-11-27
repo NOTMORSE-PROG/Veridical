@@ -67,7 +67,7 @@ describe("SignalReviewCriteriaPage", () => {
     expect(screen.getByLabelText("Relative weight, criterion 1")).toHaveValue("40");
     expect(screen.getByText("Levelled criterion · 2 levels")).toBeInTheDocument();
     expect(screen.getAllByText(/importance$/)).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "Required format" })).toHaveAttribute("href", `/rubric?family=${RUBRIC.rubric_family_id}`);
+    expect(screen.getByRole("link", { name: "Rubrics" })).toHaveAttribute("href", `/rubric?family=${RUBRIC.rubric_family_id}`);
     expect(screen.getByLabelText("Type, criterion 2")).toHaveAccessibleDescription(/Semantic for checks that require interpreting the content/);
   });
 
@@ -80,7 +80,7 @@ describe("SignalReviewCriteriaPage", () => {
     expect(screen.queryByDisplayValue("11.111")).not.toBeInTheDocument();
     expect(screen.queryByText(/11\.111/)).not.toBeInTheDocument();
     // Loading the screen is not an edit: nothing to save until the instructor changes something.
-    fireEvent.click(screen.getByRole("link", { name: "Required format" }));
+    fireEvent.click(screen.getByRole("link", { name: "Rubrics" }));
     expect(screen.queryByRole("dialog", { name: "Leave without saving your changes?" })).not.toBeInTheDocument();
   });
 

@@ -47,7 +47,7 @@ export function ConfirmCitationSourceModal({ flag, onClose, onAccepted, continua
     returnFocusTarget={() => completion.returnTarget(fallbackFocusRef?.current ?? null)} shouldRestoreFocus={() => completion.shouldRestore(continuationIsCurrent)}
     onClose={confirm.isPending || accepted ? undefined : onClose}
     actions={<><Button variant="secondary" disabled={confirm.isPending || accepted} onClick={onClose}>Cancel</Button>
-      <Button variant="brand" disabled={!review.canSubmit || accepted} busy={confirm.isPending} onClick={submit}>Confirm this source</Button></>}>
+      <Button variant="primary" disabled={!review.canSubmit || accepted} busy={confirm.isPending} onClick={submit}>Confirm this source</Button></>}>
     <div className="signal-group-flow" aria-busy={confirm.isPending}>
       <h3>Reference being reviewed</h3>
       <blockquote className="signal-note signal-note--scroll signal-wrap">{flag.evidence_excerpt}</blockquote>

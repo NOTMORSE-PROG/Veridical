@@ -473,7 +473,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Upload needs attention")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try a corrected file" })).toBeInTheDocument();
     fireEvent.click(screen.getByText("More actions"));
-    expect(screen.getByRole("button", { name: "Remove from Review Desk" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove from Manuscripts" })).toBeInTheDocument();
   });
 
   // BUG-066: `file_too_large` can come from three different underlying
@@ -594,7 +594,7 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("button", { name: "Upload required format" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a check" })).toBeEnabled();
     expect(screen.getByRole("list", { name: "First check setup" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Review Desk queues" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Manuscripts queues" })).not.toBeInTheDocument();
   });
 
   it("keeps existing manuscripts accessible beside a saved inactive format and links to its exact draft", async () => {
@@ -606,7 +606,7 @@ describe("DashboardPage", () => {
     expect(await screen.findByRole("heading", { name: "Continue reviewing your required format" })).toBeInTheDocument();
     expect(screen.getByText("TIP Format · Version 3")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Continue review/ })).toHaveAttribute("href", "/rubric/9/review");
-    expect(await screen.findByRole("navigation", { name: "Review Desk queues" })).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "Manuscripts queues" })).toBeInTheDocument();
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);
     expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
   });
@@ -622,7 +622,7 @@ describe("DashboardPage", () => {
     renderWithProviders(<DashboardPage />);
     expect(await screen.findByRole("heading", { name: "Add a required format before checking" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "This queue is clear" })).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Review Desk queues" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Manuscripts queues" })).toBeInTheDocument();
     expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
   });
 
@@ -751,7 +751,7 @@ describe("DashboardPage", () => {
       }),
     );
     renderWithProviders(<DashboardPage />);
-    expect(await screen.findByRole("navigation", { name: "Review Desk queues" })).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "Manuscripts queues" })).toBeInTheDocument();
     expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a check" })).toBeEnabled();
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);

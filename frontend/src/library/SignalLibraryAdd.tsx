@@ -23,6 +23,7 @@ import { formatLibraryDate, normalizeSchoolYear } from "./libraryFormat";
 import { useLibraryInvalidation } from "./useLibrary";
 import { decideOwnedLibraryEntry, removeOwnedLibraryEntry, submitOwnedLibraryEntry } from "./libraryUploadRequests";
 import { useLibraryUploadOwner, type LibraryWriteOperation } from "./useLibraryUploadOwner";
+import { PageHeader } from "../ui/PageHeader";
 
 const ACCEPT =
   ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -589,20 +590,15 @@ export function SignalLibraryAddPage() {
 
   return (
     <div ref={pageRef} className="signal-route signal-page-flow signal-library-add">
-      <header className="signal-route-header">
-        <div>
-          <nav className="signal-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/library">Manuscript Library</Link>
-            <span aria-hidden="true">/</span>
-            <span>Add manuscripts</span>
-          </nav>
-          <h1 ref={headingRef} tabIndex={-1}>Add manuscripts to the Library</h1>
-          <p className="signal-route-header__intro">
-            Add finished manuscripts so originality checks have something to compare against. Adding a
-            manuscript does not check it and produces no grade or report.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        title="Add manuscripts to the Library"
+        headingRef={headingRef}
+        breadcrumb={[<Link key="parent" to="/library">Library</Link>, "Add manuscripts"]}
+        purpose={<p>
+          Add finished manuscripts so originality checks have something to compare against. Adding a
+          manuscript does not check it and produces no grade or report.
+        </p>}
+      />
 
       <div ref={sessionNoticeRef} tabIndex={-1} aria-label="Upload sign-in status" hidden={!noticeStatus && !sessionRecovery}>
         {noticeStatus && <UploadSessionNotice status={noticeStatus} onCheck={() => { void checkSignIn(); }} onClose={closeForm} />}

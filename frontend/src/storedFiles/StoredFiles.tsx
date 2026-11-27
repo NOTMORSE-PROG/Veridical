@@ -1,4 +1,4 @@
-// V-078 (BUG-410): the instructor's own Review Desk uploads and their stored
+// V-078 (BUG-410): the instructor's own Manuscripts uploads and their stored
 // files, kept apart from the Library (D-028). The one screen where a checked
 // student's stored manuscript file can be deleted (the V-042 purge). No
 // verdict, score or finding appears here; a report is only linked.
@@ -15,6 +15,8 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { useCheckStoredFile, useDeleteStoredFile, useStoredFiles } from "./useStoredFiles";
+import { PageHeader } from "../ui/PageHeader";
+import { HISTORY_PURPOSE, HistorySections } from "../audit/HistorySections";
 
 function fileName(item: StoredFileOut): string {
   return item.original_filename ?? `Upload for ${item.group_label}`;
@@ -111,7 +113,7 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
       </div>
       {item.dismissed_at && (
         <p className="signal-stored-file__note">
-          Removed from the Review Desk on {formatDate(item.dismissed_at)}. VERIDICAL kept the record.
+          Removed from Manuscripts on {formatDate(item.dismissed_at)}. VERIDICAL kept the record.
         </p>
       )}
       {item.in_library && (
@@ -211,7 +213,7 @@ function DeleteStoredFileDialog({
 
 export function StoredFilesPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useRouteFocus("Stored files - VERIDICAL", headingRef);
+  useRouteFocus("History - VERIDICAL", headingRef);
   const [page, setPage] = useState(1);
   const { data, isLoading, isError, refetch } = useStoredFiles(page);
   const [deleting, setDeleting] = useState<StoredFileOut | null>(null);
@@ -232,23 +234,25 @@ export function StoredFilesPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-stored-files">
-      <header className="signal-route-header">
-        <div>
-          <p className="signal-eyebrow">Retention</p>
-          <h1 ref={headingRef} tabIndex={-1}>Stored files</h1>
-          <p className="signal-route-header__intro">
-            Review the manuscript files uploaded through the Review Desk, including failed uploads removed from its queues.
-          </p>
-          <p className="signal-route-header__intro">
+      <PageHeader title="History" headingRef={headingRef} purpose={<p>{HISTORY_PURPOSE}</p>} />
+      <HistorySections current="stored-files" />
+      <div className="signal-copy-flow signal-stored-files__about">
+        <p>
+          Manuscript files uploaded through Manuscripts, including failed uploads removed from its queues.
+          Manuscripts in the <Link to="/library">Library</Link> are managed there.
+        </p>
+        <details className="signal-disclosure">
+          <summary>What deleting a stored file does</summary>
+          <p>
             Deleting a stored file removes the upload and its extracted text; reports, decisions and the audit
-            history stay. Manuscripts in the <Link to="/library">Library</Link> are managed there.
+            history stay.
           </p>
-          <p className="signal-route-header__intro">
+          <p>
             Use Check file availability to look for a stored copy. This checks storage, not whether the
             document opens correctly or contains the expected content.
           </p>
-        </div>
-      </header>
+        </details>
+      </div>
 
       <div className="signal-stored-files__records">
         <div className={deleted ? undefined : "signal-visually-hidden"} role="status" aria-live="polite">
@@ -271,8 +275,8 @@ export function StoredFilesPage() {
         {data && data.total === 0 && (
           <section className="signal-library-state">
             <h2>No stored files</h2>
-            <p>Manuscripts you upload on the Review Desk appear here, with their stored file.</p>
-            <ActionLink to="/dashboard" variant="secondary">Go to the Review Desk</ActionLink>
+            <p>Manuscripts you upload under Manuscripts appear here, with their stored file.</p>
+            <ActionLink to="/dashboard" variant="secondary">Go to Manuscripts</ActionLink>
           </section>
         )}
         {data && data.items.length > 0 && (

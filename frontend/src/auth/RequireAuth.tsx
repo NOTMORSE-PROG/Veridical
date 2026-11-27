@@ -20,24 +20,28 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (isPending) {
     return (
-      <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
-        Checking your session.
+      <div className="signal-theme signal-auth-gate">
+        <p role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
+          Checking your session.
+        </p>
       </div>
     );
   }
   if (isError) {
     return (
-      <div role="alert" className="signal-text-warning signal-attached-flow">
-        <p>
-          VERIDICAL could not reach the server to check your session. This is usually temporary.
-        </p>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          className="signal-button signal-button--secondary"
-        >
-          Try again
-        </button>
+      <div className="signal-theme signal-auth-gate">
+        <div role="alert" className="signal-copy-flow">
+          <p className="signal-text-warning">
+            VERIDICAL could not reach the server to check your session. This is usually temporary.
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="signal-button signal-button--secondary signal-fit"
+          >
+            Try again
+          </button>
+        </div>
       </div>
     );
   }

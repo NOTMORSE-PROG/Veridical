@@ -304,7 +304,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
           {hasSubmitted && <h3 ref={outcomesHeadingRef} tabIndex={-1} onKeyDown={navigateFromOutcomesHeading} className="signal-text-strong">Check request outcomes</h3>}
 
           <div className="signal-group-flow" aria-busy={isSubmitting}>
-          {!hasSubmitted && requestedDeleted && <p role="status">This manuscript cannot be checked again because its stored file was deleted. Upload it again from the Review Desk.</p>}
+          {!hasSubmitted && requestedDeleted && <p role="status">This manuscript cannot be checked again because its stored file was deleted. Upload it again from Manuscripts.</p>}
           {!hasSubmitted && (manuscriptsPending || familiesPending) ? (
             <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help signal-inline-row">
               <SpinnerIcon />

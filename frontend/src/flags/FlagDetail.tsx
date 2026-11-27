@@ -37,6 +37,7 @@ import { recoverableReadError } from "../report/reportReadState";
 import { isRecencyNote, RECENCY_NOTE_LABEL } from "../domain/findingSummary";
 import { matchedRecords } from "../domain/matchedRecords";
 import { MatchedRecordLinks } from "../report/MatchedRecordLinks";
+import { PageHeader } from "../ui/PageHeader";
 
 const SEVERITY_LABEL: Record<FlagOut["severity"], string> = {
   high: "High severity",
@@ -244,17 +245,20 @@ export function FlagDetailPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-flag-detail">
-      <header className="signal-route-header signal-flag-header">
-        <div>
-          <nav aria-label="Breadcrumb" className="signal-breadcrumb"><ReviewDeskReturnLink>Review Desk</ReviewDeskReturnLink><span aria-hidden="true">/</span>{flag && <><Link to={returnFocus?.returnPath ?? `/report/${flag.check_run_id}`}>{flag.manuscript_group_label}</Link><span aria-hidden="true">/</span></>}<span>Evidence</span></nav>
-          <h1 ref={headingRef} tabIndex={-1}>{meta?.title ?? "Evidence detail"}</h1>
-          {flag?.criterion_text && <p className="signal-route-header__intro">Related criterion: {flag.criterion_text}</p>}
-        </div>
-        {flag && <div className="signal-flag-status"><span className={`signal-severity signal-severity--${optionalComparison ? "low" : flag.severity}`}>{optionalComparison ? COMPARISON_LEAD_COPY.badge : flag.affects_readiness === false && isRecencyNote(flag) ? RECENCY_NOTE_LABEL : SEVERITY_LABEL[flag.severity]}</span>{flag.overridden && <span className="signal-resolution-state">{flag.confirmed_citation_source ? "Source confirmed" : "Overridden"}</span>}</div>}
-      </header>
+      <PageHeader
+        title={meta?.title ?? "Evidence detail"}
+        headingRef={headingRef}
+        breadcrumb={[
+          <ReviewDeskReturnLink key="parent">Manuscripts</ReviewDeskReturnLink>,
+          ...(flag ? [<Link key="report" to={returnFocus?.returnPath ?? `/report/${flag.check_run_id}`}>{flag.manuscript_group_label}</Link>] : []),
+          "Evidence",
+        ]}
+        purpose={flag?.criterion_text ? <p>Related criterion: {flag.criterion_text}</p> : undefined}
+        meta={flag ? <div className="signal-flag-status"><span className={`signal-severity signal-severity--${optionalComparison ? "low" : flag.severity}`}>{optionalComparison ? COMPARISON_LEAD_COPY.badge : flag.affects_readiness === false && isRecencyNote(flag) ? RECENCY_NOTE_LABEL : SEVERITY_LABEL[flag.severity]}</span>{flag.overridden && <span className="signal-resolution-state">{flag.confirmed_citation_source ? "Source confirmed" : "Overridden"}</span>}</div> : undefined}
+      />
 
       {!validId ? (
-        <Alert title="This evidence address is invalid" tone="error" role="alert"><ReviewDeskReturnLink variant="secondary">Return to Review Desk</ReviewDeskReturnLink></Alert>
+        <Alert title="This evidence address is invalid" tone="error" role="alert"><ReviewDeskReturnLink variant="secondary">Return to Manuscripts</ReviewDeskReturnLink></Alert>
       ) : isPending ? (
         <div role="status" aria-live="polite" aria-busy="true" className="signal-desk-loading"><span>Loading evidence…</span><i /><i /></div>
       ) : !flag ? (

@@ -125,7 +125,7 @@ describe("SignalReportPage", () => {
       return answer(...args);
     }));
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    await screen.findByRole("heading", { name: "Final defense-readiness decision" });
+    await screen.findByRole("heading", { name: "Decision" });
     // Let every panel that mounts after the first answer settle.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
     expect(reads["/check-runs/5/report"]).toBe(1);
@@ -164,12 +164,16 @@ describe("SignalReportPage", () => {
     expect(screen.getByRole("tab", { name: /Integrity findings \(1\)/ })).toBeInTheDocument();
   });
 
-  it("records the decision on the report and offers grade changes beside the records", async () => {
+  it("shows the decision as a read-only record that links to the review, with no decision controls", async () => {
     stubReport({ ...BASE_REPORT, results: [{ ...BASE_REPORT.results[0],
       resolution: { type: "mark_pass", reason: "Checked against the manuscript.", ai_majority_verdict: null } }] });
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    expect(await screen.findByRole("heading", { name: "Final defense-readiness decision" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve for defense" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Decision" })).toBeInTheDocument();
+    expect(screen.getByText(/No decision recorded yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Record decision in review" })).toHaveAttribute("href", "/report/5/document?view=decision&step=decision&pane=review");
+    for (const name of ["Approve for defense", "Return for revision", "Reject", "Reopen this decision"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
     const records = screen.getByRole("region", { name: "Criterion records" });
     expect(within(records).queryByRole("link", { name: "Change grades in manuscript review" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Report review order" })).not.toBeInTheDocument();
@@ -241,9 +245,9 @@ describe("SignalReportPage", () => {
   it.each([false, true])("offers one forward way into manuscript review and no progress link for a finished check (decided=%s)", async (decided) => {
     stubReport({ ...BASE_REPORT, ...(decided ? { decision: "approved" as const, decided_at: "2026-10-29T08:00:00Z" } : {}) });
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    const forward = await screen.findByRole("link", { name: decided ? "Open manuscript review" : "Continue review" });
+    const forward = await screen.findByRole("link", { name: decided ? "Open review" : "Continue review" });
     expect(forward).toHaveAttribute("href", "/report/5/document");
-    expect(screen.queryByRole("link", { name: decided ? "Continue review" : "Open manuscript review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: decided ? "Continue review" : "Open review" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View check progress" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /manual review/i })).not.toBeInTheDocument();
   });
@@ -277,7 +281,7 @@ describe("SignalReportPage", () => {
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
 
     expect((await screen.findAllByText("Ready")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Group Syntax/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Group Syntax/).length).toBeGreaterThan(0);
     expect(screen.getByText(/T\.I\.P\. Capstone Format/)).toBeInTheDocument();
     expect(screen.queryByText("92%")).not.toBeInTheDocument();
     expect(screen.getByText("High importance")).toBeInTheDocument();
@@ -348,14 +352,15 @@ describe("SignalReportPage", () => {
     // that still needs the instructor.
     const firstTask = await screen.findByRole("heading", { name: "Criteria needing your judgment" });
     expect(firstTask).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Step 1: Review criteria/ })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("tab", { name: /^Criteria/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText(ESCALATED.criterion_text)).toBeInTheDocument();
     expect(screen.getByText("1 unresolved")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Step 4: Decision summary/ }));
-    fireEvent.click(await screen.findByRole("link", { name: "Record the decision on the readiness report" }));
+    // The decision is taken in the Decision tab, without leaving the review.
+    fireEvent.click(screen.getByRole("tab", { name: /^Decision/ }));
     expect(await screen.findByRole("button", { name: "Approve for defense" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Return for revision" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject manuscript" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    expect(screen.getByText(/1 criterion still needs your judgment/)).toBeInTheDocument();
   });
 
   it("makes a chosen-but-unconfirmed resolution legible as a pending step, not a done one (BUG-145)", async () => {
@@ -1079,9 +1084,9 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
 
   it("requires a reason before an instructor can reject a Ready manuscript", async () => {
     stubReport();
-    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Reject manuscript" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
     const dialog = screen.getByRole("dialog", { name: "Reject this manuscript?" });
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Reject manuscript" })).toBeEnabled());
     fireEvent.click(within(dialog).getByRole("button", { name: "Reject manuscript" }));
@@ -1094,7 +1099,7 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
 
     fireEvent.click(await screen.findByRole("button", { name: "Share report" }));
     const dialog = screen.getByRole("dialog", { name: "Share this report" });
-    expect(within(dialog).getByText("Shared links require no sign-in and can be forwarded. They are read-only and do not give access to your Review Desk, Audit, settings or other reports.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Shared links require no sign-in and can be forwarded. They are read-only and do not give access to your Manuscripts, Audit, settings or other reports.")).toBeInTheDocument();
     expect(
       await within(dialog).findByRole("button", { name: "Create read-only link" }),
     ).toBeInTheDocument();
@@ -1107,7 +1112,7 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
     stubReport(staleReport as ReportOut);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
 
-    expect(await screen.findByRole("heading", { name: "Final defense-readiness decision" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Decision" })).toBeInTheDocument();
   });
 });
 
@@ -1141,7 +1146,9 @@ function readFailurePage(initial: ReportOut = BASE_REPORT, escalated: EscalatedI
       "/check-runs/5/share": null, "/check-runs/5/flags": [] })(input, init);
   });
   vi.stubGlobal("fetch", fetch);
-  const route = entry === "criteria" ? "/report/5/document?view=decision&pane=review" : "/report/5";
+  // The decision is recorded in the review workspace's Decision tab.
+  const route = entry === "criteria" ? "/report/5/document?view=decision&pane=review"
+    : entry === "decision" ? "/report/5/document?view=decision&step=decision&pane=review" : "/report/5";
   renderWithProviders(<><QueryAccess /><ReviewRouteFamily /></>, { route, path: "/report/:checkRunId/*" });
   return { fail(status = 503) { failure = status; }, fresh(report = current) { failure = 0; current = report; },
     hold() { hold = true; }, release() { hold = false; release?.(); }, posts: () => postCount,
@@ -1161,7 +1168,7 @@ describe("full report background-read continuity", () => {
     fireEvent.change(within(card).getByRole("textbox"), { target: { value: "A checkable instructor reason for this criterion." } });
     c.fail(); fireEvent.click(within(card).getByRole("button", { name: "Save grade" }));
     expect(await screen.findByRole("heading", { name: "Judgment saved" })).toBeVisible();
-    fireEvent.click(screen.getByRole("link", { name: "Open readiness report" }));
+    fireEvent.click(screen.getByRole("link", { name: "Open report" }));
     await screen.findByText("Could not update this report");
     expect(screen.getByText("Last loaded readiness band")).toBeVisible();
     const other = screen.getByRole("link", { name: "View Audit" }); other.focus();
@@ -1257,5 +1264,21 @@ describe("assessment context before instructor judgment", () => {
     const cancel = screen.getByRole("button", { name: "Cancel" });
     cancel.focus(); fireEvent.click(cancel);
     expect(screen.getByRole("heading", { name: ESCALATED.criterion_text })).toHaveFocus();
+  });
+});
+
+describe("readiness report as the record", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the manuscript's place in the process and sends the decision to the review", async () => {
+    stubReport();
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const process = await screen.findByRole("navigation", { name: "Process for this manuscript" });
+    await waitFor(() => expect(within(process).getAllByRole("listitem").map((step) => step.getAttribute("data-state")))
+      .toEqual(["done", "done", "done", "done", "not_needed", "current"]));
+    expect(within(process).getByRole("link", { name: "Step 6 of 6, Result, Record your decision" }))
+      .toHaveAttribute("href", "/report/5/document?view=decision&step=decision&pane=review");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Manuscripts" })).toBeInTheDocument();
   });
 });

@@ -46,8 +46,8 @@ describe("a file the server prepared and refused", () => {
     expect(await screen.findByText(REFUSAL)).toBeInTheDocument();
     if (background) expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     else expect(screen.getByRole("alert")).toHaveTextContent(REFUSAL);
-    expect(screen.getByText(/A record of this upload was kept\. Open it in Review Desk to see its state\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Review Desk" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByText(/A record of this upload was kept\. Open it in Manuscripts to see its state\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Manuscripts" })).toHaveAttribute("href", "/dashboard");
     expect(screen.queryByText(/remain unconfirmed/)).not.toBeInTheDocument();
     expect(screen.queryByText(/could not confirm whether these attempts saved a record/)).not.toBeInTheDocument();
   });

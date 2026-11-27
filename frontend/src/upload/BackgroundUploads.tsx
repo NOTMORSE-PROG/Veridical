@@ -56,7 +56,7 @@ export function useBackgroundUploads() {
 }
 
 const directUpload = () => import.meta.env.VITE_DIRECT_MANUSCRIPT_UPLOAD_ENABLED === "true";
-const UNCONFIRMED = "VERIDICAL could not confirm this upload's result. Check the Review Desk for a saved record.";
+const UNCONFIRMED = "VERIDICAL could not confirm this upload's result. Check Manuscripts for a saved record.";
 
 // Dismissed uploads stay dismissed on this device. Keyed by instructor so a
 // shared lab computer never hides one instructor's uploads from another.
@@ -158,7 +158,7 @@ export function BackgroundUploadsProvider({ children }: { children: ReactNode })
         return;
       }
       update(id, { phase: "failed", percent: null, keptRecord: error instanceof UploadRefusedError ? error.keptManuscriptId !== null : undefined,
-        error: error instanceof ApiError ? error.message : "The upload did not finish. Try again, or check the Review Desk for a saved record." });
+        error: error instanceof ApiError ? error.message : "The upload did not finish. Try again, or check Manuscripts for a saved record." });
     }
   }, [scope, update, settled]);
 
@@ -313,7 +313,7 @@ function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry }: {
     rememberFolded(!folded);
   }
   // Closing clears every finished upload at once (each is still on the
-  // Review Desk). One still being sent cannot be put away: it folds to its
+  // Manuscripts). One still being sent cannot be put away: it folds to its
   // status line instead, since closing the tab would lose the file.
   const finished = uploads.filter((item) => item.phase === "done" || item.phase === "failed").map((item) => item.id);
   function close() {
@@ -331,7 +331,7 @@ function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry }: {
       </div>
     </div>
     {/* Clearing a finished upload only takes it out of this tray. */}
-    {finished.length > 0 && !folded && <p className="signal-field-hint">Finished uploads stay on the Review Desk.</p>}
+    {finished.length > 0 && !folded && <p className="signal-field-hint">Finished uploads stay under Manuscripts.</p>}
     {/* Folded, the per-upload messages are not on the page, so the summary
         carries what changed. */}
     {folded && <p role="status" aria-live="polite" className="signal-upload-tray__summary">
@@ -350,10 +350,10 @@ function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry }: {
         {item.phase === "failed" && !canRetry(item.id) && <p className="signal-field-hint">Choose the file again in Upload manuscript.</p>}
         <div className="signal-upload-tray__actions">
           {item.phase === "done" && item.checkRunId !== undefined && <ActionLink variant="secondary" to={`/checks/${item.checkRunId}`} onClick={() => onDismiss(item.id)}>Open the check</ActionLink>}
-          {/* A refused start may still have created the check, so the Review Desk is
+          {/* A refused start may still have created the check, so Manuscripts is
               offered instead of a second start. */}
           {item.phase === "done" && item.checkRunId === undefined && item.checkStartError
-            && <ActionLink variant="secondary" to="/dashboard">Open the Review Desk</ActionLink>}
+            && <ActionLink variant="secondary" to="/dashboard">Open Manuscripts</ActionLink>}
           {item.phase === "done" && item.checkRunId === undefined && !item.checkStartError && item.manuscriptId !== undefined
             && <ActionLink variant="secondary" to={`/dashboard?check=${item.manuscriptId}`} onClick={() => onDismiss(item.id)}>Start a check</ActionLink>}
           {item.phase === "failed" && canRetry(item.id) && <Button variant="secondary" onClick={() => onRetry(item.id)}>Try again</Button>}

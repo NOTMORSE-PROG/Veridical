@@ -143,7 +143,7 @@ describe("Library collection (4z)", () => {
     vi.stubGlobal("fetch", libraryFetch({ "/library": page([OWN, SHARED]), "/programs": [] }));
     renderWithProviders(<SignalLibraryPage />, { route: "/library", path: "/library" });
 
-    expect(await screen.findByRole("heading", { name: "Manuscript Library" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Add to Library/ })).toHaveAttribute("href", "/library/add");
     expect(screen.getByText("Who can read Library manuscripts")).toBeInTheDocument();
     expect(screen.getByText(/Checking a manuscript does not add it here/)).toBeInTheDocument();

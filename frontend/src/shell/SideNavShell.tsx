@@ -406,7 +406,7 @@ function DrawerBar({ role, navId }: { role: SignalNavRole; navId: string }) {
           placement="start"
           closeLabel={SHELL_COPY.closeMenu}
           onClose={() => setOpen(false)}
-          className="signal-sidenav signal-sidenav--drawer"
+          className="signal-sidenav-drawer"
         >
           <SideNavContent mode="drawer" role={role} navId={navId} expanded />
         </Dialog>

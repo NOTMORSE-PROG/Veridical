@@ -1,5 +1,5 @@
 // V-078 (BUG-410): the stored files page's data. `GET /archive` lists the
-// requester's own Review Desk uploads; `DELETE /archive/{id}` is the V-042
+// requester's own Manuscripts uploads; `DELETE /archive/{id}` is the V-042
 // purge (deletes the stored upload and extracted text, keeps reports,
 // decisions and audit history).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

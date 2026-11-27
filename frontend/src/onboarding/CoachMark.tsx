@@ -266,7 +266,7 @@ function CoachMarkCard({
           {!anchorEl && <p className="signal-text-strong">{whereHint}</p>}
         </div>
         {entryActionLabel && anchorEl && (
-          <Button variant="brand" onClick={onEnterTask} disabled={anchorEl.matches(":disabled")}>
+          <Button variant="primary" onClick={onEnterTask} disabled={anchorEl.matches(":disabled")}>
             {entryActionLabel}
           </Button>
         )}

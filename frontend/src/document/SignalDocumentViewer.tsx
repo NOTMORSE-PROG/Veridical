@@ -13,7 +13,6 @@ import type { FlagOut, FlagRegionOut, FlagSummaryOut, ReportOut } from "../api/t
 import { CRITERION_ANCHOR_REGION_ID, COMPARISON_LEAD_PAGE_SIZE, LIST_PAGE_SIZE } from "../config/ui";
 import { checkKindMeta, findingVerificationPrompt, isPValueFinding } from "../domain/checkKind";
 import { agreementEvidenceType, evidenceDisplayState } from "../domain/evidenceDisplay";
-import { DECISION_LABEL } from "../domain/decisionTone";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { problemLabel } from "../domain/problemLabel";
 import { severityLabel } from "../domain/severity";
@@ -62,6 +61,12 @@ import { AGREEMENT_SCOPE_COPY, foundLine, interruptedLine, isInterrupted, matche
 import { isLegacyUndecided } from "../domain/undecidedPairs";
 import { useReviewWorkspaceCapacity } from "./useReviewWorkspaceCapacity";
 import { ReadinessBand } from "../ui/ReadinessBand";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
+import { ProcessStepper } from "../ui/ProcessStepper";
+import { tabId, tabPanelProps } from "../ui/tabIds";
+import { buildProcessSteps } from "../domain/processSteps";
+import { SignalDecisionPanel } from "../report/SignalDecisionPanel";
 import { useSelectedSourceReveal } from "./useSelectedSourceReveal";
 import { scrollReviewEvidence } from "./scrollReviewEvidence";
 import { PassagePairPanel } from "./PassagePairPanel";
@@ -79,8 +84,8 @@ import { RecordedEvidenceReader } from "./RecordedEvidenceReader";
 import { FindingSourceComparison } from "./FindingSourceComparison";
 import type { EvidenceSourceRequest, OpenEvidenceSource } from "../report/evidenceTypes";
 import { RecordedFindingSources } from "../report/RecordedEvidencePage";
-import { WORKSPACE_STEP_PARAM, workspaceStep, type ReportStep } from "../report/reviewStep";
-import { WorkspaceStepFooter, WorkspaceStepHeading, WorkspaceStepNavigation } from "./WorkspaceSteps";
+import { WORKSPACE_STEP_PARAM, WORKSPACE_TABS_ID, workspaceStep, workspaceStepPath, type ReportStep } from "../report/reviewStep";
+import { WorkspaceStepFooter, WorkspaceStepNavigation } from "./WorkspaceSteps";
 import { InWorkspaceBar, LeadingChevronIcon, WorkspaceBarContext } from "./WorkspaceBar";
 import { OriginalityCoverageNotice } from "../report/OriginalityCoverageNotice";
 import { originalityCoverageNote } from "../report/originalityCoverage";
@@ -450,17 +455,17 @@ function SelectedFindingEvidence({ comparisonHost, comparisonVisible, finding, f
 
 function ReportUnavailable({ checkRunId, error, onRetry }: { checkRunId: number; error: unknown; onRetry: () => void }) {
   if (error instanceof ApiError && error.code === "conflict") return <Alert title="This review is not ready yet" tone="info" role="alert"><p>The check has not produced a complete readiness record.</p><ActionLink to={`/checks/${checkRunId}`} variant="secondary">View check progress</ActionLink></Alert>;
-  return <Alert title="Could not load review details" tone="error" role="alert"><p>VERIDICAL could not load the recorded review. The source pane loads separately and may also need to be retried.</p><Button variant="secondary" onClick={onRetry}>Try review again</Button><ReviewDeskReturnLink variant="quiet">Return to Review Desk</ReviewDeskReturnLink></Alert>;
+  return <Alert title="Could not load review details" tone="error" role="alert"><p>VERIDICAL could not load the recorded review. The source pane loads separately and may also need to be retried.</p><Button variant="secondary" onClick={onRetry}>Try review again</Button><ReviewDeskReturnLink variant="quiet">Return to Manuscripts</ReviewDeskReturnLink></Alert>;
 }
 
 // Each step lands on its own heading so the new content is announced and in
 // view; the findings list has no fixed heading, so its step button is used.
 const STEP_FOCUS_TARGET: Record<ReportStep, string> = {
-  criteria: "escalated-heading", findings: "workspace-step-findings",
+  criteria: "escalated-heading", findings: tabId(WORKSPACE_TABS_ID, "findings"),
   grades: "criteria-results-heading", decision: "analysis-heading",
 };
 
-function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, error, retrying, onRetry, sourceTarget, onOpenSource, onOpenEvidenceSource, returnNotice }: { checkRunId: number; step: Exclude<ReportStep, "findings"> | null; report: ReportOut | undefined; pending: boolean; retrying: boolean; error: unknown; onRetry: () => void; sourceTarget: CriterionSourceTarget; onOpenSource: CriterionSourceOpen; onOpenEvidenceSource: OpenEvidenceSource; returnNotice?: string }) {
+function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, error, retrying, onRetry, sourceTarget, onOpenSource, onOpenEvidenceSource, returnNotice, onSelectStep }: { checkRunId: number; step: Exclude<ReportStep, "findings"> | null; onSelectStep: (step: ReportStep) => void; report: ReportOut | undefined; pending: boolean; retrying: boolean; error: unknown; onRetry: () => void; sourceTarget: CriterionSourceTarget; onOpenSource: CriterionSourceOpen; onOpenEvidenceSource: OpenEvidenceSource; returnNotice?: string }) {
   const [params] = useSearchParams();
   const selectedCriterion = params.has("criterion");
   const report = usableReport(loadedReport, checkRunId, error);
@@ -474,7 +479,6 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
   return (
     <div className="signal-document-analysis">
       {readFailed && <ReportReadNotice retrying={retrying} onRetry={onRetry} />}
-      {step && <WorkspaceStepHeading step={step} />}
       {/* The criteria panel carries these notices itself; grades and the
           decision must show the same AI-mode and evidence caveats. */}
       {(step === "grades" || (step === "decision" && !selectedCriterion)) && <ReportAssessmentContext notices={reportAssessmentNotices(report, "manuscript")} />}
@@ -486,28 +490,26 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
         {returnNotice && <p role="status" className="signal-document-precision-note">{returnNotice}</p>}
         <SignalCriteriaResults results={criterionRecords} checkRunId={report.check_run_id} sourceTarget={sourceTarget} onOpenSource={onOpenSource} />
       </>}
-      {step === "decision" && !selectedCriterion && <>
-      <section className="signal-document-analysis__summary" aria-labelledby="analysis-heading" aria-describedby={readFailed ? "report-read-failure" : undefined}>
-        <div className="signal-document-inspector__heading"><h2 id="analysis-heading" tabIndex={-1}>Readiness</h2><p>VERIDICAL's readiness band comes from the recorded grades and findings. You record the final decision below.</p></div>
-        <div className="signal-document-analysis__readiness">
-          <div><span>{readFailed ? "Last loaded system readiness" : unconfirmedAutomaticRuleRows(report.results).length ? "Saved readiness band" : "System readiness"}</span><ReadinessBand status={report.status} /></div>
+      {step === "decision" && !selectedCriterion && <div className="signal-section-flow signal-decision-tab">
+        <Panel title="System readiness" headingId="analysis-heading" headingFocusable flow="copy">
+          {/* A band shown from an earlier read, or saved under unconfirmed
+              rules, says so above itself. */}
+          {(readFailed || unconfirmedAutomaticRuleRows(report.results).length > 0) && <p className="signal-text-overline">{readFailed ? "Last loaded system readiness" : "Saved readiness band"}</p>}
+          <ReadinessBand status={report.status} />
           <p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity findings."}</p>
           <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
           <p className="signal-field-hint">{identity.primary} was checked against {report.rubric_title}.</p>
-        </div>
-      </section>
-      <section className="signal-document-decision-summary" aria-labelledby="decision-summary-heading">
-        <h3 id="decision-summary-heading">Before you decide</h3>
-        <dl className="signal-decision-summary-facts">
-          <div><dt>Criteria needing your judgment</dt><dd>{report.pending_review_count}</dd></div>
-          <div><dt>Open high-severity findings</dt><dd>{report.unresolved_high_flag_count}</dd></div>
-          <div><dt>Assessment limits</dt><dd>{coverage.length}</dd></div>
-          <div><dt>Instructor decision</dt><dd>{report.decision ? DECISION_LABEL[report.decision] : "Not recorded"}</dd></div>
-        </dl>
-        <p className="signal-field-hint">The full record, its assessment limits and the decision are on the readiness report. You record or reopen the decision there.</p>
-        <ActionLink to={`/report/${report.check_run_id}#final-decision`} variant="primary">{report.decision ? "Open the recorded decision" : "Record the decision on the readiness report"}</ActionLink>
-      </section>
-      </>}
+        </Panel>
+        <Panel title="Before you decide" headingId="decision-summary-heading" headingLevel={2} flow="copy">
+          <dl className="signal-decision-summary-facts">
+            <div><dt>Criteria that need you</dt><dd>{report.pending_review_count}</dd><dd><Button variant="quiet" onClick={() => onSelectStep("criteria")}>Open Criteria</Button></dd></div>
+            <div><dt>Open findings marked High</dt><dd>{report.unresolved_high_flag_count}</dd><dd><Button variant="quiet" onClick={() => onSelectStep("findings")}>Open Findings</Button></dd></div>
+            <div><dt>Assessment limits</dt><dd>{coverage.length}</dd><dd><ActionLink to={`/report/${report.check_run_id}?section=limits`} variant="quiet">View limits</ActionLink></dd></div>
+          </dl>
+        </Panel>
+        <SignalDecisionPanel report={report} manuscriptLabel={identity.primary} readFailed={readFailed} retrying={retrying} onRetry={onRetry}
+          onReviewCriteria={() => onSelectStep("criteria")} />
+      </div>}
     </div>
   );
 }
@@ -669,6 +671,19 @@ export function SignalDocumentViewerPage() {
     : flagsQuery.isPending ? undefined
     : { pendingCriteria: 0, openFindings: openFindingCount ?? stepReport.unresolved_high_flag_count });
   const isDecision = !isExploring && step !== "findings";
+  const headerTitle = stepReport
+    ? `${stepReport.manuscript_group_label}: ${stepReport.manuscript_original_filename ?? viewer?.original_filename ?? "Manuscript"}`
+    : viewer?.original_filename ?? "Manuscript review";
+  // Where this manuscript stands in the whole process. A review exists only
+  // for a finished check, so the first three steps are done by definition.
+  const processSteps = useMemo(() => !validId || !stepReport ? undefined : buildProcessSteps({
+    rubric: { confirmed: true, href: "/rubric" },
+    manuscript: { state: "ready", href: "/dashboard" },
+    check: { status: "done", href: `/checks/${id}` },
+    review: { pendingCriteria: stepReport.pending_review_count, openFindings: openFindingCount, href: `/report/${id}/document` },
+    panel: null,
+    result: { decision: stepReport.decision, href: stepReport.decision ? `/report/${id}` : workspaceStepPath(id, "decision") },
+  }), [validId, id, stepReport, openFindingCount]);
   const navigationType = useNavigationType();
   const previousStep = useRef(step);
   // Back/Forward between steps would otherwise leave focus on <body>; only
@@ -1188,13 +1203,19 @@ export function SignalDocumentViewerPage() {
     .filter(Boolean).join(" ");
 
   return (
-    <div className="signal-route signal-page-flow signal-document-viewer">
-      <header className="signal-route-header signal-document-header">
-        <div><nav aria-label="Breadcrumb"><ReviewDeskReturnLink>Review Desk</ReviewDeskReturnLink><span aria-hidden="true">/</span><span>Manuscript review</span></nav><h1 ref={headingRef} tabIndex={-1}>Manuscript review</h1>{viewer?.original_filename && <p className="signal-route-header__intro">{viewer.original_filename}</p>}</div>
-        {validId && <ActionLink to={findingOrigin ? `${findingOrigin.returnPath}#${findingOrigin.elementId}` : `/report/${id}`} state={findingOrigin?.state} variant="secondary">Open readiness report</ActionLink>}
-      </header>
+    <div className="signal-route signal-route--workbench signal-page-flow signal-document-viewer">
+      <PageHeader
+        variant="compact"
+        title={headerTitle}
+        titleText={headerTitle}
+        headingRef={headingRef}
+        back={<ReviewDeskReturnLink variant="quiet" direction="back">Manuscripts</ReviewDeskReturnLink>}
+        meta={stepReport ? <ReadinessBand status={stepReport.status} /> : undefined}
+        stepper={processSteps ? <ProcessStepper steps={processSteps} density="inline" /> : undefined}
+        actions={validId ? <ActionLink to={findingOrigin ? `${findingOrigin.returnPath}#${findingOrigin.elementId}` : `/report/${id}`} state={findingOrigin?.state} variant="secondary">Open report</ActionLink> : undefined}
+      />
 
-      {!validId ? <Alert title="This manuscript address is invalid" tone="error" role="alert"><ReviewDeskReturnLink variant="secondary">Return to Review Desk</ReviewDeskReturnLink></Alert>
+      {!validId ? <Alert title="This manuscript address is invalid" tone="error" role="alert"><ReviewDeskReturnLink variant="secondary">Return to Manuscripts</ReviewDeskReturnLink></Alert>
         : (<>
           {modeRecord && <FindingModeDisclosure id={modeDisclosureId} mode={modeRecord.llm_mode} registry={isCitationMetadataFinding(modeRecord)} />}
           <div ref={setWorkspaceBar} className="signal-review-bar">
@@ -1244,7 +1265,7 @@ export function SignalDocumentViewerPage() {
                   recordedGrades: stepReport?.results.filter((row) => row.outcome !== "escalated").length,
                   instructorGrades: stepReport?.results.filter((row) => row.outcome !== "escalated" && row.resolution).length,
                   decision: stepReport ? stepReport.decision : undefined }} />
-                {!isExploring && !isDecision && !selectedFinding && <WorkspaceStepHeading step="findings" />}
+                <div className="signal-workspace-tabpanel" {...(step ? tabPanelProps(WORKSPACE_TABS_ID, step) : {})}>
                 {!isExploring && !isDecision && !selectedFinding && <div className="signal-document-module-overview">
                   <IntegrityModuleNavigation selected={selectedModule} controls="workspace-module-records" modules={reportQuery.data?.integrity_modules}
                     stateLabels={originalityCoverageNote(reportQuery.data) ? { originality_reuse: originalityCoverageNote(reportQuery.data)!.tag } : undefined}
@@ -1258,12 +1279,13 @@ export function SignalDocumentViewerPage() {
                 </div>}
                 <div id="workspace-module-records">
                 {isExploring ? <ReuseExplorePanel showBack={false} flags={flags} flagsFetching={flagsQuery.isFetching} flagsError={flagsQuery.isError} flagsSucceeded={flagsQuery.isSuccess} onRetryFlags={() => flagsQuery.refetch()} onSelectFlag={selectFinding} onBack={showQueue} includeReferenceList={includeReferenceList} includeBlockQuote={includeBlockQuote} onToggleReferenceList={(value) => setToggle("ref", value)} onToggleBlockQuote={(value) => setToggle("quote", value)} excludedMatchesQuery={excludedMatchesQuery} expandedMatchId={expandedMatchId} onExpandMatch={setMatch} />
-                  : isDecision ? <ReadinessDecision checkRunId={id} step={step} report={reportQuery.data} pending={reportQuery.isPending} error={reportQuery.error} retrying={reportQuery.fetchStatus === "fetching"} onRetry={() => reportQuery.refetch()} sourceTarget={criterionSourceTarget} onOpenSource={openCriterionSource} onOpenEvidenceSource={openRecordedCriterionSource}
+                  : isDecision ? <ReadinessDecision checkRunId={id} step={step} onSelectStep={goToStep} report={reportQuery.data} pending={reportQuery.isPending} error={reportQuery.error} retrying={reportQuery.fetchStatus === "fetching"} onRetry={() => reportQuery.refetch()} sourceTarget={criterionSourceTarget} onOpenSource={openCriterionSource} onOpenEvidenceSource={openRecordedCriterionSource}
                     returnNotice={criterionReturnNotice?.run === id && criterionReturnNotice.search === sourceQuery ? criterionReturnNotice.message : undefined} />
                     : selectedFinding && selectedLocationId ? <SelectedFinding comparisonHost={comparisonHost} comparisonVisible={workspace.split || activeTab === "manuscript"} onRevealSource={selectedRegion?.kind === "paragraph_only" ? revealRecordedLocation : undefined} activeStatement={statementTarget?.run === id && statementTarget.flag === selectedLocationId ? statementTarget.role : undefined} onRecordReady={setSelectedRecord} onStatementSource={showStatementSource} fullWidth={fullWidthReading} singlePane={singlePaneLayout} onReadingChange={changeReading} finding={selectedFinding} total={otherFindings.filter((finding) => !finding.isSourceAgeNote).length} locationFlagId={selectedLocationId} region={selectedRegion} sourceAvailability={sourceAvailability} sourceAnchor={recordedAnchor} previous={previousFinding} next={nextFinding} collection={optional} outsideFilter={selectedComparison && selectedNavigationIndex < 0 && optional.snapshot !== undefined} filterPosition={selectedNavigationIndex + 1} filterTotal={navigationFindings.length} onAll={() => update((next) => { next.delete("lead_view"); next.delete("lead_visible"); next.delete("lead_return"); next.set("lead_page", String(Math.floor((optional.snapshot?.records.findIndex((record) => record.id === selectedLocationId) ?? 0) / COMPARISON_LEAD_PAGE_SIZE) + 1)); }, true)} onBack={showQueue} onPrevious={() => previousFinding && selectFinding(previousFinding.representative.id, true)} onNext={() => nextFinding && selectFinding(nextFinding.representative.id, true)} onLocation={selectLocation} onExplore={openExplore} />
                       : findingsListClosed ? null : <ReviewHome onClose={closeFindingsList} moduleKind={selectedModule} showComparisons={selectedModule === "originality_reuse"} checkRunId={id} report={reportQuery.data} reportPending={reportQuery.isPending} reportRetrying={reportQuery.fetchStatus === "fetching"} reportError={reportQuery.error} onReportRetry={() => reportQuery.refetch()} findings={moduleFindings} legacyUndecided={legacyUndecided} regions={viewer?.regions ?? []} sourceAvailability={sourceAvailability} collection={optional} viewedIds={viewedIds} onFlagsRetry={() => { void flagsQuery.refetch(); }} filter={filter} invalidSelection={invalidSelection} onFilter={setFilter} onSelect={selectFinding} onExplore={openExplore} />}
                 </div>
                 {step && !isExploring && !selectedFinding && !searchParams.has("criterion") && <WorkspaceStepFooter current={step} onSelect={goToStep} />}
+                </div>
               </aside>
             </div>
           </section>

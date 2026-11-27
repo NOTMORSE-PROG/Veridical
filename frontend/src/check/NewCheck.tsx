@@ -292,7 +292,7 @@ export function NewCheckModal({
               onClick={handleStart}
               disabled={create.isPending || requestedDeleted}
               aria-busy={create.isPending ? "true" : undefined}
-              className="signal-button signal-button--primary"
+              className="signal-button signal-button--brand"
             >
               {create.isPending ? "Starting check." : "Start check"}
             </button>

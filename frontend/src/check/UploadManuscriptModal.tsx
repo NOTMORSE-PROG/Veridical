@@ -464,7 +464,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                 <p>{background?.canStartCheck
                   ? "Keep this tab open until the file is sent. Once Preparing appears, the server can finish even if you close this tab."
                   : "Keep this tab open until the upload finishes."}</p>
-                <p>Once the manuscript is ready, you can review its group details on the Review Desk.</p>
+                <p>Once the manuscript is ready, you can review its group details under Manuscripts.</p>
                 {offersStartCheck && (familiesPending ? (
                   <p>Loading your required formats.</p>
                 ) : activeFamilies.length === 0 ? (
@@ -476,7 +476,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                         onChange={(event) => { setStartWhenReady(event.target.checked); setFieldError(null); }} />
                       <span>Start a check when it's ready</span>
                     </label>
-                    {!startWhenReady && <p>Left unticked, the manuscript waits under Not checked on the Review Desk until you start its check.</p>}
+                    {!startWhenReady && <p>Left unticked, the manuscript waits under Not checked under Manuscripts until you start its check.</p>}
                     {startWhenReady && (activeFamilies.length === 1 ? (
                       <p>The check uses {formatChoiceLabel(activeFamilies[0], activeFamilies)}.</p>
                     ) : (
