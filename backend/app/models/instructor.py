@@ -28,9 +28,10 @@ class Instructor(Base, PkCreatedMixin):
         Enum(AccountRole, native_enum=False, length=20), server_default=AccountRole.instructor
     )
     # The instructor who invited this panelist and is the only one who can
-    # manage the account. NULL for instructors.
+    # manage the account, so the panelist goes if that instructor is ever
+    # removed. NULL for instructors.
     created_by_instructor_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("instructor.id", ondelete="SET NULL"), index=True
+        BigInteger, ForeignKey("instructor.id", ondelete="CASCADE"), index=True
     )
     # Set = the account is switched off: no sign-in, and its sessions stop
     # working. The row stays so everything it wrote keeps its author.

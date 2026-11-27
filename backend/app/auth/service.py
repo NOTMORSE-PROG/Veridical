@@ -35,6 +35,7 @@ def get_rate_limiter(settings: Settings) -> LoginRateLimiter:
         _rate_limiter = LoginRateLimiter(
             max_attempts=settings.login_rate_limit_max_attempts,
             window_seconds=settings.login_rate_limit_window_seconds,
+            max_keys=settings.rate_limit_max_tracked_keys,
         )
     return _rate_limiter
 
@@ -55,6 +56,7 @@ def get_password_change_limiter(settings: Settings) -> LoginRateLimiter:
         _password_change_limiter = LoginRateLimiter(
             max_attempts=settings.login_rate_limit_max_attempts,
             window_seconds=settings.login_rate_limit_window_seconds,
+            max_keys=settings.rate_limit_max_tracked_keys,
         )
     return _password_change_limiter
 

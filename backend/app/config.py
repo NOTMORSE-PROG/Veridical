@@ -714,6 +714,11 @@ class Settings(BaseSettings):
     # becomes multi-tenant, ENGINEERING §7-style honest limitation).
     login_rate_limit_max_attempts: int = 5
     login_rate_limit_window_seconds: float = 300.0
+    # Most keys (emails, account ids, client addresses) any one rate limiter
+    # remembers at once. A key is forgotten when its attempts leave the
+    # window; at this cap the key that has been quiet longest goes first, so
+    # a flood of made-up keys cannot grow the process's memory without end.
+    rate_limit_max_tracked_keys: int = Field(default=10_000, gt=0)
 
     # --- Panelist accounts and invite links (V-100, F9) ------------------------
     # How long an invite link works before the instructor has to issue a new
@@ -723,9 +728,10 @@ class Settings(BaseSettings):
     # misconfiguration from producing a token short enough to guess.
     account_invite_token_bytes: int = Field(default=32, ge=16)
     # Unusable links one client may try, across opening a link and setting a
-    # password, before both are refused for the window. Counted per client
-    # address in this process, so it resets on restart like the sign-in
-    # throttle, and clients behind one proxy address share a count.
+    # password, before further unusable ones are answered "too many attempts"
+    # for the window. A link that works is never refused by this count:
+    # clients behind one proxy address share it, so it must not be able to
+    # shut invited panelists out. Kept in this process; resets on restart.
     invite_rate_limit_max_attempts: int = Field(default=10, gt=0)
     invite_rate_limit_window_seconds: float = Field(default=300.0, gt=0)
     # Where the web app is served, used to write invite links. When this is

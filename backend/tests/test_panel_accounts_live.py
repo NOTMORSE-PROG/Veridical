@@ -554,13 +554,10 @@ def test_panelist_list_is_paginated(client, instructor_a):
 
 
 @live
-def test_repeated_bad_links_are_rate_limited_on_both_invite_routes(
-    client, instructor_a, monkeypatch
-):
+def test_repeated_bad_links_are_rate_limited_on_both_invite_routes(client, monkeypatch):
     monkeypatch.setenv("INVITE_RATE_LIMIT_MAX_ATTEMPTS", "3")
     get_settings.cache_clear()
     invites._invite_limiter = None
-    good = _token_of(_create_panelist(client, instructor_a)["invite_url"])
 
     assert client.get("/auth/invite/wrong-1").status_code == 410
     wrong = client.post("/auth/invite/wrong-2", json={"password": PANELIST_PASSWORD})
@@ -568,13 +565,46 @@ def test_repeated_bad_links_are_rate_limited_on_both_invite_routes(
     assert client.get("/auth/invite/wrong-3").status_code == 410
 
     blocked_open = client.get("/auth/invite/wrong-4")
-    blocked_set = client.post(f"/auth/invite/{good}", json={"password": PANELIST_PASSWORD})
+    blocked_set = client.post("/auth/invite/wrong-5", json={"password": PANELIST_PASSWORD})
     for response in (blocked_open, blocked_set):
         assert response.status_code == 429
         assert response.json()["error"]["code"] == "rate_limited"
-    # The refused attempt did not spend the real link.
+
+
+@live
+def test_a_working_link_still_opens_and_accepts_after_others_hit_the_limit(
+    client, instructor_a, monkeypatch
+):
+    # Everyone behind one proxy shares a client address, so other people's
+    # bad guesses must never be able to shut an invited panelist out.
+    monkeypatch.setenv("INVITE_RATE_LIMIT_MAX_ATTEMPTS", "3")
+    get_settings.cache_clear()
     invites._invite_limiter = None
-    assert client.get(f"/auth/invite/{good}").status_code == 200
+    good = _token_of(_create_panelist(client, instructor_a)["invite_url"])
+    for n in range(6):
+        client.get(f"/auth/invite/junk-{n}")
+    assert client.get("/auth/invite/junk-again").status_code == 429
+
+    opened = client.get(f"/auth/invite/{good}")
+    accepted = client.post(f"/auth/invite/{good}", json={"password": PANELIST_PASSWORD})
+
+    assert opened.status_code == 200
+    assert accepted.status_code == 200
+    assert accepted.json()["role"] == "panelist"
+    # The limit is still in force for links that do not work.
+    client.cookies.clear()
+    assert client.get("/auth/invite/junk-after").status_code == 429
+
+
+@live
+def test_a_link_that_does_not_work_never_runs_the_password_hash(client, monkeypatch):
+    hashed = []
+    monkeypatch.setattr(invites, "hash_password", lambda password: hashed.append(password))
+
+    response = client.post("/auth/invite/no-such-token", json={"password": PANELIST_PASSWORD})
+
+    assert response.status_code == 410
+    assert hashed == []
 
 
 @live
@@ -698,3 +728,209 @@ def test_malformed_token_gets_the_same_answer_as_an_unknown_one(client):
     for response in (opened, accepted):
         assert response.status_code == 410
         assert response.json() == INVITE_INVALID
+
+
+@live
+def test_a_link_attached_to_an_instructor_account_is_not_usable(client, scratch_url):
+    # The app never makes such a link; this is the stored row saying otherwise.
+    token = "link-for-an-instructor"
+    owner = _run_sql(scratch_url, "SELECT id FROM instructor WHERE email = $1", INSTRUCTOR_A[0])
+    _run_sql(
+        scratch_url,
+        "INSERT INTO account_invite (token_hash, account_id, created_by_instructor_id, expires_at)"
+        " VALUES ($1, $2, $2, $3)",
+        hashlib.sha256(token.encode()).hexdigest(),
+        owner[0]["id"],
+        datetime.now(UTC) + timedelta(hours=1),
+    )
+
+    opened = client.get(f"/auth/invite/{token}")
+    accepted = client.post(f"/auth/invite/{token}", json={"password": "a-brand-new-password"})
+
+    for response in (opened, accepted):
+        assert response.status_code == 410
+        assert response.json() == INVITE_INVALID
+    still = client.post("/auth/login", json={"email": INSTRUCTOR_A[0], "password": INSTRUCTOR_A[1]})
+    assert still.status_code == 200
+
+
+# ---- accepting beside an instructor's action ---------------------------------
+
+
+@live
+@pytest.mark.parametrize("rival", ["deactivate", "reissue"])
+def test_accept_beside_an_instructor_action_never_fails_and_ends_consistent(
+    client, instructor_a, scratch_url, monkeypatch, rival
+):
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    import app.panel.accounts as accounts
+    from app.db import sqlalchemy_url
+    from app.errors import InviteInvalidError
+
+    # Dead links are opened below to check them; keep the limit out of it.
+    monkeypatch.setenv("INVITE_RATE_LIMIT_MAX_ATTEMPTS", "1000")
+    get_settings.cache_clear()
+    invites._invite_limiter = None
+    settings = get_settings()
+    rounds = 15
+    owner_id = _run_sql(scratch_url, "SELECT id FROM instructor WHERE email = $1", INSTRUCTOR_A[0])[
+        0
+    ]["id"]
+    created = [
+        _create_panelist(client, instructor_a, f"beside{n}@tip.edu.ph") for n in range(rounds)
+    ]
+
+    async def run():
+        engine = create_async_engine(sqlalchemy_url(scratch_url), pool_size=4)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+
+        async def accept(n: int, token: str):
+            async with factory() as session:
+                try:
+                    _, row = await invites.accept_invite(
+                        session, token, PANELIST_PASSWORD, settings, f"beside-{n}"
+                    )
+                    return row.token
+                except InviteInvalidError:
+                    return None
+
+        async def act(panelist_id: int):
+            async with factory() as session:
+                if rival == "deactivate":
+                    return await accounts.deactivate_panelist(session, owner_id, panelist_id)
+                return await accounts.reissue_invite(session, owner_id, panelist_id, settings)
+
+        try:
+            # Anything other than a clean win or a clean refusal (a deadlock,
+            # say) is raised here and fails the test.
+            return [
+                await asyncio.gather(
+                    accept(n, _token_of(item["invite_url"])), act(item["panelist"]["id"])
+                )
+                for n, item in enumerate(created)
+            ]
+        finally:
+            await engine.dispose()
+
+    outcomes = asyncio.run(run())
+
+    for item, (session_token, acted) in zip(created, outcomes, strict=True):
+        panelist_id = item["panelist"]["id"]
+        old_token = _token_of(item["invite_url"])
+        row = _run_sql(
+            scratch_url,
+            "SELECT deactivated_at, password_hash IS NOT NULL AS has_password,"
+            " (SELECT count(*) FROM session WHERE instructor_id = instructor.id) AS sessions"
+            " FROM instructor WHERE id = $1",
+            panelist_id,
+        )[0]
+        accepted = session_token is not None
+        assert row["has_password"] is accepted
+        assert client.get(f"/auth/invite/{old_token}").status_code == 410
+        if rival == "deactivate":
+            # Whoever went first, the account ends switched off and signed out.
+            assert acted.deactivated_at is not None
+            assert row["deactivated_at"] is not None
+            assert row["sessions"] == 0
+            if accepted:
+                assert client.get("/auth/me", headers=_cookie(session_token)).status_code == 401
+        else:
+            # The new link works either way; the old one was used or withdrawn.
+            assert client.get(f"/auth/invite/{_token_of(acted.invite_url)}").status_code == 200
+            assert row["sessions"] == (1 if accepted else 0)
+            if accepted:
+                assert client.get("/auth/me", headers=_cookie(session_token)).status_code == 200
+
+
+# ---- schema ------------------------------------------------------------------
+
+
+@live
+def test_removing_an_instructor_removes_the_panelists_they_invited(scratch_url):
+    owner = _run_sql(
+        scratch_url,
+        "INSERT INTO instructor (email, display_name) VALUES ('leaving@tip.edu.ph', 'Leaving')"
+        " RETURNING id",
+    )[0]["id"]
+    panelist = _run_sql(
+        scratch_url,
+        "INSERT INTO instructor (email, display_name, password_hash, role,"
+        " created_by_instructor_id) VALUES ('orphan@tip.edu.ph', 'Orphan', 'x', 'panelist', $1)"
+        " RETURNING id",
+        owner,
+    )[0]["id"]
+    _run_sql(
+        scratch_url,
+        "INSERT INTO account_invite (token_hash, account_id, created_by_instructor_id, expires_at)"
+        " VALUES ('hash-of-orphan-link', $1, $2, now())",
+        panelist,
+        owner,
+    )
+    _run_sql(
+        scratch_url,
+        "INSERT INTO session (token, instructor_id, expires_at) VALUES ('orphan-session', $1, $2)",
+        panelist,
+        datetime.now(UTC) + timedelta(hours=1),
+    )
+
+    _run_sql(scratch_url, "DELETE FROM instructor WHERE id = $1", owner)
+
+    left = _run_sql(
+        scratch_url,
+        "SELECT (SELECT count(*) FROM instructor WHERE id = $1) AS accounts,"
+        " (SELECT count(*) FROM account_invite WHERE account_id = $1) AS invites,"
+        " (SELECT count(*) FROM session WHERE instructor_id = $1) AS sessions",
+        panelist,
+    )[0]
+    assert (left["accounts"], left["invites"], left["sessions"]) == (0, 0, 0)
+
+
+@live
+def test_migration_round_trip_never_turns_a_panelist_into_an_instructor():
+    from alembic.script import ScriptDirectory
+
+    from alembic import command
+    from tests.test_schema import _admin_execute, _alembic_config, _swap_db
+
+    base = os.environ["DATABASE_URL"]
+    name = f"veridical_v100_roundtrip_{os.getpid()}"
+    asyncio.run(_admin_execute(base, f'DROP DATABASE IF EXISTS "{name}"'))
+    asyncio.run(_admin_execute(base, f'CREATE DATABASE "{name}"'))
+    url = _swap_db(base, name)
+    try:
+        config = _alembic_config(url)
+        command.upgrade(config, "head")
+        owner = _run_sql(
+            url,
+            "INSERT INTO instructor (email, display_name, password_hash)"
+            " VALUES ('stays@tip.edu.ph', 'Stays', 'x') RETURNING id",
+        )[0]["id"]
+        panelist = _run_sql(
+            url,
+            "INSERT INTO instructor (email, display_name, password_hash, role,"
+            " created_by_instructor_id) VALUES ('was.panelist@tip.edu.ph', 'Was', 'x',"
+            " 'panelist', $1) RETURNING id",
+            owner,
+        )[0]["id"]
+        _run_sql(
+            url,
+            "INSERT INTO session (token, instructor_id, expires_at) VALUES ('p-session', $1, $2)",
+            panelist,
+            datetime.now(UTC) + timedelta(hours=1),
+        )
+
+        # Down to the revision just before the one that added roles.
+        before_roles = ScriptDirectory.from_config(config).get_revision("0054").down_revision
+        command.downgrade(config, before_roles)
+        after_down = _run_sql(url, "SELECT email FROM instructor ORDER BY id")
+        assert [row["email"] for row in after_down] == ["stays@tip.edu.ph"]
+        assert _run_sql(url, "SELECT count(*) AS n FROM session")[0]["n"] == 0
+
+        command.upgrade(config, "head")
+        after_up = _run_sql(url, "SELECT email, role FROM instructor ORDER BY id")
+        assert [(row["email"], row["role"]) for row in after_up] == [
+            ("stays@tip.edu.ph", "instructor")
+        ]
+    finally:
+        asyncio.run(_admin_execute(base, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
