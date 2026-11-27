@@ -150,6 +150,31 @@ class Flag(Base, PkCreatedMixin):
     check_result: Mapped["CheckResult"] = relationship(back_populates="flags")
 
 
+class FlagStatCorrection(Base, PkCreatedMixin):
+    """One correction of the values a statistics finding was read with, and
+    the result of rechecking them (V-105).
+
+    Append-only: a later correction is a new row, so the history of what the
+    instructor entered and what each recheck found is never rewritten (a
+    database trigger refuses updates). The finding's own reading stays in
+    `flag.detail`, untouched; `original_values` repeats it here so each row
+    can be read on its own.
+    """
+
+    __tablename__ = "flag_stat_correction"
+
+    flag_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("flag.id", ondelete="CASCADE"), index=True
+    )
+    instructor_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("instructor.id"), index=True)
+    # The full corrected value set, not only the values that changed.
+    values: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    original_values: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # The recheck outcome: state, the wording shown, and its arithmetic.
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
 class ReadinessReport(Base, PkCreatedMixin):
     __tablename__ = "readiness_report"
 

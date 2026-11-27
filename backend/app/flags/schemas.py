@@ -3,9 +3,19 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from app.checks.citations.history_review import CitationMetadataReviewWarning
+from app.checks.forensics.correction_inputs import load_correction_policy
 from app.config import get_settings
 from app.db import DbInt, DbText
 from app.report.schemas import FlagSummaryOut, ReportOut
@@ -121,6 +131,56 @@ class CitationMetadataComparisonOut(BaseModel):
     provider_record_url: HttpUrl | None = None
 
 
+class StatValueFieldOut(BaseModel):
+    """One value of a statistics finding that the instructor may correct."""
+
+    key: str
+    label: str
+    # As read from the manuscript; never replaced by a correction.
+    value: int | float
+    value_type: Literal["integer", "number"]
+    minimum: float
+    maximum: float
+    # True when the minimum itself is not allowed (degrees of freedom above 0).
+    exclusive_minimum: bool = False
+
+
+class StatRecheckOut(BaseModel):
+    """What rechecking a corrected value set found."""
+
+    state: Literal["consistent", "still_inconsistent", "not_rechecked", "original_restored"]
+    # The possible inconsistency that applies to the corrected values; None
+    # when they are consistent. It can differ from the original finding's.
+    kind: str | None
+    summary: str
+    arithmetic: dict[str, int | float | str | bool | None]
+    # This correction set the finding aside (the values were consistent).
+    set_aside: bool = False
+    # This correction reopened a finding an earlier correction had set aside.
+    reopened: bool = False
+    # Set only when the values stay inconsistent under a different kind than
+    # the original finding: readiness keeps counting the original severity.
+    severity_note: str | None = None
+
+
+class StatCorrectionOut(BaseModel):
+    id: int
+    values: dict[str, int | float]
+    result: StatRecheckOut
+    note: str | None
+    created_at: datetime
+
+
+class StatValuesOut(BaseModel):
+    """The values a statistics finding was checked with, for correcting a
+    misread and rechecking. The original reading is always in `fields`."""
+
+    kind: str
+    fields: list[StatValueFieldOut]
+    correction_count: int
+    latest_correction: StatCorrectionOut | None
+
+
 class FlagOut(BaseModel):
     id: int
     assessment_revision: int | None = None
@@ -220,6 +280,10 @@ class FlagOut(BaseModel):
     # apart without inferring it from `override_reason`'s text (both are
     # instructor-authored free text).
     confirmed_citation_source: bool = False
+    # V-105: present only for a statistics finding whose checked values can be
+    # corrected and rechecked; None for every other finding, and for one saved
+    # without the inputs its check needs.
+    stat_values: StatValuesOut | None = None
 
 
 class AnnotateFlagIn(BaseModel):
@@ -276,6 +340,42 @@ class ConfirmCitationSourceOut(FlagOut):
     # Same shape as `OverrideFlagOut` — confirming a citation source is
     # implemented as a specific kind of override (BUG-078) and recomputes
     # score/status the same way.
+    report: ReportOut
+
+
+class CorrectStatValuesIn(BaseModel):
+    """V-105: the values of a statistics finding as the manuscript really
+    prints them. Every value of the finding is sent, changed or not."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: DbInt = Field(strict=True, ge=0)
+    # Numbers only, never text or true/false. Range and finiteness are judged
+    # per value against the finding, so a rejected value is named in the reply.
+    values: dict[str, StrictInt | StrictFloat] = Field(min_length=1)
+    note: DbText | None = None
+
+    @field_validator("values", mode="before")
+    @classmethod
+    def _bounded_values(cls, value):
+        # Checked before each entry is parsed.
+        limit = load_correction_policy().max_fields
+        if isinstance(value, dict) and len(value) > limit:
+            raise ValueError(f"send at most {limit} values")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def _bounded_note(cls, value: str | None) -> str | None:
+        limit = load_correction_policy().max_note_chars
+        if value is not None and len(value.strip()) > limit:
+            raise ValueError(f"keep the note to {limit} characters")
+        return value
+
+
+class CorrectStatValuesOut(FlagOut):
+    # The recomputed report, as after an override: a correction that sets the
+    # finding aside (or reopens it) changes readiness.
     report: ReportOut
 
 

@@ -13,8 +13,11 @@ already excludes from the severity deduction once set (V-019, unchanged
 by this ticket).
 """
 
+import asyncio
+import importlib
+from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -24,9 +27,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.checks.citations.extract import current_linkage_wording
 from app.checks.citations.history_review import citation_metadata_review_warning
 from app.checks.citations.source_locator import citation_source_locator
+from app.checks.forensics.correction_inputs import (
+    SET_ASIDE_REASON,
+    STATE_CONSISTENT,
+    correctable_fields,
+    load_correction_policy,
+    original_restored,
+    validate_correction,
+    values_as_read,
+)
 from app.checks.reuse.embed import split_context
 from app.config import get_settings
-from app.errors import ConflictError, NotFoundError
+from app.errors import ConflictError, NotFoundError, StatCorrectionUnavailableError
 from app.external import cache
 from app.findings.policy import exclusion_reason, reuse_excerpt, reuse_reasoning
 from app.flags.schemas import (
@@ -36,15 +48,19 @@ from app.flags.schemas import (
     CitationSourceKeyOut,
     ConfirmCitationSourceOut,
     ConfirmFindingOut,
+    CorrectStatValuesOut,
     FlagOut,
     OverrideFlagOut,
     PassagePairOut,
     PValueComparisonOut,
+    StatCorrectionOut,
+    StatValueFieldOut,
+    StatValuesOut,
 )
 from app.models.audit import AuditLog
 from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion
-from app.models.run import CheckResult, CheckRun, Flag
+from app.models.run import CheckResult, CheckRun, Flag, FlagStatCorrection
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.cited_work import cited_work
 from app.report.scoring import flag_ai_verdict_summary
@@ -240,6 +256,47 @@ def _citation_metadata_comparison(
         return None
 
 
+async def _stat_corrections(session: AsyncSession, flag_id: int) -> list[FlagStatCorrection]:
+    """Every correction of this finding's values, oldest first."""
+    return list(
+        await session.scalars(
+            select(FlagStatCorrection)
+            .where(FlagStatCorrection.flag_id == flag_id)
+            .order_by(FlagStatCorrection.id)
+        )
+    )
+
+
+async def _stat_values(
+    session: AsyncSession, flag: Flag, result: CheckResult
+) -> StatValuesOut | None:
+    """The values a statistics finding was checked with, and its latest
+    correction. None when the finding has nothing that can be rechecked."""
+    if result.kind.value != "statistical_forensics":
+        return None
+    fields = correctable_fields(flag.detail, flag.evidence_excerpt)
+    if fields is None:
+        return None
+    history = await _stat_corrections(session, flag.id)
+    latest = history[-1] if history else None
+    return StatValuesOut(
+        kind=flag.detail["kind"],
+        fields=[StatValueFieldOut(**asdict(field)) for field in fields],
+        correction_count=len(history),
+        latest_correction=(
+            StatCorrectionOut(
+                id=latest.id,
+                values=latest.values,
+                result=latest.result,
+                note=latest.note,
+                created_at=latest.created_at,
+            )
+            if latest is not None
+            else None
+        ),
+    )
+
+
 async def _to_flag_out(
     session: AsyncSession,
     flag: Flag,
@@ -248,6 +305,7 @@ async def _to_flag_out(
     check_run: CheckRun,
     *,
     assessment_revision: int | None = None,
+    with_stat_values: bool = False,
 ) -> FlagOut:
     criterion_text = None
     if result.criterion_id is not None:
@@ -328,6 +386,9 @@ async def _to_flag_out(
         finding_confirmed=bool(getattr(flag, "finding_confirmed", False)),
         finding_confirm_note=getattr(flag, "finding_confirm_note", None),
         finding_confirmed_at=getattr(flag, "finding_confirmed_at", None),
+        # Only the single-finding views ask for this: the report export and the
+        # shared packet build every finding of a run and never show it.
+        stat_values=await _stat_values(session, flag, result) if with_stat_values else None,
         **cited_work(flag.detail or {}, flag.evidence_excerpt),
     )
 
@@ -343,6 +404,7 @@ async def get_flag(session: AsyncSession, flag_id: int, instructor_id: int) -> F
         manuscript,
         check_run,
         assessment_revision=report.assessment_revision if report is not None else None,
+        with_stat_values=True,
     )
 
 
@@ -470,6 +532,7 @@ async def override_flag(
             manuscript,
             check_run,
             assessment_revision=report.assessment_revision,
+            with_stat_values=True,
         )
         out = OverrideFlagOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
@@ -517,6 +580,7 @@ async def confirm_finding(
             manuscript,
             check_run,
             assessment_revision=report.assessment_revision,
+            with_stat_values=True,
         )
         out = ConfirmFindingOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
@@ -572,8 +636,175 @@ async def confirm_citation_source(
             manuscript,
             check_run,
             assessment_revision=report.assessment_revision,
+            with_stat_values=True,
         )
         out = ConfirmCitationSourceOut(
+            **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
+        )
+    return out
+
+
+def _reopen_finding(
+    flag: Flag,
+    result: CheckResult,
+    instructor_id: int,
+    *,
+    revision_before: int,
+    revision: int,
+    link: dict[str, Any],
+) -> AuditLog:
+    """Withdraw the dismissal an earlier correction made, so the finding counts
+    again, and return the audit entry. Never used on a dismissal the
+    instructor wrote themselves."""
+    flag.overridden = False
+    flag.override_reason = None
+    return AuditLog(
+        event_type="flag_reopened_by_correction",
+        check_run_id=result.check_run_id,
+        agreement_score=flag.confidence,
+        payload={
+            "flag_id": flag.id,
+            "check_result_id": result.id,
+            "instructor_id": instructor_id,
+            "severity": flag.severity.value,
+            "assessment_revision_before": revision_before,
+            "assessment_revision": revision,
+            **link,
+        },
+    )
+
+
+def _set_aside_by_correction(flag: Flag, history: list[FlagStatCorrection]) -> bool:
+    """True while the finding's dismissal is the one a correction made, not a
+    reason the instructor wrote afterwards."""
+    if not flag.overridden:
+        return False
+    for row in reversed(history):
+        if row.result.get("set_aside"):
+            return flag.override_reason == row.result.get("set_aside_reason")
+    return False
+
+
+async def correct_flag_values(
+    session: AsyncSession,
+    flag_id: int,
+    instructor_id: int,
+    values: dict[str, int | float],
+    note: str | None,
+    *,
+    expected_revision: int,
+) -> CorrectStatValuesOut:
+    """Record the values the instructor says the manuscript prints, and run
+    the finding's own check on them (V-105).
+
+    The reading the finding was made with is never changed; each correction is
+    a new row beside it. Consistent corrected values set the finding aside the
+    way a dismissal does, with a reason the system words. Values that are not
+    consistent leave it open, and reopen it if an earlier correction had set
+    it aside. The instructor's own decision on the finding (a confirmation, or
+    a dismissal in their words) is left as it is either way.
+    One audit trail, one rescore and one revision, like an override.
+    """
+    _flag, initial_result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
+    run_id = initial_result.check_run_id
+    async with assessment_write(session, run_id, instructor_id, expected_revision) as report:
+        flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+        detail = flag.detail or {}
+        fields = (
+            correctable_fields(detail, flag.evidence_excerpt)
+            if result.kind.value == "statistical_forensics"
+            else None
+        )
+        if fields is None:
+            raise StatCorrectionUnavailableError(
+                "This finding has no values that can be corrected and rechecked. "
+                "You can still confirm or dismiss it."
+            )
+        history = await _stat_corrections(session, flag.id)
+        original = values_as_read(fields)
+        corrected = validate_correction(fields, values, history[-1].values if history else original)
+        if corrected == original:
+            # Back to the reading the finding was made from: the finding
+            # itself is the answer, not a second calculation of it.
+            outcome = original_restored(detail)
+        else:
+            # The statistics libraries are large; they load here, off the
+            # event loop, only when a recheck really runs.
+            recheck = (
+                await asyncio.to_thread(importlib.import_module, "app.checks.forensics.correction")
+            ).recheck
+            outcome = await asyncio.to_thread(recheck, detail, corrected)
+        consistent = outcome["state"] == STATE_CONSISTENT
+        # A finding the instructor confirmed as a real issue, or dismissed in
+        # their own words, stays as they left it: the correction and its
+        # outcome are recorded and the decision remains theirs.
+        set_aside = consistent and not flag.overridden and not flag.finding_confirmed
+        reopened = not consistent and _set_aside_by_correction(flag, history)
+        cleaned_note = (note or "").strip() or None
+        row = FlagStatCorrection(
+            flag_id=flag.id,
+            instructor_id=instructor_id,
+            values=corrected,
+            original_values=original,
+            result={
+                **outcome,
+                "set_aside": set_aside,
+                "reopened": reopened,
+                **({"set_aside_reason": SET_ASIDE_REASON} if set_aside else {}),
+            },
+            note=cleaned_note,
+        )
+        session.add(row)
+        await session.flush()
+        revisions = {
+            "revision_before": expected_revision,
+            "revision": report.assessment_revision,
+        }
+        link = {"stat_correction_id": row.id}
+        if set_aside:
+            session.add(
+                _dismiss_finding(
+                    flag, result, instructor_id, SET_ASIDE_REASON, **revisions, batch=link
+                )
+            )
+        elif reopened:
+            session.add(_reopen_finding(flag, result, instructor_id, **revisions, link=link))
+        session.add(
+            AuditLog(
+                event_type="flag_values_corrected",
+                check_run_id=run_id,
+                payload={
+                    "flag_id": flag.id,
+                    "check_result_id": result.id,
+                    "instructor_id": instructor_id,
+                    "finding_kind": detail.get("kind"),
+                    # Numbers only. The recheck's sentence and the row labels
+                    # stay out: neither is needed to reproduce the result.
+                    "original_values": original,
+                    "values": corrected,
+                    "result": {key: outcome[key] for key in ("state", "kind", "arithmetic")},
+                    "set_aside": set_aside,
+                    "reopened": reopened,
+                    "note": cleaned_note,
+                    "policy_version": load_correction_policy().version,
+                    "assessment_revision_before": expected_revision,
+                    "assessment_revision": report.assessment_revision,
+                    **link,
+                },
+            )
+        )
+        await session.flush()
+        await aggregate_and_score(session, run_id, commit=False)
+        flag_out = await _to_flag_out(
+            session,
+            flag,
+            result,
+            manuscript,
+            check_run,
+            assessment_revision=report.assessment_revision,
+            with_stat_values=True,
+        )
+        out = CorrectStatValuesOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
         )
     return out

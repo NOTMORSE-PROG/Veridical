@@ -14,7 +14,7 @@ from app.models.library import LibraryEntry
 from app.models.llm import LLMQuotaCounter, LLMResponseCache
 from app.models.manuscript import Manuscript, ManuscriptArchive, ManuscriptChapterArchive
 from app.models.rubric import Criterion, Rubric
-from app.models.run import CheckResult, CheckRun, Flag, ReadinessReport
+from app.models.run import CheckResult, CheckRun, Flag, FlagStatCorrection, ReadinessReport
 from app.models.session import Session
 from app.models.share import ShareLink
 from app.models.upload_attempt import UploadAttempt
@@ -28,6 +28,7 @@ __all__ = [
     "CheckRun",
     "Criterion",
     "Flag",
+    "FlagStatCorrection",
     "Group",
     "GroupMember",
     "Instructor",

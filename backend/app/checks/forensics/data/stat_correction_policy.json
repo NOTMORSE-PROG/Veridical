@@ -1,0 +1,80 @@
+{
+  "version": "stat_correction_v1",
+  "_comment": [
+    "Which values of a statistics finding the instructor may correct after a",
+    "misread, how each is labelled, and the range a corrected value must fall in.",
+    "Every value needs a min and a max; the file is refused at load without them.",
+    "A sample size is also held to FORENSICS_GRIMMER_MAX_OBSERVATIONS and a",
+    "percentage share to max_part_percent in percentage_sum_policy.json, whichever",
+    "is lower, so a correction never exceeds the limits of the check itself.",
+    "Labels and limits are data so they can change without a code change."
+  ],
+  "max_fields": 60,
+  "max_note_chars": 2000,
+  "max_key_chars": 40,
+  "fields": {
+    "n": {"label": "Sample size (n)", "type": "integer", "min": 1, "max": 1000000000},
+    "mean": {"label": "Mean", "type": "number", "min": -1000000000, "max": 1000000000},
+    "mean_precision": {
+      "label": "Decimal places printed for the mean",
+      "type": "integer",
+      "min": 0,
+      "max": 6
+    },
+    "sd": {"label": "Standard deviation (SD)", "type": "number", "min": 0, "max": 1000000000},
+    "sd_precision": {
+      "label": "Decimal places printed for the standard deviation",
+      "type": "integer",
+      "min": 0,
+      "max": 6
+    },
+    "test_value": {
+      "label": "Test statistic",
+      "type": "number",
+      "min": -1000000000,
+      "max": 1000000000
+    },
+    "test_value_precision": {
+      "label": "Decimal places printed for the test statistic",
+      "type": "integer",
+      "min": 0,
+      "max": 6
+    },
+    "df1": {
+      "label": "Degrees of freedom (first)",
+      "type": "number",
+      "min": 0,
+      "exclusive_min": true,
+      "max": 1000000000
+    },
+    "df2": {
+      "label": "Degrees of freedom (second)",
+      "type": "number",
+      "min": 0,
+      "exclusive_min": true,
+      "max": 1000000000
+    },
+    "p_value": {"label": "Reported p-value", "type": "number", "min": 0, "max": 1},
+    "p_value_precision": {
+      "label": "Decimal places printed for the p-value",
+      "type": "integer",
+      "min": 0,
+      "max": 6
+    },
+    "part": {
+      "label": "Percentage for {label}",
+      "label_unnamed": "Percentage {index}",
+      "type": "number",
+      "min": 0,
+      "max": 100
+    },
+    "group": {
+      "label": "Group size for {label}",
+      "label_unnamed": "Group size {index}",
+      "type": "integer",
+      "min": 0,
+      "max": 1000000000
+    },
+    "total": {"label": "Stated total", "type": "integer", "min": 0, "max": 1000000000}
+  }
+}

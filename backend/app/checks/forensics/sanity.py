@@ -34,6 +34,21 @@ GROUP_COUNT_EXCEEDS_TOTAL_WORDING = (
 )
 
 
+def percentage_sum(values: list[float], tolerance: float) -> tuple[float, bool]:
+    """The total of the shares, and whether it misses 100 by more than the
+    rounding tolerance. One rule for the table check and for a recheck of
+    values the instructor corrected."""
+    total = sum(values)
+    return total, abs(total - 100.0) > tolerance
+
+
+def group_count_excess(group_values: list[float], total_stated: float) -> tuple[float, bool]:
+    """The sum of the group sizes, and whether it exceeds the stated total.
+    The half unit is float-noise tolerance, not a rounding rule."""
+    group_sum = sum(group_values)
+    return group_sum, group_sum > total_stated + 0.5
+
+
 def _by_anchor(stats: list[ReportedStat], stat_name: str) -> dict[str, list[ReportedStat]]:
     grouped: dict[str, list[ReportedStat]] = {}
     for stat in stats:
@@ -126,7 +141,7 @@ def evaluate_percentage_sums(
         ):
             record.update(state="excluded", reason="independent_or_incomplete_categories")
             continue
-        total = sum(row.value for row in parts)
+        total, off = percentage_sum([row.value for row in parts], tolerance)
         basis = next(
             (
                 name
@@ -146,7 +161,7 @@ def evaluate_percentage_sums(
         if basis is None:
             continue
         record.update(state="assessed", reason=None, whole_basis=basis, total=total)
-        if abs(total - 100.0) > tolerance:
+        if off:
             excerpt = ", ".join(f"{r.group_label or '?'}: {r.raw_text}" for r in parts)
             flags.append(
                 ForensicsFlagDraft(
@@ -158,6 +173,9 @@ def evaluate_percentage_sums(
                         "reason": PERCENT_SUM_WORDING.format(total=total, tolerance=tolerance),
                         "total": total,
                         "tolerance": tolerance,
+                        # The shares as read, so a misread one can be corrected
+                        # and the sum rechecked later.
+                        "parts": [{"label": r.group_label, "value": r.value} for r in parts],
                         "whole_basis": basis,
                         "policy_version": policy.version,
                         "distribution_context": context,
@@ -180,8 +198,8 @@ def evaluate_group_counts(
         if not total_rows or len(group_rows) < 2:
             continue  # no stated total, or nothing to sum against it
         total_stated = total_rows[0].value
-        group_sum = sum(r.value for r in group_rows)
-        if group_sum > total_stated + 0.5:  # float-noise tolerance, not a rounding rule
+        group_sum, exceeds = group_count_excess([r.value for r in group_rows], total_stated)
+        if exceeds:
             excerpt = ", ".join(f"{r.group_label or '?'}: {r.raw_text}" for r in group_rows)
             excerpt += f"; {total_rows[0].group_label}: {total_rows[0].raw_text}"
             flags.append(
@@ -196,6 +214,7 @@ def evaluate_group_counts(
                         ),
                         "group_sum": group_sum,
                         "total": total_stated,
+                        "groups": [{"label": r.group_label, "value": r.value} for r in group_rows],
                     },
                 )
             )

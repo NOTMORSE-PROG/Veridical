@@ -152,6 +152,83 @@ def recompute_p(
     return result
 
 
+@dataclass(frozen=True)
+class PJudgement:
+    """One statistic judged: `result` is None when the test could not be
+    recalculated; `flag` is set only when the mismatch stands."""
+
+    result: PRecalcResult | None
+    flag: ForensicsFlagDraft | None = None
+
+
+def judge_p_stat(
+    stat: ReportedStat, *, one_tailed_in_text: bool, tail_context_complete: bool = True
+) -> PJudgement:
+    """Recalculate one reported test and draft its finding, if any. Shared by
+    the manuscript check and by a recheck of values the instructor corrected,
+    so both apply the same rules."""
+    result = recompute_p(stat, one_tailed_in_text=one_tailed_in_text)
+    if result is None:
+        return PJudgement(None)
+    if not result.error or not stat.raw_text:
+        return PJudgement(result)
+    alternative = None
+    if not tail_context_complete:
+        # Excluded source may contain the test-tail declaration. A mismatch
+        # must survive both interpretations; absence of the phrase in a
+        # shortened text cannot establish that it was a two-tailed test.
+        alternative = recompute_p(stat, one_tailed_in_text=False, two_tailed=False)
+        if alternative is None or not alternative.error:
+            return PJudgement(result)
+    decision_error = result.decision_error and (alternative is None or alternative.decision_error)
+    p_prec = stat.p_value_precision or 3
+    reported_str = f"{stat.p_comparison or '='} {stat.p_value:.{p_prec}f}"
+    computed_str = f"{result.computed_p:.{p_prec}f}"
+    wording = PVALUE_DECISION_ERROR_WORDING if decision_error else PVALUE_MISMATCH_WORDING
+    reason = wording.format(
+        reported_p=reported_str, computed_p=computed_str, test_type=stat.test_type
+    )
+    if alternative is not None:
+        reason += (
+            f" The one-tailed recalculation ({alternative.computed_p:.{p_prec}f}) "
+            "also differs. "
+            "Some source content was excluded, so the manuscript's test-tail description "
+            "could not be fully checked."
+        )
+    flag = ForensicsFlagDraft(
+        severity=FlagSeverity.high if decision_error else FlagSeverity.med,
+        evidence_excerpt=stat.raw_text,
+        page_anchor=stat.anchor,
+        detail={
+            "kind": "p_value_decision_error" if decision_error else "p_value_mismatch",
+            "reason": reason,
+            "reported_p": stat.p_value,
+            "computed_p": result.computed_p,
+            "reported_p_display": reported_str,
+            "computed_p_display": f"≈ {computed_str}",
+            "test_type": stat.test_type,
+            "test_value_display": f"{stat.test_value:.{stat.test_value_precision}f}",
+            # The printed decimal places the judgement used. The display text
+            # above cannot always give them back (a p printed with none is
+            # shown with three), and a later recheck must use the same ones.
+            "p_value_precision": stat.p_value_precision,
+            "test_value_precision": stat.test_value_precision,
+            "df1": stat.df1,
+            "df2": stat.df2,
+            "one_tailed_in_text": one_tailed_in_text,
+            **(
+                {
+                    "tail_context_complete": False,
+                    "one_tailed_computed_p": alternative.computed_p,
+                }
+                if alternative is not None
+                else {}
+            ),
+        },
+    )
+    return PJudgement(result, flag)
+
+
 def evaluate_p_recalc(
     stats: list[ReportedStat],
     full_text: str,
@@ -166,64 +243,15 @@ def evaluate_p_recalc(
 
     flags: list[ForensicsFlagDraft] = []
     for stat in stats:
-        result = recompute_p(stat, one_tailed_in_text=one_tailed_in_text)
-        if result is None:
+        judgement = judge_p_stat(
+            stat,
+            one_tailed_in_text=one_tailed_in_text,
+            tail_context_complete=tail_context_complete,
+        )
+        if judgement.result is None:
             if unassessed_stats is not None:
                 unassessed_stats.append(stat)
             continue
-        if not result.error or not stat.raw_text:
-            continue
-        alternative = None
-        if not tail_context_complete:
-            # Excluded source may contain the test-tail declaration. A mismatch
-            # must survive both interpretations; absence of the phrase in a
-            # shortened text cannot establish that it was a two-tailed test.
-            alternative = recompute_p(stat, one_tailed_in_text=False, two_tailed=False)
-            if alternative is None or not alternative.error:
-                continue
-        decision_error = result.decision_error and (
-            alternative is None or alternative.decision_error
-        )
-        p_prec = stat.p_value_precision or 3
-        reported_str = f"{stat.p_comparison or '='} {stat.p_value:.{p_prec}f}"
-        computed_str = f"{result.computed_p:.{p_prec}f}"
-        wording = PVALUE_DECISION_ERROR_WORDING if decision_error else PVALUE_MISMATCH_WORDING
-        reason = wording.format(
-            reported_p=reported_str, computed_p=computed_str, test_type=stat.test_type
-        )
-        if alternative is not None:
-            reason += (
-                f" The one-tailed recalculation ({alternative.computed_p:.{p_prec}f}) "
-                "also differs. "
-                "Some source content was excluded, so the manuscript's test-tail description "
-                "could not be fully checked."
-            )
-        flags.append(
-            ForensicsFlagDraft(
-                severity=FlagSeverity.high if decision_error else FlagSeverity.med,
-                evidence_excerpt=stat.raw_text,
-                page_anchor=stat.anchor,
-                detail={
-                    "kind": "p_value_decision_error" if decision_error else "p_value_mismatch",
-                    "reason": reason,
-                    "reported_p": stat.p_value,
-                    "computed_p": result.computed_p,
-                    "reported_p_display": reported_str,
-                    "computed_p_display": f"≈ {computed_str}",
-                    "test_type": stat.test_type,
-                    "test_value_display": f"{stat.test_value:.{stat.test_value_precision}f}",
-                    "df1": stat.df1,
-                    "df2": stat.df2,
-                    "one_tailed_in_text": one_tailed_in_text,
-                    **(
-                        {
-                            "tail_context_complete": False,
-                            "one_tailed_computed_p": alternative.computed_p,
-                        }
-                        if alternative is not None
-                        else {}
-                    ),
-                },
-            )
-        )
+        if judgement.flag is not None:
+            flags.append(judgement.flag)
     return flags

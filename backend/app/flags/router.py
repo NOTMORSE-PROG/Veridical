@@ -13,6 +13,8 @@ from app.flags.schemas import (
     ConfirmCitationSourceOut,
     ConfirmFindingIn,
     ConfirmFindingOut,
+    CorrectStatValuesIn,
+    CorrectStatValuesOut,
     FlagOut,
     OverrideFlagIn,
     OverrideFlagOut,
@@ -21,6 +23,7 @@ from app.flags.service import (
     annotate_flag,
     confirm_citation_source,
     confirm_finding,
+    correct_flag_values,
     get_flag,
     override_flag,
 )
@@ -86,6 +89,25 @@ async def confirm_citation_source_route(
 ) -> ConfirmCitationSourceOut:
     out = await confirm_citation_source(
         session, flag_id, instructor.id, body.reason, expected_revision=body.expected_revision
+    )
+    out.report = await attach_report_figures(session, out.report)
+    return out
+
+
+@router.post("/{flag_id}/correct-values", response_model=CorrectStatValuesOut)
+async def correct_flag_values_route(
+    flag_id: DbInt,
+    body: CorrectStatValuesIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    instructor: Annotated[Instructor, Depends(get_current_instructor)],
+) -> CorrectStatValuesOut:
+    out = await correct_flag_values(
+        session,
+        flag_id,
+        instructor.id,
+        body.values,
+        body.note,
+        expected_revision=body.expected_revision,
     )
     out.report = await attach_report_figures(session, out.report)
     return out

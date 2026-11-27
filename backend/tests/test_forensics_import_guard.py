@@ -17,6 +17,10 @@ FORENSICS = ROOT / "checks" / "forensics"
 HEAVY_LIBRARIES = {"statcheck", "pandas", "scipy"}
 # The one sanctioned way in: imported by name in a thread (pipeline/machine.py).
 LAZY_PATH = ("pipeline/machine.py", "app.checks.forensics.service")
+# The second: rechecking a statistic the instructor corrected runs the same
+# checks, so it loads them the same way, only when a recheck really runs.
+RECHECK_LAZY_PATH = ("flags/service.py", "app.checks.forensics.correction")
+LAZY_PATHS = {LAZY_PATH, RECHECK_LAZY_PATH}
 
 
 def _module_name(path: Path) -> str:
@@ -100,14 +104,15 @@ def test_no_module_outside_f6_imports_a_statcheck_backed_module():
         names = _imports(tree, _module_name(path))
         bad = sorted(n for n in names if n in backed or _top(n) in HEAVY_LIBRARIES)
         for name in sorted(_string_imports(tree)):
-            if (name in backed or _top(name) in HEAVY_LIBRARIES) and (relative, name) != LAZY_PATH:
+            heavy = name in backed or _top(name) in HEAVY_LIBRARIES
+            if heavy and (relative, name) not in LAZY_PATHS:
                 bad.append(f"import_module({name!r})")
         offenders.extend(f"{relative}: {name}" for name in bad)
     assert offenders == []
 
 
-def test_the_pipeline_loads_f6_in_a_worker_thread():
-    source = (ROOT / LAZY_PATH[0]).read_text(encoding="utf-8")
+def _thread_loads(lazy_path: tuple[str, str]) -> int:
+    source = (ROOT / lazy_path[0]).read_text(encoding="utf-8")
     tree = ast.parse(source)
     calls = [
         node
@@ -117,6 +122,20 @@ def test_the_pipeline_loads_f6_in_a_worker_thread():
         and len(node.args) >= 2
         and getattr(node.args[0], "attr", None) == "import_module"
         and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value == LAZY_PATH[1]
+        and node.args[1].value == lazy_path[1]
     ]
-    assert len(calls) == 1
+    return len(calls)
+
+
+def test_the_pipeline_loads_f6_in_a_worker_thread():
+    assert _thread_loads(LAZY_PATH) == 1
+
+
+def test_a_recheck_loads_f6_in_a_worker_thread():
+    assert _thread_loads(RECHECK_LAZY_PATH) == 1
+
+
+def test_reading_a_finding_does_not_load_the_statistics_libraries():
+    # Every finding page reads its correctable values through this module.
+    assert "app.checks.forensics.correction_inputs" not in _statcheck_backed()
+    assert "app.checks.forensics.correction" in _statcheck_backed()
