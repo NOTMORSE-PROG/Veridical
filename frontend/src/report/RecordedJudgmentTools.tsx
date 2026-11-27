@@ -199,7 +199,7 @@ export function RecordedJudgmentTools({ checkRunId, criterionId, criterionText, 
           onClick={() => scope.history(criterionId, true)}>Show earlier revisions</Button>}
       </>}
     </section>}
-    {confirmation && proposal && <Dialog title={confirmation.kind === "record" ? "Record your judgment?" : "Save revised judgment?"} initialFocusTitle
+    {confirmation && proposal && <Dialog title={confirmation.kind === "record" ? "Record your judgment?" : "Save revised judgment?"} initialFocus="title"
       onClose={sending ? undefined : () => setConfirmation(undefined)} returnFocusTarget={() => completion.returnTarget(receiptRef.current) ?? reviewRef.current}
       fallbackFocusRef={currentHeading} shouldRestoreFocus={() => completion.shouldRestore(scope.isCurrent)}
       actions={<div className="signal-judgment-confirm-actions"><ActionAssessmentContext id={`${id}-confirm-context`} notices={review.assessmentNotices ?? []} /><div className="signal-control-cluster"><Button variant="secondary" disabled={sending} onClick={() => setConfirmation(undefined)}>Back to editing</Button>
@@ -220,7 +220,7 @@ export function RecordedJudgmentTools({ checkRunId, criterionId, criterionText, 
         {!draft || !scope.canWrite(draft) ? <p>{sending ? confirmation.kind === "record" ? "Saving judgment." : "Saving revision." : "This assessment changed. Go back to editing and review the current judgment."}</p> : null}
       </div>
     </Dialog>}
-    {stopping && <Dialog title={stopping.kind === "record" ? "Stop editing this judgment?" : "Stop editing this revision?"} initialFocusTitle onClose={() => setStopping(undefined)}
+    {stopping && <Dialog title={stopping.kind === "record" ? "Stop editing this judgment?" : "Stop editing this revision?"} initialFocus="title" onClose={() => setStopping(undefined)}
       returnFocusTarget={() => currentHeading.current ?? document.getElementById(criterionRecordId(checkRunId, criterionId))
         ?? document.getElementById("criteria-results-heading")} shouldRestoreFocus={scope.isCurrent}
       actions={<><Button variant="secondary" onClick={() => setStopping(undefined)}>Keep draft</Button>
@@ -235,7 +235,7 @@ export function RecordedJudgmentTools({ checkRunId, criterionId, criterionText, 
         {stopError && <p role="alert">{stopError}</p>}
       </div>
     </Dialog>}
-    {discarding && <Dialog title={recording ? "Discard this unsaved judgment?" : "Discard this unsaved revision?"} initialFocusTitle onClose={() => setDiscarding(false)} fallbackFocusRef={currentHeading}
+    {discarding && <Dialog title={recording ? "Discard this unsaved judgment?" : "Discard this unsaved revision?"} initialFocus="title" onClose={() => setDiscarding(false)} fallbackFocusRef={currentHeading}
       actions={<><Button variant="secondary" onClick={() => setDiscarding(false)}>Keep editing</Button><Button variant="danger" onClick={event => followDiscard(event.currentTarget, () => {
         scope.discard(criterionId); setDiscarding(false);
       })}>{recording ? "Discard judgment" : "Discard revision"}</Button></>}><p data-judgment-dialog={id}>{recording ? "This discards only the unsaved judgment for this criterion." : "This discards only the unsaved revision for this criterion."}</p></Dialog>}

@@ -361,7 +361,7 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
   const details = data ? instructorEventDetails(data.event_type, data.payload, data) : undefined;
   function close() { if (isCurrent()) onClose(); }
   return (
-    <Dialog title={`Audit entry #${id}`} initialFocusTitle onClose={close} fallbackFocusRef={fallbackFocusRef} wide>
+    <Dialog title={`Audit entry #${id}`} initialFocus="title" onClose={close} fallbackFocusRef={fallbackFocusRef} size="lg">
       {query.isPending && !data && <p role="status" aria-busy="true">Loading audit entry.</p>}
       {query.isError && <div role="alert" className="signal-copy-flow">
         <p>{query.error instanceof ApiError ? query.error.message : "This audit entry could not be loaded."}</p>

@@ -6,8 +6,8 @@
 // (charter: zero-budget, custom-everything).
 import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useInertBackground } from "../components/useInertBackground";
-import { taskModalActive } from "../components/modalActivity";
+import { useInertBackground } from "../ui/useInertBackground";
+import { taskModalActive } from "../ui/modalActivity";
 import { Button } from "../ui/Button";
 import { useCoachMarkPosition } from "./useCoachMarkPosition";
 import { useTour } from "./TourContext";

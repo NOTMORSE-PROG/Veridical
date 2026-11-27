@@ -11,7 +11,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useParams } from "react-router";
 import type { CriterionType, RubricLevel } from "../api/types";
 import { Chip } from "../components/Chip";
-import { cx } from "../components/cx";
+import { cx } from "../ui/cx";
 import { Modal, ModalBackdrop } from "../components/Modal";
 import { WeightImportanceTag, type WeightImportance } from "../components/WeightImportanceTag";
 import { useRouteFocus } from "../routing/useRouteFocus";

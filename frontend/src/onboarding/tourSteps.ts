@@ -87,7 +87,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     anchorSelectors: ['[data-tour="replay-tour-desktop"]', '[data-tour="replay-tour-account"]'],
     title: "Come back anytime",
     body: "Use Replay introduction in your account controls whenever you need a reminder.",
-    whereHint: "Open Account in the top bar to find it.",
+    whereHint: "Open your account at the foot of the navigation to find it.",
   },
 ] as const;
 

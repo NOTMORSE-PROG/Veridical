@@ -20,7 +20,7 @@ import { useQuota } from "../api/useQuota";
 import { ApiError } from "../api/client";
 import type { ModelQuotaStatus } from "../api/types";
 import { StatusPill } from "../components/StatusPill";
-import { cx } from "../components/cx";
+import { cx } from "../ui/cx";
 import { useChangePassword, useMe } from "../auth/useAuth";
 import { useAuthOwner } from "../auth/queryOwner";
 import { quotaRemaining } from "../domain/quotaTone";

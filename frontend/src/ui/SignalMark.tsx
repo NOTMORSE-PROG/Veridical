@@ -1,5 +1,5 @@
 import type { SVGProps } from "react";
-import { cx } from "../components/cx";
+import { cx } from "./cx";
 
 interface SignalMarkProps extends SVGProps<SVGSVGElement> {
   inverse?: boolean;

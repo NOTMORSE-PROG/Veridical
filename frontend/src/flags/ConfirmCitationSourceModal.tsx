@@ -43,7 +43,7 @@ export function ConfirmCitationSourceModal({ flag, onClose, onAccepted, continua
       }, onError: (error) => { if (!isValidationRefusal(error) && !isServiceBusy(error)) review.freeze(); },
     });
   }
-  return <Dialog title="Confirm this source exists?" initialFocusTitle fallbackFocusRef={fallbackFocusRef}
+  return <Dialog title="Confirm this source exists?" initialFocus="title" fallbackFocusRef={fallbackFocusRef}
     returnFocusTarget={() => completion.returnTarget(fallbackFocusRef?.current ?? null)} shouldRestoreFocus={() => completion.shouldRestore(continuationIsCurrent)}
     onClose={confirm.isPending || accepted ? undefined : onClose}
     actions={<><Button variant="secondary" disabled={confirm.isPending || accepted} onClick={onClose}>Cancel</Button>

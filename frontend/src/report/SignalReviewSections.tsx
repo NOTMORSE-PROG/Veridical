@@ -671,7 +671,7 @@ function DiscardReviewDraft({ checkRunId, id }: { checkRunId: number; id: number
   const [confirm, setConfirm] = useState(false);
   const protectedSave = review.drafts.get(id)?.saving || review.drafts.get(id)?.uncertainRevision !== undefined;
   return <><Button variant="quiet" disabled={protectedSave} onClick={() => setConfirm(true)}>Discard this draft</Button>
-    {confirm && <Dialog title="Discard this unsaved criterion draft?" initialFocusTitle onClose={() => setConfirm(false)}
+    {confirm && <Dialog title="Discard this unsaved criterion draft?" initialFocus="title" onClose={() => setConfirm(false)}
       returnFocusTarget={() => document.getElementById(`signal-resolution-heading-${id}`) ?? document.getElementById("escalated-heading")}
       actions={<><Button variant="secondary" onClick={() => setConfirm(false)}>Keep draft</Button>
         <Button variant="danger" disabled={protectedSave} onClick={() => { review.cancel(id); setConfirm(false); }}>Discard draft</Button></>}>
@@ -1510,7 +1510,7 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
                 {detailsNote(assessment.summary) && <p className="signal-field-hint signal-result-card__details-note">{detailsNote(assessment.summary)}</p>}
                 <Button id={evidenceSummaryId} variant="secondary" className="signal-result-card__details" aria-haspopup="dialog"
                   aria-label={`${detailsLabel(assessment.summary)}, ${row.text}`} onClick={() => setOpenDetails(row.criterion_id)}>{detailsLabel(assessment.summary)}</Button>
-                {openDetails === row.criterion_id && <Dialog wide className="signal-criterion-details-dialog" title={<>{detailsLabel(assessment.summary)}<span className="signal-dialog__subtitle">{row.text}</span></>}
+                {openDetails === row.criterion_id && <Dialog size="lg" className="signal-criterion-details-dialog" title={<>{detailsLabel(assessment.summary)}<span className="signal-dialog__subtitle">{row.text}</span></>}
                   returnFocusTarget={() => document.getElementById(evidenceSummaryId)}
                   onClose={() => setOpenDetails(null)}>{dialogBody}</Dialog>}
               </> : publicSelection ? dialogBody : <AssessmentBody><summary id={evidenceSummaryId} aria-label={`${assessment.summary}: ${row.text}`}>{assessment.summary}</summary>{evidenceBody}</AssessmentBody>}</li>;

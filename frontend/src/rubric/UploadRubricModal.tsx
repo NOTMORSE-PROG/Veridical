@@ -11,7 +11,7 @@ import { ApiError } from "../api/client";
 import { isKnownUploadRejection, isUploadFileError, StaleUploadContextError } from "../api/uploadOutcome";
 import { useUploadScope } from "../auth/useUploadScope";
 import { UploadAttemptNotice, UploadSessionNotice } from "../components/UploadAttemptNotice";
-import { cx } from "../components/cx";
+import { cx } from "../ui/cx";
 import { Modal, ModalBackdrop } from "../components/Modal";
 import { formatFileSize } from "../domain/fileSize";
 import { useUploadRubric } from "./useRubric";

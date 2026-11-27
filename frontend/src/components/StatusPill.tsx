@@ -3,7 +3,7 @@
 // used by not-yet-rebuilt screens with the old ok/warn/bad/processing/
 // queued API); this one consolidates once every Pill consumer is rebuilt.
 import type { ReactNode } from "react";
-import { cx } from "./cx";
+import { cx } from "../ui/cx";
 
 export type StatusPillTone = "success" | "info" | "level" | "neutral" | "attention" | "caution" | "danger";
 

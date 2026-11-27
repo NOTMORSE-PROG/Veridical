@@ -16,7 +16,7 @@
 // a magnitude cue, never a valence cue. No new tokens invented (rule 7);
 // `export.py`'s PDF equivalent mirrors this with its own existing
 // _INK/_INK_SECONDARY/_INK_TERTIARY constants.
-import { cx } from "./cx";
+import { cx } from "../ui/cx";
 
 export type WeightImportance = "low" | "med" | "high";
 

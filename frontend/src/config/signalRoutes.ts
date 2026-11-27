@@ -1,8 +1,30 @@
+import type { SignalIconName } from "../ui/icons";
+
+export type SignalNavRole = "instructor" | "panelist";
+export type SignalNavSectionId = "work" | "setup" | "records" | "account";
+
 export interface SignalNavigationRoute {
+  id: string;
   label: string;
+  // Shown under the icon when the navigation is a rail. The link keeps the
+  // full label as its accessible name.
+  shortLabel: string;
   description: string;
   to: string;
+  icon: SignalIconName;
+  section: SignalNavSectionId;
+  roles: readonly SignalNavRole[];
   matches: (pathname: string) => boolean;
+  // A count shown beside the label. The shell resolves it from live data.
+  badge?: "needs_you";
+}
+
+export interface SignalNavigationSection {
+  id: SignalNavSectionId;
+  // Null for a group that needs no heading.
+  label: string | null;
+  // Pinned to the foot of the navigation, above the status block.
+  pinned?: boolean;
 }
 
 // F8 review navigation protocol, shared by queue links and return controls.
@@ -57,14 +79,31 @@ export const AUDIT_RETURN = {
 } as const;
 
 /**
- * Stable workspace destinations. Workflow stages belong inside active tasks;
- * global navigation names places an instructor can predictably return to.
+ * Stable workspace destinations. The side navigation lists places an
+ * instructor can predictably return to; the progress of one manuscript
+ * belongs to the process stepper, and views of one thing to tabs.
+ *
+ * The shell renders whatever is listed here, in this order, grouped by
+ * section. A new destination is a new entry, not a change to the shell.
  */
+export const SIGNAL_NAVIGATION_SECTIONS: readonly SignalNavigationSection[] = [
+  { id: "work", label: null },
+  { id: "setup", label: "Set up" },
+  { id: "records", label: "Records" },
+  { id: "account", label: null, pinned: true },
+] as const;
+
 export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
-    label: "Review Desk",
+    id: "manuscripts",
+    label: "Manuscripts",
+    shortLabel: "Manuscripts",
     description: "Manuscripts and work that need attention",
     to: "/dashboard",
+    icon: "manuscripts",
+    section: "work",
+    roles: ["instructor"],
+    badge: "needs_you",
     matches: (path) =>
       path === "/dashboard" ||
       path.startsWith("/checks/") ||
@@ -72,33 +111,77 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
       path.startsWith("/flags/"),
   },
   {
-    label: "Required format",
-    description: "Required formats and review criteria",
+    id: "rubrics",
+    label: "Rubrics",
+    shortLabel: "Rubrics",
+    description: "Rubrics and their review criteria",
     to: "/rubric",
+    icon: "rubrics",
+    section: "setup",
+    roles: ["instructor"],
     matches: (path) => path.startsWith("/rubric"),
   },
   {
+    id: "library",
     label: "Library",
+    shortLabel: "Library",
     description: "Manuscripts that originality checks compare against",
     to: "/library",
+    icon: "library",
+    section: "records",
+    roles: ["instructor"],
     matches: (path) => path.startsWith("/library"),
   },
   {
-    label: "Stored files",
-    description: "Uploaded manuscript files, and deleting one",
-    to: "/stored-files",
-    matches: (path) => path === "/stored-files",
-  },
-  {
-    label: "Audit",
-    description: "Trace system and instructor actions",
+    id: "history",
+    label: "History",
+    shortLabel: "History",
+    description: "What VERIDICAL and you did, and the files it keeps",
     to: "/audit",
-    matches: (path) => path === "/audit",
+    icon: "history",
+    section: "records",
+    roles: ["instructor"],
+    matches: (path) => path === "/audit" || path === "/stored-files",
   },
   {
+    id: "settings",
     label: "Settings",
+    shortLabel: "Settings",
     description: "Account and review configuration",
     to: "/settings",
+    icon: "settings",
+    section: "account",
+    roles: ["instructor"],
     matches: (path) => path === "/settings",
   },
 ] as const;
+
+/** Where the brand link and a fresh sign-in land, per role. */
+export const SIGNAL_NAVIGATION_HOME: Readonly<Partial<Record<SignalNavRole, { to: string; label: string }>>> = {
+  instructor: { to: "/dashboard", label: "Manuscripts" },
+};
+
+/** The two pages behind the single History destination. */
+export const HISTORY_SECTIONS = [
+  { id: "activity", label: "Activity log", to: "/audit" },
+  { id: "stored-files", label: "Stored files", to: "/stored-files" },
+] as const;
+
+/**
+ * Routes whose working area needs the width: the navigation is a rail there
+ * unless the instructor expands it for that visit.
+ */
+export const SIGNAL_WORKBENCH_ROUTES: readonly RegExp[] = [
+  /^\/report\/[^/]+\/document$/,
+  /^\/rubric\/[^/]+\/review$/,
+  /^\/library\/compare$/,
+  /^\/library\/[1-9]\d*$/,
+  /^\/flags\/[^/]+$/,
+];
+
+export function isWorkbenchRoute(pathname: string): boolean {
+  return SIGNAL_WORKBENCH_ROUTES.some((pattern) => pattern.test(pathname));
+}
+
+/** Remembers that the instructor collapsed the navigation ("1" or absent). */
+export const SIGNAL_NAVIGATION_COLLAPSED_KEY = "veridical.nav.collapsed";

@@ -7,7 +7,7 @@ import { Modal, ModalBackdrop } from "../components/Modal";
 import { CoachMark } from "./CoachMark";
 import { TourProvider, useTour } from "./TourContext";
 import { useMe } from "../auth/useAuth";
-import { registerTaskModal, taskModalActive } from "../components/modalActivity";
+import { registerTaskModal, taskModalActive } from "../ui/modalActivity";
 
 // Mirrors AppShell's real ReplayTourButton: a SEPARATE component from
 // CoachMark that calls useTour().replay() -- both reading the same

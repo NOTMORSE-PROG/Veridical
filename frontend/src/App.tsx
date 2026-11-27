@@ -1,5 +1,5 @@
 // Route shell (V-014): auth-gated app routes render inside the shared
-// SignalShell. The dev-only /gallery component-review page (V-002) was
+// SideNavShell. The dev-only /gallery component-review page (V-002) was
 // removed in V-056 — it was the last consumer of the LEGACY token block
 // and the four legacy-only components (Button/KpiCard/Panel/Pill); every
 // real screen has been on the current token system since V-055.
@@ -35,7 +35,7 @@ import { ManageRubricPage } from "./rubric/Manage";
 import { SignalReviewCriteriaPage } from "./rubric/SignalReviewCriteria";
 import { SettingsPage } from "./settings/Settings";
 import { StoredFilesPage } from "./storedFiles/StoredFiles";
-import { SignalShell } from "./shell/SignalShell";
+import { SideNavShell } from "./shell/SideNavShell";
 
 const queryClient = createAppQueryClient();
 
@@ -44,14 +44,14 @@ const router = createBrowserRouter(
     <Route element={<RouteFrame />}>
         <Route path="/" element={<LandingRoute />} />
         <Route path="/signin" element={<SignInPage />} />
-        {/* V-040 (screen 4l): deliberately outside RequireAuth/SignalShell --
+        {/* V-040 (screen 4l): deliberately outside RequireAuth/SideNavShell --
             a public, unauthenticated read reached by a token in the URL,
             not a session. */}
         <Route path="/shared/:token" element={<AdviserViewPage />} />
         <Route
           element={
             <RequireAuth>
-              <SignalShell />
+              <SideNavShell />
             </RequireAuth>
           }
         >

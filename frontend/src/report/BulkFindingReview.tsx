@@ -142,7 +142,7 @@ export function BulkResolveDialog({ action, clusters, checkRunId, expectedRevisi
   }
 
   return <Dialog title={action === "confirm" ? BULK_REVIEW_COPY.confirmTitle(included.length) : BULK_REVIEW_COPY.dismissTitle(included.length)}
-    initialFocusTitle onClose={resolve.isPending ? undefined : onClose}
+    initialFocus="title" onClose={resolve.isPending ? undefined : onClose}
     actions={<><Button variant="secondary" disabled={resolve.isPending} onClick={onClose}>{BULK_REVIEW_COPY.cancel}</Button>
       {/* After an outcome nobody can know, review the findings first rather
           than sending the same write again. */}

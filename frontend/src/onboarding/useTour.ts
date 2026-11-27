@@ -13,7 +13,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useDismissOnboarding, useMe, useReplayOnboarding } from "../auth/useAuth";
-import { useTaskModalActive } from "../components/modalActivity";
+import { useTaskModalActive } from "../ui/modalActivity";
 import { findTourAnchor, TOUR_HOME_PATH, TOUR_STEPS, type TourStep } from "./tourSteps";
 
 const POLL_MS = 400;

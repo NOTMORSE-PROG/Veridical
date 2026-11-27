@@ -6,9 +6,9 @@
 // reimplemented with VERIDICAL's own tokens.
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { cx } from "./cx";
-import { useInertBackground } from "./useInertBackground";
-import { registerTaskModal } from "./modalActivity";
+import { cx } from "../ui/cx";
+import { useInertBackground } from "../ui/useInertBackground";
+import { registerTaskModal } from "../ui/modalActivity";
 
 interface ModalProps {
   title: ReactNode;

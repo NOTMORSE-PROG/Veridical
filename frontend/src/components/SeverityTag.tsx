@@ -8,7 +8,7 @@
 // the bar-count icon (not just color) is what actually keeps the three
 // levels distinguishable.
 import { severityLabel, type Severity } from "../domain/severity";
-import { cx } from "./cx";
+import { cx } from "../ui/cx";
 
 export type { Severity } from "../domain/severity";
 

@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaginatedStoredFiles, StoredFileOut } from "../api/types";
-import { SIGNAL_NAVIGATION } from "../config/signalRoutes";
+import { HISTORY_SECTIONS, SIGNAL_NAVIGATION } from "../config/signalRoutes";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { StoredFilesPage } from "./StoredFiles";
 
@@ -90,11 +90,11 @@ function rowFor(name: string): HTMLElement {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Stored files (V-078)", () => {
-  it("is in the workspace navigation, named as stored files and not as the Library", () => {
-    const item = SIGNAL_NAVIGATION.find((route) => route.to === "/stored-files");
-    expect(item?.label).toBe("Stored files");
-    expect(item?.matches("/stored-files")).toBe(true);
+  it("is reached under History in the navigation, named as stored files and not as the Library", () => {
+    const item = SIGNAL_NAVIGATION.find((route) => route.matches("/stored-files"));
+    expect(item?.label).toBe("History");
     expect(item?.matches("/library")).toBe(false);
+    expect(HISTORY_SECTIONS.find((section) => section.to === "/stored-files")?.label).toBe("Stored files");
   });
 
   it("lists each upload with its stored file state and no report content", async () => {

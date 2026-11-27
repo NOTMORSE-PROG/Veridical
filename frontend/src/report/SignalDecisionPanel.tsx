@@ -73,7 +73,7 @@ function DecisionDialog({ decision, report, manuscriptLabel, onClose, onSaved, f
       onSuccess: saved => { if (review.isCurrent()) { onSaved(saved); onClose(); } }, onError: review.freeze,
     });
   }
-  return <Dialog title={copy.title} initialFocusTitle onClose={decide.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
+  return <Dialog title={copy.title} initialFocus="title" onClose={decide.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
     actions={<><Button variant="secondary" disabled={decide.isPending} onClick={onClose}>Cancel</Button>
       <Button variant={decision === "rejected" ? "danger" : "brand"} disabled={!review.canSubmit} busy={decide.isPending} onClick={submit}>{decide.isPending && decision === "returned" ? "Recording return" : copy.confirm}</Button></>}>
     <div className="signal-decision-dialog" aria-busy={decide.isPending}>
@@ -116,7 +116,7 @@ function ReopenDialog({ report, onClose, onSaved, fallbackFocusRef, readFailed, 
       onSuccess: saved => { if (review.isCurrent()) { onSaved(saved); onClose(); } }, onError: review.freeze,
     });
   }
-  return <Dialog title="Reopen this decision?" initialFocusTitle onClose={reopen.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
+  return <Dialog title="Reopen this decision?" initialFocus="title" onClose={reopen.isPending ? undefined : onClose} fallbackFocusRef={fallbackFocusRef}
     actions={<><Button variant="secondary" disabled={reopen.isPending} onClick={onClose}>Keep decision</Button>
       <Button variant="brand" disabled={!review.canSubmit} busy={reopen.isPending} onClick={submit}>Reopen decision</Button></>}>
     <div className="signal-decision-dialog">

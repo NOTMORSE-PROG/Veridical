@@ -9,7 +9,7 @@
 // exactly the case manual activation is for -- Left/Right move focus
 // between tabs without activating; Enter/Space activates the focused tab.
 import { useRef } from "react";
-import { cx } from "./cx";
+import { cx } from "../ui/cx";
 
 export interface TabDef {
   id: string;

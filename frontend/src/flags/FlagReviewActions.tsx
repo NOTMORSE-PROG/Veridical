@@ -195,7 +195,7 @@ function OverrideDialog({ flag, onClose, onAccepted, continuationIsCurrent, fall
       fallbackFocusRef={fallbackFocusRef}
       returnFocusTarget={() => completion.returnTarget(fallbackFocusRef.current)}
       shouldRestoreFocus={() => completion.shouldRestore(continuationIsCurrent)}
-      initialFocusTitle
+      initialFocus="title"
       onClose={override.isPending || accepted ? undefined : onClose}
       actions={<><Button variant="secondary" disabled={override.isPending || accepted} onClick={onClose}>Cancel</Button><Button variant="brand" disabled={!review.canSubmit || accepted} busy={override.isPending} onClick={confirm}>Confirm dismissal</Button></>}
     >

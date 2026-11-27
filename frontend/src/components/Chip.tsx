@@ -2,7 +2,7 @@
 // a count). Optional truncation for long values (title tooltip carries
 // the full string, same pattern already shipped on ManuscriptsTable.tsx).
 import type { ReactNode } from "react";
-import { cx } from "./cx";
+import { cx } from "../ui/cx";
 
 interface ChipProps {
   children: ReactNode;
