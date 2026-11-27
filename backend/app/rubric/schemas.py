@@ -112,6 +112,9 @@ class CriterionOut(BaseModel):
     weight: float
     position: int
     levels: list[ParsedLevel] | None = None
+    # V-099: "presentation" criteria are graded by people at the defense and
+    # are never graded automatically.
+    scope: Literal["paper", "presentation"] = "paper"
 
     model_config = {"from_attributes": True}
 
@@ -249,6 +252,13 @@ class RubricOut(BaseModel):
     # 0026 for why it's denormalized this way). None = "Not set" -- never
     # guessed, same convention as `ManuscriptListItem.program`.
     program: str | None
+    # V-099: what this rubric grades, and the rating (percent of its own
+    # points) a paper must reach on it. `pass_mark` is what this rubric
+    # stores (null when it sets none); `effective_pass_mark` is the value
+    # reports use, the configured default when none is stored.
+    kind: Literal["general", "student_outcome"] = "general"
+    pass_mark: float | None = None
+    effective_pass_mark: float = 0.0
     criteria: list[CriterionOut]
     # V-092: the citation recency values this format's next check will use.
     citation_recency: CitationRecencySettingsOut | None = Field(
@@ -289,6 +299,10 @@ class CriterionIn(BaseModel):
     # down to prose, which is exactly what omitting this field here would
     # do (`update_criteria` REPLACES the full criteria set every save).
     levels: list[ParsedLevel] | None = None
+    # V-099: omitted keeps the scope the criterion already has (a criterion
+    # added by hand starts as "paper"), so a client that does not know the
+    # field never resets a presentation criterion.
+    scope: Literal["paper", "presentation"] | None = None
 
     @field_validator("text")
     @classmethod
@@ -318,3 +332,7 @@ class UpdateCriteriaRequest(BaseModel):
     expected_revision: DbInt | None = None
     # Flagged wordings the instructor keeps as written (BUG-566).
     acknowledgements: list[IssueAcknowledgement] = Field(default_factory=list)
+    # V-099: each is changed only when sent. `pass_mark: null` clears the
+    # rubric's own pass mark, so the configured default applies again.
+    kind: Literal["general", "student_outcome"] | None = None
+    pass_mark: float | None = Field(default=None, ge=0, le=100)

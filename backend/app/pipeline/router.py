@@ -8,10 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_instructor
 from app.config import get_settings
 from app.db import DbInt, get_session
+from app.llm import get_quota_status_for
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.rubric import Rubric
-from app.pipeline.schemas import CheckRunOut, CreateCheckRunRequest, RerunEstimateOut
+from app.pipeline.applied_rubrics import applied_rubrics_by_run
+from app.pipeline.schemas import (
+    CheckRunOut,
+    CheckRunRubricOut,
+    CreateCheckRunRequest,
+    RerunEstimateOut,
+)
 from app.pipeline.service import (
     cancel_check_run,
     create_check_run,
@@ -29,13 +36,17 @@ def wake_pipeline(request: Request) -> None:
     request.app.state.pipeline_wake_event.set()
 
 
-async def _to_out(session: AsyncSession, check_run) -> CheckRunOut:
+async def _to_out(
+    session: AsyncSession, check_run, rubrics: list[Rubric] | None = None
+) -> CheckRunOut:
     position = await queue_position(session, check_run)
     # session.get() hits the identity map when already loaded this
     # session (the common case, since create/get already touched these
     # rows) — display-only fields for screen 4g, never load-bearing.
     manuscript = await session.get(Manuscript, check_run.manuscript_id)
     rubric = await session.get(Rubric, check_run.rubric_id)
+    if rubrics is None:
+        rubrics = (await applied_rubrics_by_run(session, [check_run]))[check_run.id]
     return CheckRunOut(
         id=check_run.id,
         manuscript_id=check_run.manuscript_id,
@@ -51,6 +62,10 @@ async def _to_out(session: AsyncSession, check_run) -> CheckRunOut:
         manuscript_original_filename=manuscript.original_filename if manuscript else None,
         manuscript_uploaded_at=manuscript.created_at if manuscript else None,
         rubric_title=rubric.title if rubric else None,
+        rubrics=[
+            CheckRunRubricOut(id=r.id, title=r.title, kind=r.kind.value, position=position)
+            for position, r in enumerate(rubrics)
+        ],
     )
 
 
@@ -62,7 +77,9 @@ async def create_check_run_route(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> CheckRunOut:
     enforce_action_rate_limit(get_settings(), "check_run", instructor.id)
-    check_run = await create_check_run(session, instructor.id, body.manuscript_id, body.rubric_id)
+    check_run = await create_check_run(
+        session, instructor.id, body.manuscript_id, rubric_ids=body.selected_rubric_ids()
+    )
     receipt = await _to_out(session, check_run)
     # The committed request wakes the common fair scheduler; its ID cannot
     # bypass another instructor's turn or a fresh global execution lease.
@@ -72,14 +89,24 @@ async def create_check_run_route(
 
 @router.get("/check-runs/rerun-estimate", response_model=RerunEstimateOut)
 async def rerun_estimate_route(
-    rubric_id: DbInt,
     session: Annotated[AsyncSession, Depends(get_session)],
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
+    rubric_id: DbInt | None = None,
+    rubric_ids: Annotated[list[DbInt] | None, Query()] = None,
     manuscript_id: Annotated[list[int] | None, Query()] = None,
 ) -> RerunEstimateOut:
     # Registered BEFORE /check-runs/{check_run_id} -- a literal path
     # segment must win over the dynamic int param, not the reverse.
-    return await estimate_rerun_calls(session, instructor.id, manuscript_id or [], rubric_id)
+    selected = rubric_ids if rubric_ids else ([rubric_id] if rubric_id is not None else [])
+    quota, _key_source = await get_quota_status_for(session, get_settings(), instructor.id)
+    return await estimate_rerun_calls(
+        session,
+        instructor.id,
+        manuscript_id or [],
+        rubric_ids=selected,
+        calls_remaining=quota.get("calls_remaining"),
+        daily_limit=quota.get("daily_limit"),
+    )
 
 
 @router.get("/check-runs/{check_run_id}", response_model=CheckRunOut)
@@ -114,4 +141,5 @@ async def list_check_runs_route(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> list[CheckRunOut]:
     runs = await list_check_runs(session, instructor.id)
-    return [await _to_out(session, run) for run in runs]
+    rubrics = await applied_rubrics_by_run(session, runs)
+    return [await _to_out(session, run, rubrics[run.id]) for run in runs]

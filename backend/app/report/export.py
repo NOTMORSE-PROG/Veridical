@@ -66,6 +66,7 @@ from app.report.agreement_scope import (
 )
 from app.report.automatic_grade import automatic_grade_caution, automatic_grade_lines
 from app.report.citation_recency import recency_sentences
+from app.report.rubric_sections import rubric_section_copy, section_notes
 from app.report.rule_facts import rule_facts_copy, rule_facts_presentation
 from app.report.schemas import (
     CriterionResultOut,
@@ -1408,7 +1409,10 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     if report.manuscript_original_filename:
         identity = f"{identity} · {report.manuscript_original_filename}"
     flow.append(Paragraph(escape(identity), styles["meta"]))
-    flow.append(Paragraph(escape(report.rubric_title), styles["meta"]))
+    # Every rubric this check applied, first one first; one rubric prints
+    # as it always has.
+    rubric_titles = [section.title for section in report.rubric_sections] or [report.rubric_title]
+    flow.append(Paragraph(escape(" · ".join(rubric_titles)), styles["meta"]))
     flow.append(
         Paragraph(
             f"Generated {generated_at} · Reference: check run #{report.check_run_id}",
@@ -1604,25 +1608,53 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     # extended to the composite score above, once both existed side by
     # side and made the contrast concrete. Absent whenever no criterion in
     # this rubric is levelled (AC3).
-    if report.levelled_rating is not None and report.levelled_rating.n_decided > 0:
-        lr = report.levelled_rating
-        calculation_details.append(Spacer(1, 4))
-        calculation_details.append(
-            Paragraph(
-                escape(
-                    f"Rubric formula detail: {lr.achieved_points:g}/{lr.max_points:g} points = "
-                    f"{lr.rating_percent}% ({lr.n_decided} of {lr.n_levelled} levelled criteria "
-                    "with recorded grades). "
-                    + (
-                        "Other criteria remain ungraded or unresolved as recorded. "
-                        if lr.n_decided < lr.n_levelled
-                        else ""
+    # V-099 (D-038): one such line per applied rubric, each followed by its
+    # pass mark. A report saved without sections prints the single line it
+    # always did.
+    section_copy = rubric_section_copy()
+    several_rubrics = len(report.rubric_sections) > 1
+    rated = (
+        [(section, section) for section in report.rubric_sections]
+        if report.rubric_sections
+        else [(None, report.levelled_rating)]
+    )
+    for section, lr in rated:
+        if lr is None or lr.max_points is None:
+            if section is not None and several_rubrics:
+                calculation_details.append(Spacer(1, 4))
+                calculation_details.append(
+                    Paragraph(
+                        escape(section_copy["no_points_scale"].format(title=section.title)),
+                        styles["caption"],
                     )
-                    + "This is the rubric's formula, not the VERIDICAL readiness verdict."
-                ),
-                styles["caption"],
+                )
+        elif lr.n_decided > 0:
+            label = (
+                section_copy["formula_label_named"].format(title=section.title)
+                if several_rubrics
+                else section_copy["formula_label_alone"]
             )
-        )
+            calculation_details.append(Spacer(1, 4))
+            calculation_details.append(
+                Paragraph(
+                    escape(
+                        f"{label}: {lr.achieved_points:g}/{lr.max_points:g} points = "
+                        f"{lr.rating_percent}% ({lr.n_decided} of {lr.n_levelled} levelled "
+                        "criteria with recorded grades). "
+                        + (
+                            "Other criteria remain ungraded or unresolved as recorded. "
+                            if lr.n_decided < lr.n_levelled
+                            else ""
+                        )
+                        + "This is the rubric's formula, not the VERIDICAL readiness verdict."
+                    ),
+                    styles["caption"],
+                )
+            )
+        if section is not None:
+            for note in section_notes(section):
+                calculation_details.append(Spacer(1, 2))
+                calculation_details.append(Paragraph(escape(note), styles["caption"]))
     calculation_start = len(flow)
     flow.append(
         _navigation_heading(
@@ -1683,7 +1715,29 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
         ),
         Spacer(1, 14),
     ]
+    # With several rubrics, each rubric's grades are listed under its name.
+    glance_headings = (
+        {
+            section.criteria[0].criterion_id: section.title
+            for section in report.rubric_sections
+            if section.criteria
+        }
+        if len(report.rubric_sections) > 1
+        else {}
+    )
     for row in report.results:
+        if row.criterion_id in glance_headings:
+            flow.append(
+                Paragraph(
+                    escape(
+                        rubric_section_copy()["glance_heading"].format(
+                            title=glance_headings[row.criterion_id]
+                        )
+                    ),
+                    styles["body_bold"],
+                )
+            )
+            flow.append(Spacer(1, 8))
         label, _tone = _result_display(row)
         if row.outcome in NEEDS_REVIEW_OUTCOMES and not row.resolution:
             label = {

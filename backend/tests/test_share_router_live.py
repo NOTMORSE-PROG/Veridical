@@ -585,7 +585,32 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         # Public uncertainty only; no source inventory or equation content.
         "historical_native_math_unverified",
         "statistical_check_scope",
+        # V-099: deliberately published, like `levelled_rating`: each
+        # applied rubric's own points and pass mark, with public rows only.
+        "rubric_sections",
     }
+    section = shared["report"]["rubric_sections"][0]
+    assert set(section.keys()) == {
+        "rubric_id",
+        "title",
+        "kind",
+        "position",
+        "achieved_points",
+        "max_points",
+        "rating_percent",
+        "pass_mark",
+        "meets_pass_mark",
+        "n_decided",
+        "n_levelled",
+        "pending_presentation_points",
+        "n_presentation_criteria",
+        "is_current",
+        "needs_review",
+        "criteria",
+    }
+    # A section's rows are the same public rows as the flat list, so the
+    # instructor's private resolution cannot be read through a section.
+    assert section["criteria"] == shared["report"]["results"]
     assert type(shared["report"]["assessment_incomplete"]) is bool
     assert shared["detail_snapshot"] == "current"
     assert set(shared["report"]["subject"]) == {"basis", "title", "member_names"}

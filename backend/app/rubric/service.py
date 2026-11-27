@@ -12,8 +12,9 @@ import uuid
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Subquery, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -29,11 +30,12 @@ from app.errors import (
 from app.ingest.admission import PreparationLease, preparation_scope
 from app.ingest.service import detect_format, save_upload, select_extractor
 from app.llm.base import LLMClient
-from app.models.enums import CriterionType, RubricParseStatus
+from app.models.enums import CriterionScope, CriterionType, RubricKind, RubricParseStatus
 from app.models.group import Program
 from app.models.instructor import Instructor
 from app.models.rubric import Criterion, Rubric
-from app.models.run import CheckRun
+from app.models.run import CheckRun, CheckRunRubric
+from app.report.rubric_sections import pass_mark_for
 from app.rubric.issues import (
     acknowledge,
     initial_details,
@@ -128,6 +130,9 @@ async def _create_rubric_from_upload(
     family_program_id: int | None = None
     # The family's citation recency setting is carried forward the same way.
     family_citation_recency: dict | None = None
+    # A new version starts with the kind and pass mark of the newest one, so
+    # re-uploading a format never silently resets them.
+    inherited: dict[str, Any] = {}
     if family_id is not None:
         await _lock_rubric_family(session, family_id, instructor_id)
         siblings = (
@@ -142,6 +147,8 @@ async def _create_rubric_from_upload(
         version = max(r.version for r in siblings) + 1
         family_program_id = siblings[0].program_id
         family_citation_recency = siblings[0].citation_recency
+        newest = max(siblings, key=lambda r: r.version)
+        inherited = {"kind": newest.kind, "pass_mark": newest.pass_mark}
 
     # The row exists (and has its id) before the file does — same pattern
     # as manuscript ingestion: the server-owned id names the stored file,
@@ -152,6 +159,7 @@ async def _create_rubric_from_upload(
         source_file="",
         program_id=family_program_id,
         citation_recency=family_citation_recency,
+        **inherited,
         **({"rubric_family_id": family_id, "version": version} if family_id is not None else {}),
     )
     session.add(rubric)
@@ -324,6 +332,7 @@ async def get_rubric(
     )
     rubric.program = await _program_name(session, rubric.program_id)  # type: ignore[attr-defined]
     rubric.citation_recency_settings = _recency_view(rubric.citation_recency)  # type: ignore[attr-defined]
+    rubric.effective_pass_mark = pass_mark_for(rubric, get_settings())  # type: ignore[attr-defined]
     rubric.source_summary = source_summary(rubric)  # type: ignore[attr-defined]
     return rubric
 
@@ -366,10 +375,19 @@ async def _program_name(session: AsyncSession, program_id: int | None) -> str | 
     return await session.scalar(select(Program.name).where(Program.id == program_id))
 
 
-async def _has_reports(session: AsyncSession, rubric_id: int) -> bool:
-    count = await session.scalar(
-        select(func.count()).select_from(CheckRun).where(CheckRun.rubric_id == rubric_id)
+def _checks_using(rubric_id: int) -> Subquery:
+    """Ids of the checks that apply this rubric, as the primary rubric or as
+    one of several (V-099). Either way the version is pinned."""
+    return (
+        select(CheckRun.id)
+        .where(CheckRun.rubric_id == rubric_id)
+        .union(select(CheckRunRubric.check_run_id).where(CheckRunRubric.rubric_id == rubric_id))
+        .subquery()
     )
+
+
+async def _has_reports(session: AsyncSession, rubric_id: int) -> bool:
+    count = await session.scalar(select(func.count()).select_from(_checks_using(rubric_id)))
     return bool(count)
 
 
@@ -436,6 +454,7 @@ async def update_criteria(
                     weight=Decimal(str(criterion_in.weight)),
                     position=position,
                     levels=levels,
+                    scope=CriterionScope(criterion_in.scope or CriterionScope.paper.value),
                 )
             )
         else:
@@ -446,6 +465,13 @@ async def update_criteria(
             row.weight = Decimal(str(criterion_in.weight))
             row.position = position
             row.levels = levels
+            if criterion_in.scope is not None:
+                row.scope = CriterionScope(criterion_in.scope)
+
+    if "kind" in body.model_fields_set and body.kind is not None:
+        rubric.kind = RubricKind(body.kind)
+    if "pass_mark" in body.model_fields_set:
+        rubric.pass_mark = Decimal(str(body.pass_mark)) if body.pass_mark is not None else None
 
     # BUG-566: the saved levels are traced to the stored source again, so an
     # issue an edit fixed is resolved and one it caused is raised; then the
@@ -535,9 +561,7 @@ async def _to_list_item(session: AsyncSession, rubric: Rubric) -> RubricListItem
     criteria_count = await session.scalar(
         select(func.count()).select_from(Criterion).where(Criterion.rubric_id == rubric.id)
     )
-    report_count = await session.scalar(
-        select(func.count()).select_from(CheckRun).where(CheckRun.rubric_id == rubric.id)
-    )
+    report_count = await session.scalar(select(func.count()).select_from(_checks_using(rubric.id)))
     return RubricListItem(
         id=rubric.id,
         rubric_family_id=rubric.rubric_family_id,

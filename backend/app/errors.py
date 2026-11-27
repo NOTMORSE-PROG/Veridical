@@ -83,6 +83,17 @@ class RubricLockedError(ConflictError):
     code = "rubric_locked"
 
 
+class RubricSelectionError(VeridicalError):
+    """The rubrics chosen for one check cannot be used together as sent: the
+    same rubric twice, or more rubrics than one check may apply (V-099)."""
+
+    code = "invalid_rubric_selection"
+
+    def __init__(self, message: str, *, reason: str, rubric_ids: list[int]) -> None:
+        super().__init__(message)
+        self.details = {"reason": reason, "rubric_ids": rubric_ids}
+
+
 class RubricChangedError(ConflictError):
     """The format changed since the client loaded it (another tab saved)."""
 
@@ -220,6 +231,7 @@ HTTP_STATUS: dict[str, int] = {
     "conflict": 409,
     "rubric_locked": 409,
     "rubric_changed": 409,
+    "invalid_rubric_selection": 422,
     "unresolved_rubric_issues": 409,
     "acknowledgement_note_required": 422,
     "acknowledgement_reason_mismatch": 422,

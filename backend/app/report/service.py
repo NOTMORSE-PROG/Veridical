@@ -64,6 +64,7 @@ from app.models.audit import AuditLog
 from app.models.enums import (
     CheckKind,
     CheckRunStatus,
+    CriterionScope,
     FlagSeverity,
     ReadinessStatus,
     ReportDecision,
@@ -73,6 +74,7 @@ from app.models.enums import (
 from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, Flag, ReadinessReport
+from app.pipeline.applied_rubrics import applied_rubrics
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.automatic_grade import clean_caution
 from app.report.citation_recency import recency_summary
@@ -82,6 +84,7 @@ from app.report.docx_images import manuscript_docx_image_for
 from app.report.module_scope import integrity_modules
 from app.report.page_images import build_page_evidence_images
 from app.report.rating import compute_levelled_rating
+from app.report.rubric_sections import build_rubric_sections
 from app.report.rule_facts import project_rule_facts, project_rule_scope_unconfirmed
 from app.report.schemas import (
     COVERAGE_REASONS,
@@ -129,9 +132,15 @@ logger = logging.getLogger(__name__)
 async def _load_scorable_results(session: AsyncSession, check_run_id: int) -> list[ScorableResult]:
     rows = (
         await session.execute(
-            select(CheckResult, Criterion.weight)
+            select(CheckResult, Criterion.weight, Criterion.rubric_id)
             .join(Criterion, Criterion.id == CheckResult.criterion_id)
-            .where(CheckResult.check_run_id == check_run_id)
+            .where(
+                CheckResult.check_run_id == check_run_id,
+                # Readiness is about the paper. A presentation criterion has
+                # no automatic result today; if one ever gains a recorded
+                # grade it still must not move the paper's band.
+                Criterion.scope == CriterionScope.paper,
+            )
             .execution_options(populate_existing=True)
         )
     ).all()
@@ -141,8 +150,9 @@ async def _load_scorable_results(session: AsyncSession, check_run_id: int) -> li
             weight=float(weight),
             outcome=result.outcome,
             score=float(result.score) if result.score is not None else None,
+            rubric_id=rubric_id,
         )
-        for result, weight in rows
+        for result, weight, rubric_id in rows
     ]
 
 
@@ -759,21 +769,32 @@ async def report_out_for_check_run(
             .execution_options(populate_existing=True)
         )
     ).all()
+    # V-099: rubrics in the order they were applied, each rubric's criteria
+    # by position. The sort is stable, so a one-rubric check keeps the order
+    # the query gave.
+    rubrics = await applied_rubrics(session, check_run, with_criteria=True)
+    rubric_order = {applied.id: index for index, applied in enumerate(rubrics)}
+    rows = sorted(rows, key=lambda row: rubric_order.get(row[1].rubric_id, len(rubrics)))
     # D-023: weight is relative (scoring.py normalises, never a
     # must-total-100 rule) -- bucketed into Low/Medium/High relative to
-    # this run's own equal-split average, never shown as a bare
-    # percentage. `average_weight <= 0` can't happen in practice (every
-    # persisted `Criterion.weight` is API-validated `> 0`, schemas.py),
-    # but a run with zero criteria could reach this with an empty `rows`.
-    average_weight = (
-        sum(float(criterion.weight) for _, criterion in rows) / len(rows) if rows else 0.0
-    )
+    # the equal-split average of the criterion's own rubric (weights mean
+    # nothing across rubrics), never shown as a bare percentage.
+    # `average_weight <= 0` can't happen in practice (every persisted
+    # `Criterion.weight` is API-validated `> 0`, schemas.py).
+    weights_by_rubric: dict[int, list[float]] = {}
+    for _, criterion in rows:
+        weights_by_rubric.setdefault(criterion.rubric_id, []).append(float(criterion.weight))
+    average_weight = {
+        rubric_id: sum(weights) / len(weights) for rubric_id, weights in weights_by_rubric.items()
+    }
     results = [
         _to_criterion_result(
             result,
             criterion,
             importance=weight_importance(
-                float(criterion.weight), average_weight=average_weight, settings=settings
+                float(criterion.weight),
+                average_weight=average_weight[criterion.rubric_id],
+                settings=settings,
             ),
         )
         for result, criterion in rows
@@ -1094,8 +1115,12 @@ async def report_out_for_check_run(
     # V-069 AC2: `None` whenever no criterion in `rows` is levelled (AC3 —
     # a pass/fail rubric's report gains no new visible field). Reuses the
     # SAME `rows` this function already loaded, never a second query.
+    # V-099: this top-level figure is the primary rubric's; every applied
+    # rubric has its own in `rubric_sections`.
+    results_by_criterion_id = {result.criterion_id: result for result, _ in rows}
     levelled_rating_result = compute_levelled_rating(
-        [criterion for _, criterion in rows], {result.criterion_id: result for result, _ in rows}
+        [criterion for _, criterion in rows if criterion.rubric_id == check_run.rubric_id],
+        results_by_criterion_id,
     )
     levelled_rating = (
         LevelledRatingOut(
@@ -1120,6 +1145,9 @@ async def report_out_for_check_run(
         )
     ).all()
     forensics_row = forensics_rows[0] if forensics_rows else None
+    results = _with_image_coverage(
+        results, _images_not_assessed([row.detail for row in forensics_rows])
+    )
     return ReportOut(
         historical_native_math_unverified=(
             check_run.status == CheckRunStatus.done
@@ -1170,9 +1198,8 @@ async def report_out_for_check_run(
         flag_deduction=scoring_payload["flag_deduction"],
         unresolved_high_flag_count=scoring_payload["unresolved_high_flag_count"],
         llm_mode=check_run.llm_mode.value,
-        results=_with_image_coverage(
-            results, _images_not_assessed([row.detail for row in forensics_rows])
-        ),
+        results=results,
+        rubric_sections=build_rubric_sections(rubrics, results_by_criterion_id, results, settings),
         decision=report.decision.value if report is not None and report.decision else None,
         decided_at=report.decided_at if report is not None else None,
         decision_note=report.decision_note if report is not None else None,

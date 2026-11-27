@@ -35,6 +35,10 @@ class ScorableResult:
     weight: float
     outcome: ResultOutcome
     score: float | None  # 0-100; None for any non-decidable outcome
+    # V-099: which rubric the criterion belongs to, when a check applies
+    # several. Left as None by callers that score one rubric; results that
+    # share a value (None included) are averaged together as one rubric.
+    rubric_id: int | None = None
 
 
 def flag_ai_verdict_summary(detail: dict[str, Any] | None) -> str | None:
@@ -203,6 +207,35 @@ def _flag_deduction(flags: list[ScorableFlag], settings: Settings) -> tuple[floa
     return capped, high_count
 
 
+def _weighted_score(counted: list[CriterionContribution]) -> float:
+    """Weighted mean of the counted criteria on the 0-100 scale. Callers
+    pass only lists whose weights sum to more than zero."""
+    weight_sum = sum(c.weight for c in counted)
+    return sum(c.weighted_contribution for c in counted) / weight_sum * 100.0
+
+
+def _rubric_balanced_score(
+    results: list[ScorableResult], contributions: list[CriterionContribution]
+) -> float:
+    """The score before deductions when a check applies several rubrics
+    (V-099): each rubric's own weighted mean, then the plain mean of those.
+    Weights are relative within a rubric and mean nothing across rubrics, so
+    a rubric with many criteria or large weights must not outweigh a short
+    one. A rubric with nothing decided is left out, like an undecided
+    criterion, never counted as zero. With one rubric this is the weighted
+    mean exactly as before."""
+    by_rubric: dict[int | None, list[CriterionContribution]] = {}
+    for result, contribution in zip(results, contributions, strict=True):
+        if contribution.counted:
+            by_rubric.setdefault(result.rubric_id, []).append(contribution)
+    if len(by_rubric) == 1:
+        return _weighted_score(next(iter(by_rubric.values())))
+    rubric_scores = [
+        _weighted_score(group) for group in by_rubric.values() if sum(c.weight for c in group) > 0
+    ]
+    return sum(rubric_scores) / len(rubric_scores)
+
+
 def score_check_run(
     results: list[ScorableResult],
     flags: list[ScorableFlag],
@@ -235,7 +268,7 @@ def score_check_run(
             contributions=contributions,
         )
 
-    raw_score = sum(c.weighted_contribution for c in counted) / weight_sum * 100.0
+    raw_score = _rubric_balanced_score(results, contributions)
     composite = max(0.0, min(100.0, raw_score - deduction))
 
     if assessment_incomplete:

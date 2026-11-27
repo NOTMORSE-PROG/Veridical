@@ -25,7 +25,6 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app import messages
 from app.archive.service import withdraw_manuscript_if_orphaned
@@ -66,8 +65,8 @@ from app.models.audit import AuditLog
 from app.models.citation import Citation
 from app.models.enums import CheckKind, CheckRunStatus, IngestStatus, ResultOutcome
 from app.models.manuscript import Manuscript
-from app.models.rubric import Rubric
 from app.models.run import CheckResult, CheckRun, ReadinessReport
+from app.pipeline.applied_rubrics import applied_rubrics, paper_criteria
 from app.pipeline.guards import try_guard
 from app.report.service import aggregate_and_score
 
@@ -596,15 +595,20 @@ async def _run_semantic_stage(
         extraction = await load_raw_store_async(settings, manuscript.id)
         extraction = bind_analytical_source(extraction, manuscript.content_hash)
         try:
-            await run_semantic_checks_with_consistency(
-                session,
-                check_run.id,
-                pending,
-                extraction,
-                llm,
-                settings,
-                cancellation_boundary,
-            )
+            # One rubric at a time, never one mixed list: a rubric's batches,
+            # and so its prompts, are then the same whether it is checked
+            # alone or beside others, and grading already paid for is read
+            # from the response cache instead of being bought again (D-040).
+            for rubric_pending in _grouped_by_rubric(pending):
+                await run_semantic_checks_with_consistency(
+                    session,
+                    check_run.id,
+                    rubric_pending,
+                    extraction,
+                    llm,
+                    settings,
+                    cancellation_boundary,
+                )
         except QuotaExhaustedError as exc:
             # AVAILABILITY FLOOR (V-050): the day's AI budget resets at
             # midnight Pacific, which can be AFTER the defense. Parking the
@@ -719,6 +723,15 @@ async def _run_semantic_stage(
     _record_stage(
         check_run, CheckRunStatus.semantic, status="done", n_criteria=len(semantic_criterion_ids)
     )
+
+
+def _grouped_by_rubric(criteria: list[Any]) -> list[list[Any]]:
+    """Splits criteria into one list per rubric, keeping the order given
+    (rubrics in the order applied, each rubric's criteria by position)."""
+    groups: dict[Any, list[Any]] = {}
+    for criterion in criteria:
+        groups.setdefault(getattr(criterion, "rubric_id", None), []).append(criterion)
+    return list(groups.values())
 
 
 async def _degrade_pending_semantic(
@@ -973,11 +986,12 @@ async def _run_check_run(
         )
 
     llm = RunLLMClient(resolve_client)
-    rubric = await session.scalar(
-        select(Rubric)
-        .where(Rubric.id == check_run.rubric_id)
-        .options(selectinload(Rubric.criteria))
-    )
+    # Every rubric this check applies, in the order chosen. Presentation
+    # criteria are left out here and nowhere else: the system reads only the
+    # paper, so they are never routed, never sent to the model and get no
+    # result of any kind. The report states their points as still pending.
+    rubrics = await applied_rubrics(session, check_run, with_criteria=True)
+    criteria = [criterion for rubric in rubrics for criterion in paper_criteria(rubric)]
 
     async def cancellation_boundary() -> None:
         if heartbeat is not None:
@@ -1000,8 +1014,8 @@ async def _run_check_run(
             ):
                 return
 
-        criteria_by_id = {c.id: c for c in rubric.criteria}
-        decisions = await _routed_decisions(session, check_run, rubric.criteria)
+        criteria_by_id = {c.id: c for c in criteria}
+        decisions = await _routed_decisions(session, check_run, criteria)
 
         if check_run.status == CheckRunStatus.structural:
             await _run_structural_stage(

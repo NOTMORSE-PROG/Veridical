@@ -410,6 +410,36 @@ class IntegrityModuleOut(BaseModel):
     coverage_reason: str | None = None
 
 
+class RubricSectionOut(BaseModel):
+    """One applied rubric's part of the report (V-099, D-038, D-040): its own
+    points, rating and pass mark, and its criterion rows. The numbers are the
+    rubric's printed scale over recorded levels. They are never the readiness
+    band and are not merged with it."""
+
+    rubric_id: int
+    title: str
+    kind: Literal["general", "student_outcome"]
+    position: int
+    # None when the rubric has no levelled paper criteria: it has no points
+    # formula to transcribe, and no rating is invented for it.
+    achieved_points: float | None = None
+    max_points: float | None = None
+    rating_percent: float | None = None
+    pass_mark: float
+    # None until every levelled paper criterion has a recorded level. A
+    # partial sum is never called met or not met.
+    meets_pass_mark: bool | None = None
+    n_decided: int = 0
+    n_levelled: int = 0
+    # Points of the presentation criteria, which people grade at the
+    # defense. Not part of `max_points` or the rating above.
+    pending_presentation_points: float = 0.0
+    n_presentation_criteria: int = 0
+    is_current: bool = True
+    needs_review: bool = False
+    criteria: list[CriterionResultOut] = Field(default_factory=list)
+
+
 class ReportOut(BaseModel):
     check_run_id: int
     subject: ReportSubjectOut = Field(default_factory=ReportSubjectOut)
@@ -501,6 +531,10 @@ class ReportOut(BaseModel):
     # V-092: None for runs made before the recency note existed, or with no
     # citation-integrity result yet.
     citation_recency: CitationRecencySummaryOut | None = None
+    # V-099: one section per rubric this check applied, in order. `results`
+    # above still lists every criterion row, and `levelled_rating` and the
+    # `rubric_*` fields still describe the first (primary) rubric.
+    rubric_sections: list[RubricSectionOut] = Field(default_factory=list)
 
 
 class PublicCriterionResultOut(BaseModel):
@@ -564,6 +598,34 @@ class PublicCriterionResultOut(BaseModel):
     resolved: bool = False
 
 
+class PublicRubricSectionOut(BaseModel):
+    """`RubricSectionOut` for the public share link: the same numbers, with
+    the public criterion rows (no instructor-private reasoning)."""
+
+    rubric_id: int
+    title: str
+    kind: Literal["general", "student_outcome"]
+    position: int
+    # None when the rubric has no levelled paper criteria: it has no points
+    # formula to transcribe, and no rating is invented for it.
+    achieved_points: float | None = None
+    max_points: float | None = None
+    rating_percent: float | None = None
+    pass_mark: float
+    # None until every levelled paper criterion has a recorded level. A
+    # partial sum is never called met or not met.
+    meets_pass_mark: bool | None = None
+    n_decided: int = 0
+    n_levelled: int = 0
+    # Points of the presentation criteria, which people grade at the
+    # defense. Not part of `max_points` or the rating above.
+    pending_presentation_points: float = 0.0
+    n_presentation_criteria: int = 0
+    is_current: bool = True
+    needs_review: bool = False
+    criteria: list[PublicCriterionResultOut] = Field(default_factory=list)
+
+
 class PublicReportOut(BaseModel):
     """BUG-044 fix: the public, unauthenticated adviser view's report
     payload — deliberately NOT `ReportOut`. Excludes `previous_status`/
@@ -602,6 +664,9 @@ class PublicReportOut(BaseModel):
     rubric_needs_review: bool = False
     rubric_parse_issues: list[str] | None = None
     levelled_rating: LevelledRatingOut | None = None
+    # V-099: published like `levelled_rating`: a rubric's points and pass
+    # mark are what was graded, not private reasoning.
+    rubric_sections: list[PublicRubricSectionOut] = Field(default_factory=list)
     # V-077: published deliberately (unlike `integrity_check_status`): it
     # identifies no one, and without it an adviser could read "no reuse
     # found" over an empty Library as a clean result.

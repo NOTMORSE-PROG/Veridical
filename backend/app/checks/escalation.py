@@ -24,6 +24,7 @@ from app.models.audit import AuditLog
 from app.models.enums import ResultOutcome
 from app.models.rubric import Criterion
 from app.models.run import CheckResult, CheckRun
+from app.pipeline.applied_rubrics import applied_rubric_ids
 from app.report.judgment_snapshot import snapshot_judgment
 
 # Instructor's resolution choices: accept whatever the AI's own majority
@@ -364,8 +365,12 @@ async def resolve_escalation(
     # this same call three ways.
     criterion = await session.get(Criterion, result.criterion_id)
     run = await session.get(CheckRun, check_run_id)
-    if criterion is None or run is None or criterion.rubric_id != run.rubric_id:
-        raise NotFoundError("This criterion does not belong to the run's producing rubric.")
+    if (
+        criterion is None
+        or run is None
+        or criterion.rubric_id not in await applied_rubric_ids(session, run)
+    ):
+        raise NotFoundError("This criterion does not belong to a rubric this check applied.")
 
     detail = dict(result.detail or {})
     choice = select_resolution(criterion, detail, resolution, level=level)

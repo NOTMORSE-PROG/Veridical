@@ -17,6 +17,7 @@ from app.models.enums import CheckKind, CheckRunStatus, CriterionType, ResultOut
 from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion
 from app.models.run import CheckResult, CheckRun, ReadinessReport
+from app.pipeline.applied_rubrics import criterion_belongs_to_run
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.judgment_schemas import (
     JudgmentChoices,
@@ -62,7 +63,7 @@ async def _bound_result(session: AsyncSession, run_id: int, criterion_id: int):
             .where(
                 CheckResult.check_run_id == run_id,
                 Criterion.id == criterion_id,
-                Criterion.rubric_id == CheckRun.rubric_id,
+                criterion_belongs_to_run(),
             )
             .execution_options(populate_existing=True)
         )

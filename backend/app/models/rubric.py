@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, PkCreatedMixin
-from app.models.enums import CriterionType, RubricParseStatus
+from app.models.enums import CriterionScope, CriterionType, RubricKind, RubricParseStatus
 
 if TYPE_CHECKING:
     from app.models.instructor import Instructor
@@ -73,6 +73,14 @@ class Rubric(Base, PkCreatedMixin):
     # `program_id`, kept equal across versions. Each check records the
     # values it used, so changing this later never rewrites an old report.
     citation_recency: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # V-099: what this rubric grades. A new version starts with the kind and
+    # pass mark of the version before it.
+    kind: Mapped[RubricKind] = mapped_column(
+        Enum(RubricKind, native_enum=False, length=32), server_default=RubricKind.general.value
+    )
+    # The rating (percent of the rubric's own points) a paper must reach.
+    # NULL means the configured default (`scoring_rubric_pass_mark_default`).
+    pass_mark: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
 
     instructor: Mapped["Instructor"] = relationship(back_populates="rubrics")
     # cascade="all, delete-orphan" + passive_deletes=True: deleting a
@@ -116,5 +124,11 @@ class Criterion(Base, PkCreatedMixin):
     # carries levels, so a rubric mixing levelled and pass/fail criteria
     # (ticket edge case) grades each one against its own vocabulary.
     levels: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # V-099: a presentation criterion is graded by people at the defense.
+    # It is never sent to the model and gets no automatic result.
+    scope: Mapped[CriterionScope] = mapped_column(
+        Enum(CriterionScope, native_enum=False, length=32),
+        server_default=CriterionScope.paper.value,
+    )
 
     rubric: Mapped["Rubric"] = relationship(back_populates="criteria")

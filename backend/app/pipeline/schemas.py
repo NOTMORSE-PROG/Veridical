@@ -3,14 +3,45 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.db import DbInt
 
 
 class CreateCheckRunRequest(BaseModel):
+    """`rubric_ids` lists every rubric the check applies, in the order their
+    sections are shown; the first is the primary rubric. A body with only
+    the older single `rubric_id` means a one-rubric check. How many rubrics
+    a check may apply, and that none repeats, is checked by the service so
+    the limit stays configuration."""
+
     manuscript_id: DbInt
-    rubric_id: DbInt
+    rubric_id: DbInt | None = None
+    rubric_ids: list[DbInt] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _names_its_rubrics(self) -> "CreateCheckRunRequest":
+        if self.rubric_ids is None and self.rubric_id is None:
+            raise ValueError("Provide rubric_ids, or the older single rubric_id.")
+        if (
+            self.rubric_ids is not None
+            and self.rubric_id is not None
+            and self.rubric_ids[0] != self.rubric_id
+        ):
+            raise ValueError("rubric_id must be the first of rubric_ids when both are sent.")
+        return self
+
+    def selected_rubric_ids(self) -> list[int]:
+        if self.rubric_ids is not None:
+            return list(self.rubric_ids)
+        return [self.rubric_id] if self.rubric_id is not None else []
+
+
+class CheckRunRubricOut(BaseModel):
+    id: int
+    title: str
+    kind: str
+    position: int
 
 
 class CheckRunOut(BaseModel):
@@ -38,6 +69,9 @@ class CheckRunOut(BaseModel):
     manuscript_original_filename: str | None = None
     manuscript_uploaded_at: datetime | None = None
     rubric_title: str | None = None
+    # V-099: every rubric this check applies, in order. `rubric_id` and
+    # `rubric_title` above stay as the first (primary) one.
+    rubrics: list[CheckRunRubricOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -47,6 +81,18 @@ class RerunEstimateItem(BaseModel):
     # None when this manuscript has no prior DONE run to estimate from —
     # never a fabricated number (charter rule 9).
     estimated_calls: int | None
+
+
+class RubricCallEstimate(BaseModel):
+    """What grading one rubric on one manuscript is expected to cost."""
+
+    rubric_id: int
+    title: str
+    # Criteria the model would grade, after routing; rule-checked criteria
+    # and presentation criteria cost no calls.
+    ai_graded_criteria: int
+    presentation_criteria: int
+    predicted_grading_calls: int
 
 
 class RerunEstimateOut(BaseModel):
@@ -63,3 +109,19 @@ class RerunEstimateOut(BaseModel):
     # Disclosed, not hidden: how many of the requested manuscripts had no
     # prior run to estimate from (excluded from the total above).
     manuscripts_with_no_estimate: int
+    # V-099: the selection priced against what is left today, so a picker can
+    # refuse a selection that does not fit before anything is spent.
+    # `predicted_calls` covers every listed manuscript (one, when none is
+    # listed). A manuscript checked before under the first rubric's format
+    # uses that run's measured calls, which include the integrity checks, and
+    # adds the predicted grading calls of each further rubric. A manuscript
+    # with no such run is priced on predicted grading calls alone, so its
+    # integrity checks are not in the number; `manuscripts_with_no_estimate`
+    # says how many those are.
+    rubrics: list[RubricCallEstimate] = Field(default_factory=list)
+    predicted_calls: int = 0
+    # None when today's remaining calls could not be read. The fit is then
+    # unknown, never assumed.
+    calls_remaining: int | None = None
+    daily_limit: int | None = None
+    fits_remaining_quota: bool | None = None

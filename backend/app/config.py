@@ -533,6 +533,17 @@ class Settings(BaseSettings):
     scoring_flag_deduction_med: float = 8.0
     scoring_flag_deduction_low: float = 3.0
     scoring_flag_deduction_cap: float = 40.0
+    # V-099 (D-038): the rating, as a percent of a rubric's own points, that
+    # a paper must reach on that rubric. Used when the rubric sets no pass
+    # mark of its own. This is the rubric's printed scale, not the readiness
+    # band, and the two are never merged.
+    scoring_rubric_pass_mark_default: float = Field(default=80.0, ge=0, le=100)
+    # V-099 (D-040): how many rubrics one check may apply. Each adds its own
+    # grading calls, so the limit is a quota guard, not a product rule.
+    check_run_max_rubrics: int = Field(default=5, ge=1)
+    # Upper bound on model calls for one grading batch when pricing a
+    # selection of rubrics: two independent passes plus a tie-break (D-006).
+    check_run_estimate_calls_per_batch: int = Field(default=3, ge=1)
     # --- Weight importance display (D-023, BUG-051/052/098) ------------------
     # Criterion weight is a RELATIVE value (no required total), so it's
     # bucketed into a Low/Medium/High scale rather than shown as a bare

@@ -1,0 +1,11 @@
+{
+  "formula_label_alone": "Rubric formula detail",
+  "formula_label_named": "Rubric formula detail, {title}",
+  "pass_mark_met": "Pass mark for this rubric: {pass_mark}%. The recorded rating reaches it.",
+  "pass_mark_not_met": "Pass mark for this rubric: {pass_mark}%. The recorded rating is below it.",
+  "pass_mark_undetermined": "Pass mark for this rubric: {pass_mark}%. Not yet determined, because {n_undecided} of {n_levelled} levelled criteria have no recorded grade.",
+  "presentation_pending": "Presentation criteria are graded by people at the defense, not by VERIDICAL: {points} points are still pending and are not part of this rating.",
+  "presentation_pending_no_points": "This rubric has {count} presentation criteria. They are graded by people at the defense, not by VERIDICAL.",
+  "no_points_scale": "{title}: this rubric has no points scale for the written paper, so no rating is shown for it.",
+  "glance_heading": "Rubric: {title}"
+}
