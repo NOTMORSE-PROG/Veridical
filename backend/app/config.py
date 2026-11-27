@@ -211,6 +211,19 @@ class Settings(BaseSettings):
     # (page - 1) * page_size always fits BIGINT.
     list_max_page: int = Field(default=10_000, gt=0)
     list_max_page_size: int = Field(default=200, gt=0)
+    # Originality overview on the dashboard (V-106). A manuscript is banded by
+    # how many of its passages match a Library record and were not set aside:
+    # none, Low (1 up to the Medium floor), Medium, High. The two floors are an
+    # instructor-facing judgment, so they are settings; the defaults are
+    # starting values, not measured on a real term's results.
+    originality_overview_medium_min_passages: int = Field(default=5, ge=2)
+    originality_overview_high_min_passages: int = Field(default=15, ge=3)
+    # How many Library records the overview names: across the account, and
+    # beside each manuscript in its list.
+    originality_overview_top_records_limit: int = Field(default=10, ge=1, le=100)
+    originality_overview_row_records_limit: int = Field(default=3, ge=1, le=20)
+    originality_overview_default_page_size: int = Field(default=20, ge=1)
+    originality_overview_max_page_size: int = Field(default=100, ge=1)
     # Audit history has its own paging policy because it can grow far beyond
     # the manuscript list and exposes the full traceability record.
     audit_list_default_page_size: int = 50
@@ -1559,7 +1572,24 @@ class Settings(BaseSettings):
             raise ValueError("audit_list_max_page must be at least 1")
         # A page cap is the only thing keeping a list query's OFFSET inside
         # BIGINT, so a cap too large for its page size would bring BUG-536 back.
-        list_page_size = max(self.list_max_page_size, self.manuscript_list_max_page_size)
+        if (
+            self.originality_overview_medium_min_passages
+            >= self.originality_overview_high_min_passages
+        ):
+            raise ValueError(
+                "originality_overview_medium_min_passages must be less than "
+                "originality_overview_high_min_passages"
+            )
+        if self.originality_overview_default_page_size > self.originality_overview_max_page_size:
+            raise ValueError(
+                "originality_overview_default_page_size must not exceed "
+                "originality_overview_max_page_size"
+            )
+        list_page_size = max(
+            self.list_max_page_size,
+            self.manuscript_list_max_page_size,
+            self.originality_overview_max_page_size,
+        )
         if (self.list_max_page - 1) * list_page_size > BIGINT_MAX:
             raise ValueError("list_max_page is too large for the list page size")
         if (self.audit_list_max_page - 1) * self.audit_list_max_page_size > BIGINT_MAX:

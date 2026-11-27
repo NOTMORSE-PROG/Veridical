@@ -1,0 +1,87 @@
+{
+  "bands": {
+    "none": "None",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "not_compared": "Not compared"
+  },
+  "levels": [
+    {
+      "key": "exact_duplicate",
+      "label": "Near-identical wording",
+      "kinds": [
+        "reuse_exact_duplicate",
+        "reuse_exact_duplicate_chapter",
+        "reuse_exact_duplicate_passage"
+      ],
+      "names_matched_record": true,
+      "band_floor": {
+        "band": "high",
+        "kinds": [
+          "reuse_exact_duplicate",
+          "reuse_exact_duplicate_chapter",
+          "reuse_exact_duplicate_passage"
+        ]
+      }
+    },
+    {
+      "key": "literal_overlap",
+      "label": "Shared contiguous wording",
+      "kinds": ["reuse_literal_overlap_passage"],
+      "names_matched_record": true,
+      "band_floor": null
+    },
+    {
+      "key": "high_similarity",
+      "label": "High textual similarity",
+      "kinds": [
+        "reuse_high_similarity",
+        "reuse_high_similarity_chapter",
+        "reuse_high_similarity_passage"
+      ],
+      "names_matched_record": true,
+      "band_floor": {
+        "band": "medium",
+        "kinds": ["reuse_high_similarity", "reuse_high_similarity_chapter"]
+      }
+    },
+    {
+      "key": "same_work",
+      "label": "Possible other upload of the same work",
+      "kinds": ["reuse_same_instructor_resubmission"],
+      "names_matched_record": false,
+      "band_floor": {
+        "band": "high",
+        "kinds": ["reuse_same_instructor_resubmission"]
+      }
+    }
+  ],
+  "other_level": {
+    "key": "other",
+    "label": "Other possible reuse lead"
+  },
+  "nothing_to_compare_reasons": {
+    "no_comparison_archive": "No Library records were available to compare against",
+    "no_text": "No text could be read from the manuscript to compare",
+    "reference_boundary_unclear": "The body could not be told apart from the reference list, so no text was compared",
+    "reference_membership_partial": "The reference list could not be separated reliably, so no text was compared",
+    "native_math_comparison_incomplete": "The readable text could not support a comparison",
+    "source_reading_order_unresolved": "Some pages could not be read reliably, so no text was compared",
+    "not_recorded": "What was compared was not recorded for this check"
+  },
+  "partly_compared_reasons": {
+    "native_math_comparison_incomplete": "Native Word equations were not compared",
+    "source_comparison_incomplete": "Some Library records could not support a verified comparison",
+    "literal_comparison_incomplete": "The search for shared contiguous wording reached its limit",
+    "reference_membership_partial": "Text after the reference list was not compared",
+    "reference_end_unclear": "Text from the start of the reference list onward was not compared"
+  },
+  "not_included_reasons": {
+    "dismissed_from_desk": "Dismissed from the Review Desk",
+    "purged": "Stored files and comparison data were purged",
+    "no_completed_check": "No completed check yet",
+    "no_originality_result": "The latest completed check has no originality result"
+  },
+  "unknown_reason": "Reason not recorded"
+}
