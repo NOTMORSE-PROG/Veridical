@@ -1599,93 +1599,6 @@
     background: var(--color-signal-surface-muted);
   }
 
-  /* Shared task-sheet skin for the established upload/check/rerun flows.
-     Their validation and mutation logic stays intact; this semantic layer
-     gives every workflow the same Signal hierarchy as the new report
-     dialogs while the task-specific forms remain independently testable. */
-  .signal-task-sheet-backdrop {
-    background: var(--color-signal-scrim);
-    font-family: var(--font-signal-interface);
-  }
-
-  .signal-task-sheet {
-    width: var(--signal-dialog-width);
-    max-width: none;
-    max-height: var(--signal-dialog-max-height);
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    overflow: hidden;
-    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
-    border-block-start: var(--signal-border-brand) solid var(--color-signal-brand);
-    border-radius: var(--signal-radius-panel);
-    padding: 0;
-    background: var(--color-signal-surface);
-    color: var(--color-signal-ink);
-    box-shadow: var(--signal-shadow-modal);
-  }
-
-  .signal-task-sheet--large {
-    width: var(--signal-dialog-wide-width);
-  }
-
-  .signal-task-sheet__header {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: var(--signal-rhythm-control);
-    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
-    padding: var(--signal-space-5) var(--signal-space-6);
-  }
-
-  .signal-task-sheet__title {
-    margin: 0;
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-section);
-    line-height: var(--signal-line-section);
-  }
-
-  .signal-task-sheet__close {
-    min-width: var(--signal-control-height);
-    min-height: var(--signal-control-height);
-    border-radius: var(--signal-radius-control);
-  }
-
-  .signal-task-sheet__body {
-    min-height: 0;
-    display: grid;
-    gap: var(--signal-rhythm-dialog);
-    overflow-y: auto;
-    padding: var(--signal-space-6);
-  }
-
-  .signal-task-sheet__body input,
-  .signal-task-sheet__body select,
-  .signal-task-sheet__body textarea {
-    border-radius: var(--signal-radius-control);
-    font-family: var(--font-signal-interface);
-  }
-
-  .signal-task-sheet__footer {
-    display: flex;
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--signal-rhythm-control);
-    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
-    padding: var(--signal-space-5) var(--signal-space-6);
-    background: var(--color-signal-surface-muted);
-  }
-
-  .signal-task-sheet__footer button[class*="bg-action"] {
-    background: var(--color-signal-brand);
-    color: var(--color-signal-foundation);
-  }
-
-  .signal-task-sheet__footer button[class*="bg-action"]:hover {
-    background: var(--color-signal-brand-hover);
-  }
-
   /* V-080, screen 4e: substantial upload review keeps a visible action
      footer and a single expanded boundary for extraction coverage notes. */
   .signal-upload-summary,
@@ -1801,15 +1714,6 @@
 
   .signal-group-proposal__actions > button {
     min-height: var(--signal-control-height);
-  }
-
-  .signal-task-sheet__footer .signal-group-proposal__actions button[class*="bg-action"] {
-    background: var(--color-signal-foundation-deep);
-    color: var(--color-signal-surface);
-  }
-
-  .signal-task-sheet__footer .signal-group-proposal__actions button[class*="bg-action"]:hover {
-    background: var(--color-signal-foundation);
   }
 
   .signal-live-region {
@@ -5251,68 +5155,6 @@
     max-width: var(--signal-workbench-width);
   }
 
-  .signal-settings > .signal-route-header {
-    max-inline-size: var(--signal-prose-width);
-  }
-
-  .signal-settings-nav {
-    inline-size: 100%;
-    align-items: center;
-    position: sticky;
-    z-index: var(--signal-z-raised);
-    inset-block-start: var(--signal-workspace-header-height);
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--signal-space-2);
-    margin-block-end: var(--signal-space-6);
-    border: var(--signal-border-hairline) solid var(--color-signal-border);
-    border-radius: var(--signal-radius-panel);
-    padding: var(--signal-space-3);
-    background: var(--color-signal-surface);
-  }
-
-  .signal-settings-nav__label {
-    margin-inline-end: var(--signal-space-2);
-    color: var(--color-signal-ink-secondary);
-    font-size: var(--signal-type-label);
-    font-weight: var(--signal-weight-semibold);
-  }
-
-  .signal-settings-nav a {
-    border-radius: var(--signal-radius-control);
-    padding: var(--signal-space-2) var(--signal-space-3);
-    color: var(--color-signal-ink);
-    font-size: var(--signal-type-label);
-    font-weight: var(--signal-weight-semibold);
-  }
-
-  .signal-settings-nav a {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: var(--signal-control-height);
-    border: var(--signal-border-hairline) solid var(--color-signal-border);
-  }
-
-  .signal-settings-nav a:hover {
-    background: var(--color-signal-surface-muted);
-  }
-
-  .signal-settings-stack {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: var(--signal-space-5);
-  }
-
-  .signal-settings-stack > .signal-settings-section {
-    flex: 1 1 var(--signal-settings-column-min);
-    max-inline-size: none;
-  }
-
-  .signal-settings-stack > .signal-settings-section--wide {
-    flex-basis: 100%;
-  }
-
   .signal-settings-profile-facts {
     display: flex;
     flex-wrap: wrap;
@@ -5326,20 +5168,6 @@
 
   .signal-settings-section :is(p, li, dd) {
     overflow-wrap: anywhere;
-  }
-
-  .signal-settings-section {
-    inline-size: 100%;
-    min-inline-size: 0;
-    border-color: var(--color-signal-border);
-    border-radius: var(--signal-radius-panel);
-    padding: var(--signal-space-5);
-    background: var(--color-signal-surface);
-    box-shadow: var(--signal-shadow-raised);
-  }
-
-  .signal-settings-section--budget {
-    max-inline-size: none;
   }
 
   .signal-settings-budget-copy {
@@ -5362,14 +5190,6 @@
     margin: 0;
     font-size: var(--signal-type-label);
     font-variant-numeric: tabular-nums;
-  }
-
-  .signal-settings-section > h2 {
-    scroll-margin-block-start: calc(var(--signal-workspace-header-height) + var(--signal-space-20));
-    margin-block-end: var(--signal-space-5);
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-section);
-    line-height: var(--signal-line-section);
   }
 
   .signal-settings-technical {
@@ -7781,16 +7601,9 @@
       gap: var(--signal-rhythm-related-compact);
     }
 
-    .signal-settings-stack {
-      gap: var(--signal-rhythm-section-compact);
-    }
-
     .signal-dialog > header,
     .signal-dialog__body,
-    .signal-dialog > footer,
-    .signal-task-sheet__header,
-    .signal-task-sheet__body,
-    .signal-task-sheet__footer {
+    .signal-dialog > footer {
       padding: var(--signal-space-5);
     }
   }
@@ -7812,10 +7625,6 @@
   }
 
   @media (max-width: 1023px) {
-
-    .signal-settings-section > h2 {
-      scroll-margin-block-start: calc(var(--signal-workspace-header-height) + var(--signal-space-20));
-    }
 
     .signal-desk {
       overflow: hidden;
@@ -7840,14 +7649,6 @@
   }
 
   @media (max-width: 767px) {
-
-    .signal-settings-section > h2 {
-      scroll-margin-block-start: calc(
-        var(--signal-workspace-header-height)
-        + var(--signal-space-24)
-        + var(--signal-space-6)
-      );
-    }
 
     .signal-queue-tabs {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -10328,5 +10129,571 @@
     .signal-process-stepper__step[data-state="current"] .signal-process-stepper__marker {
       border-color: Highlight;
     }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   V-107 form and note parts. Task dialogs, Settings, History and the
+   comparison panels share these instead of carrying their own utilities.
+   ------------------------------------------------------------------------- */
+@layer components {
+  /* ---- Text roles ---- */
+  .signal-text-body {
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-text-label {
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-label);
+  }
+
+  /* Weight only: the colour follows the note or row it sits in. */
+  .signal-text-strong {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-text-title {
+    margin: 0;
+    color: var(--color-signal-ink);
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-body-lg);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+  }
+
+  /* Help and limitation text stays at label size: it is often the most
+     important text beside a control. */
+  .signal-text-help {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-text-overline {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+    letter-spacing: var(--signal-tracking-label);
+    line-height: var(--signal-line-meta);
+    text-transform: uppercase;
+  }
+
+  .signal-text-error {
+    color: var(--color-signal-not-ready-text);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-text-warning {
+    color: var(--color-signal-warning-text);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-text-success {
+    color: var(--color-signal-ready-text);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-text-info {
+    color: var(--color-signal-review-text);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-body);
+  }
+
+  /* A button or link that reads as a link inside running text. */
+  .signal-link-button {
+    inline-size: fit-content;
+    min-block-size: var(--signal-space-5);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-1);
+    border: 0;
+    border-radius: var(--signal-radius-compact);
+    padding: 0;
+    background: transparent;
+    color: var(--color-signal-link);
+    font: inherit;
+    font-weight: var(--signal-weight-semibold);
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: var(--signal-link-underline-offset);
+    cursor: pointer;
+  }
+
+  .signal-link-button:hover {
+    color: var(--color-signal-link-hover);
+  }
+
+  .signal-link-button:disabled {
+    color: var(--color-signal-ink-muted);
+    cursor: not-allowed;
+  }
+
+  /* ---- Layout helpers beside the flow classes ---- */
+  .signal-stack {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .signal-inline-row {
+    min-inline-size: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-inline-row--start {
+    align-items: flex-start;
+  }
+
+  .signal-inline-row--between {
+    justify-content: space-between;
+  }
+
+  .signal-inline-row--end {
+    justify-content: flex-end;
+  }
+
+  .signal-inline-row--nowrap {
+    flex-wrap: nowrap;
+  }
+
+  .signal-min-0 {
+    min-inline-size: 0;
+  }
+
+  .signal-grow {
+    min-inline-size: 0;
+    flex: 1 1 0;
+  }
+
+  .signal-no-shrink {
+    flex: none;
+  }
+
+  .signal-fit {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+  }
+
+  .signal-self-start {
+    align-self: flex-start;
+    justify-self: start;
+  }
+
+  .signal-end {
+    justify-self: end;
+    text-align: end;
+  }
+
+  .signal-truncate {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .signal-wrap {
+    overflow-wrap: anywhere;
+  }
+
+  .signal-nowrap {
+    white-space: nowrap;
+  }
+
+  .signal-contents {
+    display: contents;
+  }
+
+  .signal-gap-before {
+    margin-block-start: var(--signal-space-3);
+  }
+
+  .signal-gap-after {
+    margin-block-end: var(--signal-space-3);
+  }
+
+  .signal-pad {
+    padding: var(--signal-space-4);
+  }
+
+  .signal-bullets {
+    display: grid;
+    gap: var(--signal-space-1);
+    margin: 0;
+    padding-inline-start: var(--signal-space-5);
+    list-style: disc;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .signal-spin {
+      animation: signal-spin var(--signal-motion-slow) linear infinite;
+    }
+  }
+
+  /* ---- Field ---- */
+  .signal-input {
+    min-block-size: var(--signal-control-height);
+    inline-size: 100%;
+    max-inline-size: 100%;
+    border: var(--signal-border-emphasis) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-2) var(--signal-space-3);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    font: inherit;
+    font-size: var(--signal-type-body);
+  }
+
+  .signal-input--auto {
+    inline-size: auto;
+  }
+
+  .signal-input:disabled {
+    border-color: var(--color-signal-border);
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-muted);
+  }
+
+  .signal-input[aria-invalid="true"],
+  .signal-input[data-invalid="true"] {
+    border-color: var(--color-signal-not-ready-text);
+    box-shadow: inset var(--signal-border-error-rail) 0 0 var(--color-signal-not-ready-text);
+  }
+
+  /* ---- Note: a boxed line of status or context, quieter than an Alert ---- */
+  .signal-note {
+    min-inline-size: 0;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-3) var(--signal-space-4);
+    background: var(--color-signal-canvas);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-body);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-note--surface {
+    background: var(--color-signal-surface);
+  }
+
+  .signal-note--neutral {
+    border-color: transparent;
+    background: var(--color-signal-neutral-bg);
+    color: var(--color-signal-neutral-text);
+  }
+
+  .signal-note--info {
+    border-color: transparent;
+    background: var(--color-signal-review-bg);
+    color: var(--color-signal-review-text);
+  }
+
+  .signal-note--success {
+    border-color: transparent;
+    background: var(--color-signal-ready-bg);
+    color: var(--color-signal-ready-text);
+  }
+
+  .signal-note--warning {
+    border-color: var(--color-signal-warning-text);
+    background: var(--color-signal-warning-bg);
+    color: var(--color-signal-warning-text);
+  }
+
+  .signal-note--caution {
+    border-color: transparent;
+    background: var(--color-signal-conditional-bg);
+    color: var(--color-signal-conditional-text);
+  }
+
+  .signal-note--error {
+    border-color: var(--color-signal-not-ready-text);
+    background: var(--color-signal-not-ready-bg);
+    color: var(--color-signal-not-ready-text);
+  }
+
+  /* ---- Plain list rows inside a note or panel ---- */
+  .signal-row-list {
+    display: flex;
+    flex-direction: column;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface);
+  }
+
+  .signal-row {
+    min-block-size: var(--signal-control-height);
+    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--signal-space-3);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-2) var(--signal-space-3);
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-row--start {
+    align-items: flex-start;
+  }
+
+  .signal-row:last-child {
+    border-block-end: 0;
+  }
+
+  .signal-row-head {
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-2) var(--signal-space-3);
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+  }
+}
+
+@keyframes signal-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@layer components {
+  /* A label that acts as the file button cannot take the disabled attribute. */
+  .signal-button.is-disabled {
+    border-color: var(--color-signal-border);
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-muted);
+    cursor: not-allowed;
+  }
+
+  .signal-note--scroll {
+    max-block-size: var(--signal-space-24);
+    overflow-y: auto;
+  }
+
+  .signal-divided {
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+
+  /* ---- Row grid: a table drawn with rows of three aligned cells ---- */
+  .signal-data-grid {
+    overflow: auto;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    background: var(--color-signal-surface);
+  }
+
+  .signal-data-grid__row {
+    display: grid;
+    grid-template-columns: var(--signal-fact-row-label-min) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--signal-space-3);
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-3) var(--signal-space-4);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-data-grid__row--head {
+    border-block-start: 0;
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-data-grid__row--group {
+    background: var(--color-signal-canvas);
+  }
+
+  .signal-data-grid__row--nested {
+    padding-inline-start: var(--signal-space-8);
+  }
+
+  @media (max-width: 767px) {
+    .signal-data-grid__row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--signal-space-1);
+    }
+  }
+
+  /* ---- SectionNav: the sections of one long page ---- */
+  .signal-section-nav {
+    position: sticky;
+    inset-block-start: calc(var(--signal-workspace-header-height) + var(--signal-space-5));
+    align-self: start;
+  }
+
+  .signal-section-nav ul {
+    display: grid;
+    gap: var(--signal-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-section-nav a {
+    min-block-size: var(--signal-control-height);
+    display: flex;
+    align-items: center;
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-2) var(--signal-space-3);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-label);
+    text-decoration: none;
+  }
+
+  .signal-section-nav a:hover {
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink);
+  }
+
+  .signal-section-nav a[aria-current="location"] {
+    box-shadow: inset var(--signal-space-1) 0 0 var(--color-signal-brand);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  /* ---- Settings ---- */
+  .signal-settings__layout {
+    display: grid;
+    grid-template-columns: var(--signal-section-nav-width) minmax(0, var(--signal-dialog-wide-width));
+    align-items: start;
+    gap: var(--signal-rhythm-related);
+  }
+
+  .signal-settings__sections {
+    min-inline-size: 0;
+  }
+
+  .signal-settings-section .signal-panel__title {
+    scroll-margin-block-start: calc(var(--signal-workspace-header-height) + var(--signal-space-5));
+  }
+
+  .signal-settings-meter {
+    max-inline-size: var(--signal-form-width);
+  }
+
+  .signal-settings-section .signal-input {
+    max-inline-size: var(--signal-form-width);
+  }
+
+  @media (max-width: 767px) {
+    .signal-settings__layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .signal-section-nav {
+      position: static;
+    }
+  }
+
+  /* ---- Introduction tour ---- */
+  .signal-coachmark {
+    position: fixed;
+    z-index: var(--signal-z-toast);
+    inline-size: var(--signal-case-rail-width);
+    max-inline-size: calc(100% - var(--signal-space-6));
+    min-block-size: 0;
+    overflow-y: auto;
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-space-4);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    box-shadow: var(--signal-shadow-modal);
+  }
+
+  /* The spotlight says "look here": foundation ink, never a status colour. */
+  .signal-coachmark__spotlight {
+    position: fixed;
+    z-index: var(--signal-z-toast);
+    border-radius: var(--signal-radius-panel);
+    box-shadow:
+      0 0 0 var(--signal-space-1) var(--color-signal-surface),
+      0 0 0 var(--signal-space-2) var(--color-signal-foundation),
+      0 0 0 calc(2 * var(--signal-workbench-width)) var(--color-signal-scrim);
+    pointer-events: none;
+  }
+
+  .signal-coachmark__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--signal-z-toast);
+    background: var(--color-signal-scrim);
+    pointer-events: none;
+  }
+
+  .signal-coachmark__dots {
+    display: flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-coachmark__dots i {
+    inline-size: var(--signal-space-2);
+    block-size: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-surface);
+  }
+
+  .signal-coachmark__dots i[data-state="past"] {
+    background: var(--color-signal-border-strong);
+  }
+
+  .signal-coachmark__dots i[data-state="current"] {
+    inline-size: var(--signal-space-4);
+    border-color: var(--color-signal-foundation);
+    background: var(--color-signal-foundation);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .signal-coachmark__spotlight {
+      transition-property: top, left, width, height;
+      transition-duration: var(--signal-motion-base);
+      transition-timing-function: var(--signal-motion-ease);
+    }
+  }
+
+  /* ---- Word source reader ---- */
+  .signal-docx-text {
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    text-align: start;
+  }
+
+  .signal-docx-text--heading {
+    font-size: var(--signal-type-body-lg);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-docx-popover {
+    position: fixed;
+    z-index: var(--signal-z-popover);
+    max-inline-size: var(--signal-case-rail-width);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-3);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    box-shadow: var(--signal-shadow-floating);
+    pointer-events: none;
   }
 }

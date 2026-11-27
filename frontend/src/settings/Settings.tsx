@@ -19,8 +19,11 @@ import {
 import { useQuota } from "../api/useQuota";
 import { ApiError } from "../api/client";
 import type { ModelQuotaStatus } from "../api/types";
-import { StatusPill } from "../components/StatusPill";
-import { cx } from "../ui/cx";
+import { MeterBar } from "../ui/MeterBar";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
+import { SectionNav } from "../ui/SectionNav";
+import { StatusChip } from "../ui/StatusChip";
 import { useChangePassword, useMe } from "../auth/useAuth";
 import { useAuthOwner } from "../auth/queryOwner";
 import { quotaRemaining } from "../domain/quotaTone";
@@ -32,27 +35,28 @@ function SectionCard({
   headingId,
   title,
   children,
-  budget = false,
-  wide = false,
 }: {
   headingId: string;
   title: string;
   children: ReactNode;
-  budget?: boolean;
-  wide?: boolean;
 }) {
+  // Every section is one panel of the same width; the heading is the target
+  // of the section list and of links from elsewhere (the budget meter).
   return (
-    <section
-      aria-labelledby={headingId}
-      className={cx("signal-settings-section rounded-lg border border-border bg-panel p-4 shadow-sm sm:p-5", budget && "signal-settings-section--budget", wide && "signal-settings-section--wide")}
-    >
-      <h2 id={headingId} tabIndex={-1} className="text-md mb-3 font-bold text-ink">
-        {title}
-      </h2>
+    <Panel title={title} headingId={headingId} headingFocusable flow="none" className="signal-settings-section">
       {children}
-    </section>
+    </Panel>
   );
 }
+
+// Section ids are the anchors other screens link to, so they stay as they are.
+const SETTINGS_SECTIONS = [
+  { id: "profile-heading", label: "Profile" },
+  { id: "password-heading", label: "Password" },
+  { id: "api-key-heading", label: "Personal Gemini key" },
+  { id: "quota-heading", label: "Local AI budget" },
+  { id: "transparency-heading", label: "Review rules and technical record" },
+] as const;
 
 function focusSettingsSection(event: ReactMouseEvent<HTMLAnchorElement>) {
   event.preventDefault();
@@ -69,18 +73,18 @@ function ProfileSection() {
   const { data: me } = useMe();
   if (!me) return null;
   return (
-    <SectionCard headingId="profile-heading" title="Profile" wide>
-      <dl className="signal-settings-profile-facts text-sm">
+    <SectionCard headingId="profile-heading" title="Profile">
+      <dl className="signal-settings-profile-facts signal-text-body">
         <div>
-          <dt className="text-ink-tertiary">Display name</dt>
-          <dd className="text-ink">{me.display_name}</dd>
+          <dt className="signal-text-help">Display name</dt>
+          <dd className="signal-text-body">{me.display_name}</dd>
         </div>
         <div>
-          <dt className="text-ink-tertiary">Email</dt>
-          <dd className="text-ink">{me.email}</dd>
+          <dt className="signal-text-help">Email</dt>
+          <dd className="signal-text-body">{me.email}</dd>
         </div>
       </dl>
-      <p className="mt-3 text-xs text-ink-tertiary">
+      <p className="signal-text-help signal-gap-before">
         Neither is editable yet. Contact your administrator if either needs to change.
       </p>
     </SectionCard>
@@ -160,12 +164,12 @@ function PasswordSection() {
 
   return (
     <SectionCard headingId="password-heading" title="Change password">
-      <p role="status" aria-live="polite" className="sr-only">
+      <p role="status" aria-live="polite" className="signal-visually-hidden">
         {success ? "Password changed." : ""}
       </p>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-ink">Current password</span>
+      <form onSubmit={handleSubmit} className="signal-copy-flow">
+        <label className="signal-attached-flow">
+          <span className="signal-text-label">Current password</span>
           <input
             ref={currentRef}
             type="password"
@@ -177,20 +181,17 @@ function PasswordSection() {
             }}
             aria-invalid={currentMissing ? "true" : undefined}
             aria-describedby={currentMissing ? "current-password-err" : undefined}
-            className={cx(
-              "h-11 rounded-md border px-3 text-base text-ink",
-              currentMissing ? "border-2 border-status-attention-text" : "border-border-input",
-            )}
+            className="signal-input"
           />
         </label>
         {currentMissing && (
-          <p id="current-password-err" className="text-sm text-status-attention-text">
+          <p id="current-password-err" className="signal-text-warning">
             Enter your current password.
           </p>
         )}
 
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-ink">New password</span>
+        <label className="signal-attached-flow">
+          <span className="signal-text-label">New password</span>
           <input
             ref={nextRef}
             type="password"
@@ -202,20 +203,17 @@ function PasswordSection() {
             }}
             aria-invalid={nextTooShort ? "true" : undefined}
             aria-describedby={nextTooShort ? "new-password-err" : undefined}
-            className={cx(
-              "h-11 rounded-md border px-3 text-base text-ink",
-              nextTooShort ? "border-2 border-status-attention-text" : "border-border-input",
-            )}
+            className="signal-input"
           />
         </label>
         {nextTooShort && (
-          <p id="new-password-err" className="text-sm text-status-attention-text">
+          <p id="new-password-err" className="signal-text-warning">
             Use at least {PASSWORD_MIN_LENGTH} characters.
           </p>
         )}
 
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-ink">Confirm new password</span>
+        <label className="signal-attached-flow">
+          <span className="signal-text-label">Confirm new password</span>
           <input
             ref={confirmRef}
             type="password"
@@ -227,33 +225,30 @@ function PasswordSection() {
             }}
             aria-invalid={confirmMismatch ? "true" : undefined}
             aria-describedby={confirmMismatch ? "confirm-password-err" : undefined}
-            className={cx(
-              "h-11 rounded-md border px-3 text-base text-ink",
-              confirmMismatch ? "border-2 border-status-attention-text" : "border-border-input",
-            )}
+            className="signal-input"
           />
         </label>
         {confirmMismatch && (
-          <p id="confirm-password-err" className="text-sm text-status-attention-text">
+          <p id="confirm-password-err" className="signal-text-warning">
             This doesn't match the new password above.
           </p>
         )}
 
         {serverError && (
-          <p ref={errorRef} role="alert" tabIndex={-1} className="text-sm font-medium text-danger">
-            <span className="sr-only">Error: </span>
+          <p ref={errorRef} role="alert" tabIndex={-1} className="signal-text-error">
+            <span className="signal-visually-hidden">Error: </span>
             {serverError}
           </p>
         )}
         {success && (
-          <p className="text-sm font-medium text-status-success-text">Password changed.</p>
+          <p className="signal-text-success">Password changed.</p>
         )}
 
         <button
           type="submit"
           disabled={change.isPending}
           aria-busy={change.isPending ? "true" : undefined}
-          className="flex h-11 items-center justify-center self-start rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-60"
+          className="signal-button signal-button--primary signal-self-start"
         >
           {change.isPending ? "Changing password." : "Change password"}
         </button>
@@ -316,7 +311,7 @@ function ApiKeySection() {
   if (isPending) {
     return (
       <SectionCard headingId="api-key-heading" title="Personal Gemini key">
-        <div role="status" aria-live="polite" aria-busy="true" className="text-sm text-ink-tertiary">
+        <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
           Loading your API key settings…
         </div>
       </SectionCard>
@@ -327,10 +322,10 @@ function ApiKeySection() {
       <SectionCard headingId="api-key-heading" title="Personal Gemini key">
         <div
           role="alert"
-          className="rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text"
+          className="signal-note signal-note--warning"
         >
           Could not load your API key settings.{" "}
-          <button type="button" onClick={() => refetch()} className="underline">
+          <button type="button" onClick={() => refetch()} className="signal-link-button">
             Try again
           </button>
           .
@@ -344,10 +339,10 @@ function ApiKeySection() {
   if (!byok_available) {
     return (
       <SectionCard headingId="api-key-heading" title="Personal Gemini key">
-        <p className="text-sm text-ink-secondary">
+        <p className="signal-text-help">
           A personal Gemini key can be used for future AI requests when this deployment supports it. Adding a key does not guarantee additional capacity. Available capacity depends on the provider's project limits.
         </p>
-        <p className="mt-3 rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text">
+        <p className="signal-note signal-note--warning signal-gap-before">
           Personal API keys are not available on this deployment. You can still review available results and record your own judgments. Ask the deployment administrator if AI configuration is needed.
         </p>
       </SectionCard>
@@ -401,10 +396,10 @@ function ApiKeySection() {
   if (has_own_api_key) {
     return (
       <SectionCard headingId="api-key-heading" title="Personal Gemini key">
-        <p ref={configuredRef} tabIndex={-1} className="text-sm text-ink">
+        <p ref={configuredRef} tabIndex={-1} className="signal-text-body">
           A personal Gemini key is saved for this account. Future AI requests can use it when it can be read and is accepted by the service. Available capacity depends on the provider's project limits.
         </p>
-        <p role="status" aria-live="polite" className="sr-only">
+        <p role="status" aria-live="polite" className="signal-visually-hidden">
           {announcement}
         </p>
 
@@ -413,9 +408,9 @@ function ApiKeySection() {
             ref={errorRef}
             role="alert"
             tabIndex={-1}
-            className="mt-2 text-sm font-medium text-danger"
+            className="signal-text-error signal-gap-before"
           >
-            <span className="sr-only">Error: </span>
+            <span className="signal-visually-hidden">Error: </span>
             {serverError}
           </p>
         )}
@@ -425,11 +420,11 @@ function ApiKeySection() {
           onClick={handleDelete}
           disabled={removing}
           aria-busy={removing ? "true" : undefined}
-          className="mt-3 flex h-11 items-center justify-center self-start rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg disabled:opacity-60"
+          className="signal-button signal-button--secondary signal-self-start signal-gap-before"
         >
           {removing ? "Removing." : "Remove key"}
         </button>
-        <p className="mt-1.5 text-xs text-ink-tertiary">
+        <p className="signal-text-help signal-gap-before">
           Removing your key removes its saved configuration from your account. It does not cancel checks that are already running or re-run existing checks. Shared AI configuration can be used if it is available. You can add a personal key again later.
         </p>
       </SectionCard>
@@ -438,29 +433,29 @@ function ApiKeySection() {
 
   return (
     <SectionCard headingId="api-key-heading" title="Personal Gemini key">
-      <p className="text-sm text-ink-secondary">
+      <p className="signal-text-help">
         You can save a personal Gemini key for future AI requests. Adding a key does not guarantee additional capacity. Available capacity depends on the provider's project limits.
       </p>
-      <p className="mt-1 text-sm text-ink-secondary">
+      <p className="signal-text-help signal-gap-before">
         Adding a key is optional. Shared AI configuration can be used if it is available. You can review available results and record your own judgments without adding a key. Saving or removing a key does not re-run existing checks.
       </p>
       <a
         href="https://aistudio.google.com/app/apikey"
         target="_blank"
         rel="noopener noreferrer"
-        className="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-link underline hover:text-link-hover"
+        className="signal-link-button signal-inline-row signal-gap-before"
       >
         Open Google AI Studio
-        <span className="sr-only"> (opens in a new tab)</span>
+        <span className="signal-visually-hidden"> (opens in a new tab)</span>
       </a>
 
-      <p role="status" aria-live="polite" className="sr-only">
+      <p role="status" aria-live="polite" className="signal-visually-hidden">
         {announcement}
       </p>
 
-      <form onSubmit={handleSubmit} className="mt-3 flex flex-col gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-ink">Gemini API key</span>
+      <form onSubmit={handleSubmit} className="signal-copy-flow signal-gap-before">
+        <label className="signal-attached-flow">
+          <span className="signal-text-label">Gemini API key</span>
           <input
             ref={keyInputRef}
             type="password"
@@ -472,21 +467,18 @@ function ApiKeySection() {
             }}
             aria-invalid={emptyOnSubmit ? "true" : undefined}
             aria-describedby={emptyOnSubmit ? "api-key-err" : undefined}
-            className={cx(
-              "h-11 rounded-md border px-3 text-base text-ink",
-              emptyOnSubmit ? "border-2 border-status-attention-text" : "border-border-input",
-            )}
+            className="signal-input"
           />
         </label>
         {emptyOnSubmit && (
-          <p id="api-key-err" className="text-sm text-status-attention-text">
+          <p id="api-key-err" className="signal-text-warning">
             Paste your Gemini API key.
           </p>
         )}
 
         {serverError && (
-          <p ref={errorRef} role="alert" tabIndex={-1} className="text-sm font-medium text-danger">
-            <span className="sr-only">Error: </span>
+          <p ref={errorRef} role="alert" tabIndex={-1} className="signal-text-error">
+            <span className="signal-visually-hidden">Error: </span>
             {serverError}
           </p>
         )}
@@ -495,7 +487,7 @@ function ApiKeySection() {
           type="submit"
           disabled={saving}
           aria-busy={saving ? "true" : undefined}
-          className="flex h-11 items-center justify-center self-start rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-60"
+          className="signal-button signal-button--primary signal-self-start"
         >
           {saving ? "Validating key." : "Save key"}
         </button>
@@ -507,7 +499,7 @@ function ApiKeySection() {
 type AISetup = "configured" | "unavailable" | "unknown" | "test";
 
 function ModelLocalBudgetPill({ model }: { model: ModelQuotaStatus }) {
-  return <span className="signal-model-local-status"><StatusPill tone={model.exhausted ? "attention" : "neutral"}>{model.exhausted ? "Limit reached" : "Below limit"}</StatusPill></span>;
+  return <span className="signal-model-local-status"><StatusChip tone={model.exhausted ? "warning" : "neutral"}>{model.exhausted ? "Limit reached" : "Below limit"}</StatusChip></span>;
 }
 
 function ModelRow({ model }: { model: ModelQuotaStatus }) {
@@ -562,7 +554,7 @@ function ModelCapacityTable({ models }: { models: ModelQuotaStatus[] }) {
           <tbody>{models.map((model) => <ModelRow key={model.model} model={model} />)}</tbody>
         </table>
       </div>
-      {overflows && <p id={helpId} className="mt-2 text-xs text-ink-secondary">Scroll across to see all model details.</p>}
+      {overflows && <p id={helpId} className="signal-text-help signal-gap-before">Scroll across to see all model details.</p>}
     </div>
   );
 }
@@ -572,8 +564,8 @@ function QuotaSection() {
 
   if (isPending) {
     return (
-      <SectionCard headingId="quota-heading" title="Local AI budget" budget wide>
-        <div role="status" aria-live="polite" aria-busy="true" className="text-sm text-ink-tertiary">
+      <SectionCard headingId="quota-heading" title="Local AI budget">
+        <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
           Loading local AI budget...
         </div>
       </SectionCard>
@@ -581,13 +573,13 @@ function QuotaSection() {
   }
   if (isError || !quota) {
     return (
-      <SectionCard headingId="quota-heading" title="Local AI budget" budget wide>
+      <SectionCard headingId="quota-heading" title="Local AI budget">
         <div
           role="alert"
-          className="rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text"
+          className="signal-note signal-note--warning"
         >
           Could not load the local AI budget right now.{" "}
-          <button type="button" onClick={() => refetch()} className="underline">
+          <button type="button" onClick={() => refetch()} className="signal-link-button">
             Try again
           </button>
           .
@@ -596,21 +588,20 @@ function QuotaSection() {
     );
   }
 
-  const { remainingPct, tone } = quotaRemaining(quota.calls_used, quota.daily_limit);
-  const fillColor = `var(--color-status-${tone}-text)`;
+  const { remainingPct } = quotaRemaining(quota.calls_used, quota.daily_limit);
   const setup: AISetup = quota.mode === "fake" ? "test" : quota.key_state === "configured"
     ? "configured" : quota.key_state === "unavailable" ? "unavailable" : "unknown";
 
   return (
-    <SectionCard headingId="quota-heading" title="Local AI budget" budget wide>
-      <div className="signal-settings-budget-copy flex flex-col gap-2">
+    <SectionCard headingId="quota-heading" title="Local AI budget">
+      <div className="signal-settings-budget-copy signal-attached-flow">
         {quota.mode === "live" && (
-          <StatusPill tone={quota.key_source === "own" ? "success" : "neutral"}>
+          <StatusChip tone={quota.key_source === "own" ? "success" : "neutral"}>
             {quota.key_source === "own" ? "Quota record: personal key" : "Quota record: shared key"}
-          </StatusPill>
+          </StatusChip>
         )}
         {quota.mode === "fake" && (
-          <p className="text-xs font-medium text-status-caution-text">
+          <p className="signal-text-warning">
             Test mode is active. These budget figures do not represent live provider usage.
           </p>
         )}
@@ -620,46 +611,37 @@ function QuotaSection() {
         </div>}
         {setup === "configured" && <p role="status">AI configuration found. Provider access has not been verified.</p>}
         {setup === "unknown" && <p role="status">AI setup status is unknown. These local budget records do not establish whether AI requests can run.</p>}
-        {(setup === "configured" || setup === "test") && <div
-          aria-hidden="true"
-          className="h-2 w-full max-w-xs overflow-hidden rounded-full"
-          style={{ backgroundColor: "var(--color-neutral-150)" }}
-        >
-          <span
-            className="block h-full rounded-full"
-            style={{ width: `${remainingPct}%`, backgroundColor: fillColor }}
-          />
-        </div>}
-        <p className="text-sm text-ink">
+        {(setup === "configured" || setup === "test") && <MeterBar value={remainingPct} max={100} className="signal-settings-meter" />}
+        <p className="signal-text-body">
           {setup === "unavailable" || setup === "unknown" ? "Remaining budget in this local record" : "Remaining local request budget"}: {quota.calls_remaining}
         </p>
         <p>Configured daily limit: {quota.daily_limit}</p>
         <p>Recorded local budget: {quota.recorded_budget_debits ?? quota.calls_used}</p>
         <p>These are configured limits and local budget records. Provider allowance and current availability are not verified here.</p>
         <p>Recorded local budget can include a closed limit after a provider limit response. It is not an exact count of API requests.</p>
-        <p className="text-sm text-ink-tertiary">
+        <p className="signal-text-help">
           Local budget resets {new Date(quota.reset_at).toLocaleString()}
         </p>
-        <p className="text-sm text-ink-tertiary">
+        <p className="signal-text-help">
           Cached responses reused today: {quota.cache_hits_today}
         </p>
       </div>
 
       {quota.models && quota.models.length > 0 && (
-        <div className="mt-4">
+        <div className="signal-gap-before">
 
           <ModelCapacityTable models={quota.models} />
-          {quota.models.filter((model) => (model.historical_budget_debits ?? 0) > 0).map((model) => <p key={model.model} className="signal-settings-budget-copy mt-2 text-sm text-ink-secondary wrap-anywhere">
+          {quota.models.filter((model) => (model.historical_budget_debits ?? 0) > 0).map((model) => <p key={model.model} className="signal-settings-budget-copy signal-text-help signal-wrap signal-gap-before">
             Requested model {model.model} includes {model.historical_budget_debits} recorded budget debits from earlier identifiers: {model.budget_aliases?.join(", ")}. The remaining local budget includes a conservative reservation for earlier model records. A reservation is a local safety measure, not a count of additional API requests.
           </p>)}
         </div>
       )}
       {quota.models?.length === 0 && <p>No models are currently configured for new requests.</p>}
-      {!!quota.legacy_models?.length && <section className="mt-4" aria-label="Earlier model records for this budget day">
-        <h3 className="font-semibold">Earlier model records for this budget day</h3>
+      {!!quota.legacy_models?.length && <section className="signal-gap-before" aria-label="Earlier model records for this budget day">
+        <h3 className="signal-text-strong">Earlier model records for this budget day</h3>
         <p>These requested model identifiers are no longer used for new requests. Their saved budget and cache records remain available.</p>
-        <ul className="mt-2 flex flex-col gap-2">{quota.legacy_models.map((record) => <li key={record.model} className="rounded-md border border-border p-3 text-sm">
-          <h4 className="font-medium wrap-anywhere">{record.model}</h4><p>No longer configured</p>
+        <ul className="signal-attached-flow signal-gap-before">{quota.legacy_models.map((record) => <li key={record.model} className="signal-note signal-note--surface">
+          <h4 className="signal-text-label signal-wrap">{record.model}</h4><p>No longer configured</p>
           <p>Recorded local budget: {record.recorded_budget_debits} · Cached responses reused: {record.cache_hits_today}</p>
           {record.budget_model && <p>Included in the local budget for requested model {record.budget_model}.</p>}
         </li>)}</ul>
@@ -673,8 +655,8 @@ function TransparencySection() {
 
   if (isLoading) {
     return (
-      <SectionCard headingId="transparency-heading" title="Review rules and technical record" wide>
-        <div role="status" aria-live="polite" aria-busy="true" className="text-sm text-ink-tertiary">
+      <SectionCard headingId="transparency-heading" title="Review rules and technical record">
+        <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
           Loading scoring configuration…
         </div>
       </SectionCard>
@@ -682,13 +664,13 @@ function TransparencySection() {
   }
   if (isError || !data) {
     return (
-      <SectionCard headingId="transparency-heading" title="Review rules and technical record" wide>
+      <SectionCard headingId="transparency-heading" title="Review rules and technical record">
         <div
           role="alert"
-          className="rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text"
+          className="signal-note signal-note--warning"
         >
           Could not load scoring configuration.{" "}
-          <button type="button" onClick={() => refetch()} className="underline">
+          <button type="button" onClick={() => refetch()} className="signal-link-button">
             Try again
           </button>
           .
@@ -699,18 +681,18 @@ function TransparencySection() {
 
   const { thresholds, prompt_versions } = data;
   return (
-    <SectionCard headingId="transparency-heading" title="Review rules and technical record" wide>
-      <div className="flex flex-col gap-4 text-sm">
+    <SectionCard headingId="transparency-heading" title="Review rules and technical record">
+      <div className="signal-text-body signal-copy-flow">
         <div>
-          <h3 className="font-semibold text-ink">Readiness bands</h3>
-          <ul className="mt-1 list-disc pl-5 text-ink-secondary">
+          <h3 className="signal-text-strong">Readiness bands</h3>
+          <ul className="signal-text-help signal-bullets signal-gap-before">
             <li>Ready: the recorded evidence supports proceeding to instructor decision.</li>
             <li>Conditionally Ready: material revisions or instructor review remain.</li>
             <li>Not Ready: the recorded criteria show substantial unresolved gaps.</li>
             <li>Needs Review: VERIDICAL could not settle one or more criteria.</li>
           </ul>
           {!thresholds.editable && (
-            <p className="mt-2 text-xs text-ink-tertiary">
+            <p className="signal-text-help signal-gap-before">
               These thresholds are fixed for every instructor right now. Instructor-specific
               thresholds are a planned feature, held back until they can be reviewed. Letting
               readiness cutoffs vary silently between sections is exactly the kind of
@@ -720,8 +702,8 @@ function TransparencySection() {
         </div>
 
         <div>
-          <h3 className="font-semibold text-ink">Instructor escalation</h3>
-          <p className="mt-1 text-ink-secondary">
+          <h3 className="signal-text-strong">Instructor escalation</h3>
+          <p className="signal-text-help signal-gap-before">
             A criterion comes to you when VERIDICAL cannot record a sufficiently reliable outcome.
             Unavailable grading is not treated as passed.
           </p>
@@ -738,22 +720,22 @@ function TransparencySection() {
         </details>
 
         <div>
-          <h3 className="font-semibold text-ink">Models and prompts recorded for your manuscripts</h3>
-          <p className="mt-1 text-xs text-ink-tertiary">
+          <h3 className="signal-text-strong">Models and prompts recorded for your manuscripts</h3>
+          <p className="signal-text-help signal-gap-before">
             Latest recorded use for each check type, from manuscripts owned by your account.
             Activity without a manuscript ownership link, including format-upload calls, is not included.
           </p>
           {prompt_versions.length === 0 ? (
-            <p className="mt-2 text-ink-secondary">
+            <p className="signal-text-help signal-gap-before">
               No attributable model activity is available for your manuscripts yet.
               This does not mean no AI calls have occurred.
             </p>
           ) : (
-            <ul className="mt-2 flex flex-col gap-2">
+            <ul className="signal-attached-flow signal-gap-before">
               {prompt_versions.map((p) => (
-                <li key={p.prompt_type} className="rounded-md border border-border p-2.5 text-xs">
-                  <span className="font-medium text-ink">{p.prompt_type}</span>
-                  <span className="text-ink-tertiary">
+                <li key={p.prompt_type} className="signal-note signal-note--surface">
+                  <span className="signal-text-label">{p.prompt_type}</span>
+                  <span className="signal-text-help">
                     {" "}
                     · Requested model: {p.requested_model ?? p.model} · prompt v{p.prompt_version.replace(/^v/, "")} · Last recorded{" "}
                     {new Date(p.observed_at).toLocaleString()}
@@ -776,16 +758,16 @@ export function SettingsPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-settings">
-      <header className="signal-route-header">
-        <div><p className="signal-eyebrow">Workspace utility</p><h1 ref={headingRef} tabIndex={-1}>Workspace settings</h1><p className="signal-route-header__intro">Manage account access, local AI budget, review rules, and technical records.</p></div>
-      </header>
-      <nav aria-label="Settings sections" className="signal-settings-nav"><span className="signal-settings-nav__label" aria-hidden="true">Jump to</span><a href="#profile-heading" onClick={focusSettingsSection}>Profile</a><a href="#api-key-heading" onClick={focusSettingsSection}>Personal Gemini key</a><a href="#quota-heading" onClick={focusSettingsSection}>Local AI budget</a><a href="#transparency-heading" onClick={focusSettingsSection}>Review rules and technical record</a></nav>
-      <div className="signal-settings-stack signal-page-flow">
-        <ProfileSection />
-        <PasswordSection />
-        <ApiKeySection />
-        <QuotaSection />
-        <TransparencySection />
+      <PageHeader title="Settings" headingRef={headingRef} />
+      <div className="signal-settings__layout">
+        <SectionNav items={SETTINGS_SECTIONS} onNavigate={focusSettingsSection} />
+        <div className="signal-settings__sections signal-section-flow">
+          <ProfileSection />
+          <PasswordSection />
+          <ApiKeySection />
+          <QuotaSection />
+          <TransparencySection />
+        </div>
       </div>
     </div>
   );

@@ -258,7 +258,7 @@ function OwnDetails({ item }: { item: LibraryItemOut }) {
           </Button>
         )}
       </div>
-      <p role="status" className={savedNotice ? "signal-field-hint" : "sr-only"}>{savedNotice ? "Details saved." : ""}</p>
+      <p role="status" className={savedNotice ? "signal-field-hint" : "signal-visually-hidden"}>{savedNotice ? "Details saved." : ""}</p>
       {editing ? (
         <DetailsEditor item={item} onDone={finishEditing} />
       ) : (

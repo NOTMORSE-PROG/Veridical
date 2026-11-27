@@ -35,25 +35,13 @@ function CloseIcon() {
 // rather than inventing a second visual language for one idea.
 function StepDots({ current, total }: { current: number; total: number }) {
   return (
-    <div className="flex items-center gap-1.5" aria-hidden="true">
+    <div className="signal-coachmark__dots" aria-hidden="true">
       {Array.from({ length: total }, (_, i) => {
         const stepNum = i + 1;
         const isCurrent = stepNum === current;
         const isPast = stepNum < current;
         return (
-          <span
-            key={stepNum}
-            className="h-1.5 rounded-full motion-safe:transition-[width,background-color]"
-            style={{
-              width: isCurrent ? "16px" : "6px",
-              backgroundColor: isCurrent
-                ? "var(--color-action)"
-                : isPast
-                  ? "var(--color-neutral-400)"
-                  : "var(--color-panel)",
-              border: isCurrent || isPast ? "none" : "1px solid var(--color-border)",
-            }}
-          />
+          <i key={stepNum} data-state={isCurrent ? "current" : isPast ? "past" : "next"} />
         );
       })}
     </div>
@@ -235,31 +223,19 @@ function CoachMarkCard({
       {anchoredPosition ? (
         <div
           aria-hidden="true"
-          className="motion-safe:transition-[top,left,width,height] motion-safe:duration-(--motion-duration-base) motion-safe:ease-(--motion-ease-standard)"
+          className="signal-coachmark__spotlight"
           style={{
-            position: "fixed",
             top: anchoredPosition.anchorRect.top - 4,
             left: anchoredPosition.anchorRect.left - 4,
             width: anchoredPosition.anchorRect.width + 8,
             height: anchoredPosition.anchorRect.height + 8,
-            borderRadius: "10px",
-            boxShadow:
-              "0 0 0 4px var(--color-panel), 0 0 0 7px var(--color-action), 0 0 0 9999px var(--color-scrim)",
-            pointerEvents: "none",
-            zIndex: "var(--z-tour-spotlight)",
           }}
         />
       ) : (
         <div
           aria-hidden="true"
           data-testid="coachmark-scrim"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "var(--color-scrim)",
-            pointerEvents: "none",
-            zIndex: "var(--z-tour-spotlight)",
-          }}
+          className="signal-coachmark__scrim"
         />
       )}
       <div
@@ -269,39 +245,39 @@ function CoachMarkCard({
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         tabIndex={-1}
-        className="motion-safe:animate-coachmark-in flex flex-col gap-3 rounded-lg border border-border bg-panel p-4 shadow-(--elevation-overlay)"
-        style={{ ...cardStyle, width: "320px", maxWidth: "calc(100vw - 32px)", overflowY: "auto", zIndex: "var(--z-tour-card)" }}
+        className="signal-theme signal-coachmark signal-copy-flow"
+        style={cardStyle}
       >
-        <div className="flex items-start gap-2">
-          <h2 id={titleId} className="flex-1 text-sm font-bold text-ink">
+        <div className="signal-inline-row signal-inline-row--start">
+          <h2 id={titleId} className="signal-text-strong signal-grow">
             {title}
           </h2>
           <button
             type="button"
             aria-label="Close introduction"
             onClick={onDismiss}
-            className="flex h-11 w-11 flex-none items-center justify-center rounded-md text-ink-tertiary hover:bg-status-neutral-bg hover:text-ink"
+            className="signal-icon-button signal-no-shrink"
           >
             <CloseIcon />
           </button>
         </div>
-        <div id={bodyId} className="flex flex-col gap-2">
-          <p className="text-sm text-ink-secondary">{body}</p>
-          {!anchorEl && <p className="text-sm font-bold text-ink">{whereHint}</p>}
+        <div id={bodyId} className="signal-attached-flow">
+          <p className="signal-text-help">{body}</p>
+          {!anchorEl && <p className="signal-text-strong">{whereHint}</p>}
         </div>
         {entryActionLabel && anchorEl && (
           <Button variant="brand" onClick={onEnterTask} disabled={anchorEl.matches(":disabled")}>
             {entryActionLabel}
           </Button>
         )}
-        <div className="flex items-center justify-between gap-2">
+        <div className="signal-inline-row signal-inline-row--between">
           <StepDots current={stepNumber} total={totalSteps} />
-          <div className="flex gap-2">
+          <div className="signal-inline-row">
             {!isFirst && (
               <button
                 type="button"
                 onClick={onBack}
-                className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-3.5 text-sm font-bold text-ink hover:bg-status-neutral-bg"
+                className="signal-button signal-button--secondary"
               >
                 Back
               </button>
@@ -309,7 +285,7 @@ function CoachMarkCard({
             <button
               type="button"
               onClick={onNext}
-              className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-3.5 text-sm font-bold text-ink hover:bg-status-neutral-bg"
+              className="signal-button signal-button--secondary"
             >
               {isLast ? "Done" : "Next"}
             </button>
@@ -335,7 +311,7 @@ export function CoachMark() {
           changes). Rendered here instead, on the CoachMark() level,
           which re-renders but never remounts across step changes, so
           only the TEXT changes -- the reliable pattern. */}
-      <span className="sr-only" aria-live="polite">
+      <span className="signal-visually-hidden" aria-live="polite">
         Step {tour.stepNumber} of {tour.totalSteps}: {tour.resolved.step.title}
       </span>
       <CoachMarkCard

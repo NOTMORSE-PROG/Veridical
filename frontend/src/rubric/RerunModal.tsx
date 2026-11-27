@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { ApiError } from "../api/client";
 import type { ManuscriptListItem, RubricListItem } from "../api/types";
 import { useCreateCheckRun, useManuscripts, useRerunEstimate } from "../check/useCheckRun";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { Dialog } from "../ui/Dialog";
+import { StatusChip } from "../ui/StatusChip";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { RUNNING_STATUSES, manuscriptStatus } from "../domain/manuscriptStatus";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
@@ -14,7 +15,7 @@ import { useRubricFamilies } from "./useRubric";
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -239,7 +240,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
         <button
           type="button"
           onClick={onClose}
-          className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg"
+          className="signal-button signal-button--secondary"
         >
           Cancel
         </button>
@@ -247,7 +248,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
           type="button"
           onClick={() => submit(selectedList)}
           disabled={selectedList.length === 0 || !activeFamily}
-          className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-45"
+          className="signal-button signal-button--primary"
         >
           Re-run {selectedList.length} {selectedList.length === 1 ? "manuscript" : "manuscripts"}
         </button>
@@ -259,7 +260,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
         type="button"
         disabled
         aria-busy="true"
-        className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action opacity-60"
+        className="signal-button signal-button--primary"
       >
         Submitting.
       </button>
@@ -267,10 +268,10 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
   } else if (allFailed) {
     footer = (
       <>
-        <button type="button" onClick={onClose} className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg">
+        <button type="button" onClick={onClose} className="signal-button signal-button--secondary">
           Close
         </button>
-        <button type="button" onClick={() => submit(selectedList)} className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover">
+        <button type="button" onClick={() => submit(selectedList)} className="signal-button signal-button--primary">
           Retry {failedIds.length} unconfirmed {failedIds.length === 1 ? "request" : "requests"}
         </button>
       </>
@@ -278,53 +279,52 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
   } else if (failedIds.length > 0) {
     footer = (
       <>
-        <button type="button" onClick={onClose} className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg">
+        <button type="button" onClick={onClose} className="signal-button signal-button--secondary">
           Close
         </button>
-        <button type="button" onClick={() => submit(failedIds)} className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover">
+        <button type="button" onClick={() => submit(failedIds)} className="signal-button signal-button--primary">
           Retry {failedIds.length} unconfirmed {failedIds.length === 1 ? "request" : "requests"}
         </button>
       </>
     );
   } else {
     footer = (
-      <button type="button" onClick={onClose} className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover">
+      <button type="button" onClick={onClose} className="signal-button signal-button--primary">
         Done
       </button>
     );
   }
 
   return (
-    <ModalBackdrop>
-      <Modal title="Re-run manuscripts" onClose={isSubmitting ? undefined : onClose} size="lg" footer={footer}>
+    <Dialog title="Re-run manuscripts" onClose={isSubmitting ? undefined : onClose} size="lg" actions={footer}>
         <div className="signal-group-flow">
-          <p role="status" aria-atomic="true" className="sr-only">
+          <p role="status" aria-atomic="true" className="signal-visually-hidden">
             {announcement}
           </p>
-          {hasSubmitted && <h3 ref={outcomesHeadingRef} tabIndex={-1} onKeyDown={navigateFromOutcomesHeading} className="text-sm font-bold text-ink">Check request outcomes</h3>}
+          {hasSubmitted && <h3 ref={outcomesHeadingRef} tabIndex={-1} onKeyDown={navigateFromOutcomesHeading} className="signal-text-strong">Check request outcomes</h3>}
 
           <div className="signal-group-flow" aria-busy={isSubmitting}>
           {!hasSubmitted && requestedDeleted && <p role="status">This manuscript cannot be checked again because its stored file was deleted. Upload it again from the Review Desk.</p>}
           {!hasSubmitted && (manuscriptsPending || familiesPending) ? (
-            <div role="status" aria-live="polite" aria-busy="true" className="flex items-center gap-2 text-sm text-ink-secondary">
+            <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help signal-inline-row">
               <SpinnerIcon />
               Loading manuscripts.
             </div>
           ) : !hasSubmitted && manuscriptsError ? (
-            <div role="alert" className="rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text">
+            <div role="alert" className="signal-note signal-note--warning">
               Could not load your manuscripts.{" "}
-              <button type="button" onClick={() => refetch()} className="font-medium underline">
+              <button type="button" onClick={() => refetch()} className="signal-link-button">
                 Try again
               </button>
               .
             </div>
           ) : !displayFormat ? (
-            <p className="rounded-md border border-border bg-page px-3 py-2.5 text-sm text-ink-secondary">
+            <p className="signal-note">
               No required format is active right now. Activate a format version before re-running
               manuscripts.
             </p>
           ) : !hasSubmitted && eligible.length === 0 ? (
-            <p className="rounded-md border border-border bg-page px-3 py-2.5 text-sm text-ink-secondary">
+            <p className="signal-note">
               {(manuscripts ?? []).some((m) => m.purged_at)
                 ? "No manuscripts with retained source files are available to re-run for this format."
                 : (manuscripts ?? []).some((m) => m.latest_done_check_run_id !== null)
@@ -333,12 +333,12 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
             </p>
           ) : (
             <>
-              <p className="rounded-md bg-status-info-bg px-3 py-2 text-sm text-status-info-text">
+              <p className="signal-note signal-note--info">
                 Runs against <b>{displayFormat.title}</b> v{displayFormat.version}, {displayFormat.criteria_count}{" "}
                 criteria.
               </p>
 
-              {hasSubmitted && failedIds.length > 0 && <p className="text-sm text-ink-secondary">Check manuscript progress before retrying an unconfirmed request. The earlier request may already have been accepted.</p>}
+              {hasSubmitted && failedIds.length > 0 && <p className="signal-text-help">Check manuscript progress before retrying an unconfirmed request. The earlier request may already have been accepted.</p>}
 
               {/* V-071 (first-time-user review finding, live-reproduced): this paragraph
                   used to unconditionally claim "all manuscripts... selected
@@ -356,7 +356,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                   // paragraph below this one already explains that; saying
                   // "selected by default" here too would contradict it.
                   initialManuscriptIds.length - excludedInitialCount > 0 && (
-                    <p className="text-sm text-ink-secondary">
+                    <p className="signal-text-help">
                       Only the manuscript{initialManuscriptIds.length - excludedInitialCount === 1
                         ? ""
                         : "s"}{" "}
@@ -366,14 +366,14 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                     </p>
                   )
                 ) : (
-                  <p className="text-sm text-ink-secondary">
+                  <p className="signal-text-help">
                     All manuscripts previously checked against {displayFormat.title} are selected by
                     default. Deselect any you don't want to re-run.
                   </p>
                 ))}
 
               {!hasSubmitted && excludedInitialCount > 0 && (
-                <p className="rounded-md bg-status-attention-bg px-3 py-2 text-sm text-status-attention-text">
+                <p className="signal-note signal-note--warning">
                   The manuscript{excludedInitialCount === 1 ? "" : "s"} you selected{" "}
                   {excludedInitialCount === 1 ? "isn't" : "aren't"} included below: either{" "}
                   {excludedInitialCount === 1 ? "it wasn't" : "they weren't"} checked against{" "}
@@ -382,9 +382,9 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                 </p>
               )}
 
-              <div className="flex flex-col rounded-md border border-border">
+              <div className="signal-stack">
                 {!hasSubmitted && (
-                  <label className="flex min-h-11 items-center gap-2 border-b border-border px-3 text-sm font-medium text-ink">
+                  <label className="signal-text-label signal-inline-row">
                     <input
                       ref={selectAllRef}
                       type="checkbox"
@@ -400,21 +400,19 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                   const state = rowState[m.id];
 
                   const identityBlock = (
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-ink" title={identity.primary}>
+                    <span className="signal-min-0 signal-grow">
+                      <span className="signal-text-label signal-truncate" title={identity.primary}>
                         {identity.primary}
                       </span>
                       {identity.secondary && (
-                        <span className="block truncate text-xs text-ink-tertiary" title={identity.secondary}>
+                        <span className="signal-text-help signal-truncate" title={identity.secondary}>
                           {identity.secondary}
                         </span>
                       )}
-                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-tertiary">
+                      <span className="signal-text-help signal-inline-row signal-gap-before">
                         {!hasSubmitted && (
                           <>
-                            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-status-${tone}-bg text-status-${tone}-text`}>
-                              {label}
-                            </span>
+                            <StatusChip tone={tone}>{label}</StatusChip>
                             <span>Last checked {formatDate(m.created_at)}</span>
                           </>
                         )}
@@ -423,12 +421,12 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                             <span>
                               Check request accepted.
                             </span>
-                            <a href={`/checks/${state.runId}`} className="font-medium text-link underline">
+                            <a href={`/checks/${state.runId}`} className="signal-link-button">
                               View progress
                             </a>
                           </>
                         )}
-                        {hasSubmitted && state?.status === "failed" && <span className="text-status-danger-text">{state.message}</span>}
+                        {hasSubmitted && state?.status === "failed" && <span className="signal-text-error">{state.message}</span>}
                       </span>
                     </span>
                   );
@@ -439,18 +437,18 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                     // row, not a <label>, since there's nothing left to
                     // associate a label WITH.
                     return (
-                      <div key={m.id} className="flex min-h-11 items-start gap-3 border-b border-border px-3 py-2.5 text-sm last:border-0">
-                        <span className="mt-0.5 flex-none">
+                      <div key={m.id} className="signal-text-body signal-inline-row signal-inline-row--start">
+                        <span className="signal-no-shrink signal-gap-before">
                           {!state || state.status === "waiting" ? (
-                            <span className="text-xs text-ink-tertiary">Waiting to submit.</span>
+                            <span className="signal-text-help">Waiting to submit.</span>
                           ) : state.status === "submitting" ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-status-info-text">
+                            <span className="signal-text-info signal-inline-row">
                               <SpinnerIcon /> Submitting.
                             </span>
                           ) : state.status === "submitted" ? (
-                            <span className="text-xs font-medium text-status-success-text">Submitted</span>
+                            <span className="signal-text-success">Submitted</span>
                           ) : (
-                            <span className="text-xs font-medium text-status-danger-text">Not confirmed</span>
+                            <span className="signal-text-error">Not confirmed</span>
                           )}
                         </span>
                         {identityBlock}
@@ -467,7 +465,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                   // test-writing (a row checkbox had no accessible name
                   // at all until this fix).
                   return (
-                    <label key={m.id} className="flex min-h-11 items-start gap-3 border-b border-border px-3 py-2.5 text-sm last:border-0">
+                    <label key={m.id} className="signal-text-body signal-inline-row signal-inline-row--start">
                       <input
                         type="checkbox"
                         checked={selected.has(m.id)}
@@ -482,7 +480,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                         // accname precedence (aria-label wins over label
                         // content).
                         aria-label={identity.primary}
-                        className="mt-0.5"
+                        className="signal-gap-before"
                       />
                       {identityBlock}
                     </label>
@@ -497,20 +495,20 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                   aria-busy={estimatePending}
                   className={
                     estimate.isError
-                      ? "rounded-md border border-status-attention-text/25 bg-status-attention-bg p-3 text-sm text-status-attention-text"
-                      : "rounded-md bg-status-info-bg px-3 py-2 text-sm text-status-info-text"
+                      ? "signal-note signal-note--warning"
+                      : "signal-note signal-note--info"
                   }
                 >
                   {estimate.isError ? (
                     <>
                       Could not estimate AI usage right now.{" "}
-                      <button type="button" onClick={() => estimate.refetch()} className="font-medium underline">
+                      <button type="button" onClick={() => estimate.refetch()} className="signal-link-button">
                         Try again
                       </button>
                       .
                     </>
                   ) : estimatePending ? (
-                    <span className="inline-flex items-center gap-2">
+                    <span className="signal-inline-row">
                       <SpinnerIcon /> Estimating AI usage.
                     </span>
                   ) : estimate.data && estimate.data.manuscripts_with_no_estimate === 0 ? (
@@ -544,7 +542,6 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
           )}
           </div>
         </div>
-      </Modal>
-    </ModalBackdrop>
+      </Dialog>
   );
 }

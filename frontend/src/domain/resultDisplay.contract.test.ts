@@ -1,4 +1,4 @@
-// BUG-082: `sourceCaption` (this file's own `ResultsTable.tsx`) and
+// BUG-082: `sourceCaption` (`resultDisplay.ts`) and
 // `export.py`'s `_source_caption` implement the identical "Rule-checked
 // vs AI-graded" rule in two languages -- they diverged silently (one read
 // `type`, the other `kind`) with no test to catch it. This asserts THIS
@@ -8,7 +8,7 @@
 // fixtures/README.md`.
 import { describe, expect, it } from "vitest";
 import type { ResolutionOut, ResultRowCommon } from "../api/types";
-import { sourceCaption } from "./ResultsTable";
+import { sourceCaption } from "./resultDisplay";
 import cases from "../../../tests/fixtures/source_caption_cases.json";
 
 const RESOLUTION: ResolutionOut = {

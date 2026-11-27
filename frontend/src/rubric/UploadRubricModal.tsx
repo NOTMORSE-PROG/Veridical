@@ -10,9 +10,8 @@ import { useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { isKnownUploadRejection, isUploadFileError, StaleUploadContextError } from "../api/uploadOutcome";
 import { useUploadScope } from "../auth/useUploadScope";
-import { UploadAttemptNotice, UploadSessionNotice } from "../components/UploadAttemptNotice";
-import { cx } from "../ui/cx";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { UploadAttemptNotice, UploadSessionNotice } from "../upload/UploadAttemptNotice";
+import { Dialog } from "../ui/Dialog";
 import { formatFileSize } from "../domain/fileSize";
 import { useUploadRubric } from "./useRubric";
 
@@ -52,7 +51,7 @@ function RemoveIcon() {
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -152,40 +151,38 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
   const message = fieldError ?? serverError;
   const fileError = Boolean(fieldError) || isUploadFileError(upload.error);
 
-  if (scopeStatus === "lost") return <ModalBackdrop><Modal title={familyId ? "Upload new format version" : "Upload required format"} onClose={onClose}>
+  if (scopeStatus === "lost") return <Dialog title={familyId ? "Upload new format version" : "Upload required format"} onClose={onClose}>
     <UploadSessionNotice status={scopeStatus} onClose={onClose} onCheck={checkSession} />
-  </Modal></ModalBackdrop>;
+  </Dialog>;
 
-  if (upload.data && unknownFiles.length > 0) return <ModalBackdrop><Modal title={familyId ? "Upload new format version" : "Upload required format"} onClose={onClose}>
+  if (upload.data && unknownFiles.length > 0) return <Dialog title={familyId ? "Upload new format version" : "Upload required format"} onClose={onClose}>
     {scopeStatus !== "ready" && <UploadSessionNotice status={scopeStatus} onClose={onClose}
       onCheck={checkSession} />}
     <fieldset disabled={scopeStatus !== "ready"} hidden={scopeStatus !== "ready"}
       inert={scopeStatus !== "ready"} className={scopeStatus !== "ready" ? "hidden" : "contents"}>
     <div className="signal-group-flow">
       {familyId && familyLabel && <p>New version of <strong>{familyLabel}</strong>.</p>}
-      <h3 ref={receiptHeadingRef} tabIndex={-1} className="font-bold text-ink">Latest draft confirmed</h3>
+      <h3 ref={receiptHeadingRef} tabIndex={-1} className="signal-text-strong">Latest draft confirmed</h3>
       <p>{upload.data.title}, version {upload.data.version}.</p>
       <p>One or more earlier upload results remain unconfirmed. This receipt confirms only the latest attempt.</p>
       <p>Reviewing this draft closes this upload form. Earlier results remain unconfirmed; the selected file and local attempt notices will not be retained after you leave.</p>
-      <button type="button" className="font-bold underline" onClick={() => { void scope.verify().then(() => {
+      <button type="button" className="signal-link-button" onClick={() => { void scope.verify().then(() => {
         if (isScopeCurrent()) navigate(`/rubric/${upload.data.id}/review`);
       }).catch(() => {}); }}>Review latest draft</button>
-      <button type="button" className="font-bold underline" onClick={onClose}>Close form</button>
+      <button type="button" className="signal-link-button" onClick={onClose}>Close form</button>
     </div></fieldset>
-  </Modal></ModalBackdrop>;
+  </Dialog>;
 
   return (
-    <ModalBackdrop>
-      <Modal
+    <Dialog
         title={familyId ? "Upload new format version" : "Upload required format"}
-        onClose={upload.isPending ? undefined : onClose}
-        footer={
+        onClose={upload.isPending ? undefined : onClose} actions={
           scopeStatus !== "ready" ? null : <>
             <button
               type="button"
               onClick={onClose}
               disabled={upload.isPending}
-              className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg disabled:opacity-45"
+              className="signal-button signal-button--secondary"
             >
               {unknownFiles.length > 0 ? "Close form" : "Cancel"}
             </button>
@@ -194,7 +191,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
               type="button"
               onClick={() => handleContinue()}
               disabled={upload.isPending}
-              className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-60"
+              className="signal-button signal-button--primary"
             >
               {upload.isPending ? "Parsing" : unknownFiles.length > 0 ? "Start another upload attempt" : "Continue to review"}
             </button>
@@ -209,13 +206,13 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
           onConfirm={() => handleContinue(true)} onCancel={() => { setConfirming(false); submitRef.current?.focus(); }} />
         <div className="signal-group-flow" aria-busy={upload.isPending}>
           {familyId && familyLabel && <p>New version of <strong>{familyLabel}</strong>.</p>}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-ink">Format document</span>
-            <p id={hintId} className="text-sm text-ink-secondary">
+          <div className="signal-attached-flow">
+            <span className="signal-text-label">Format document</span>
+            <p id={hintId} className="signal-text-help">
               PDF or DOCX.
             </p>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+            <div className="signal-attached-flow">
               <input
                 ref={fileInputRef}
                 id={fileInputId}
@@ -235,36 +232,31 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
                   setConfirming(false);
                   upload.reset();
                 }}
-                className="file-trigger-input sr-only"
+                className="file-trigger-input signal-visually-hidden"
               />
               <label
                 htmlFor={fileInputId}
-                className={cx(
-                  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border px-4 text-sm font-bold sm:w-auto",
-                  upload.isPending
-                    ? "cursor-not-allowed border-border-disabled bg-panel text-ink-tertiary opacity-60"
-                    : fileError
-                      ? "cursor-pointer border-2 border-danger bg-panel text-ink hover:bg-status-neutral-bg"
-                      : "cursor-pointer border-border-input bg-panel text-ink hover:bg-status-neutral-bg",
-                )}
+                className={upload.isPending
+                  ? "signal-button signal-button--secondary is-disabled"
+                  : fileError ? "signal-button signal-button--danger-outline" : "signal-button signal-button--secondary"}
               >
                 <UploadIcon />
                 Choose file
               </label>
 
-              {!file && <span className="text-sm text-ink-tertiary">No file chosen yet.</span>}
+              {!file && <span className="signal-text-help">No file chosen yet.</span>}
             </div>
           </div>
 
           {file && (
-            <div className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-page px-3 py-2 text-sm">
-              <span className="flex-none text-ink-tertiary">
+            <div className="signal-note signal-inline-row signal-min-0">
+              <span className="signal-text-help signal-no-shrink">
                 <DocIcon />
               </span>
-              <span className="min-w-0 flex-1 truncate font-medium text-ink" title={file.name}>
+              <span className="signal-text-label signal-min-0 signal-grow signal-truncate" title={file.name}>
                 {file.name}
               </span>
-              <span className="flex-none text-ink-tertiary">
+              <span className="signal-text-help signal-no-shrink">
                 {formatFileSize(file.size)}
               </span>
               <button
@@ -276,7 +268,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
                   setConfirming(false);
                   fileInputRef.current?.focus();
                 }}
-                className="flex h-11 w-11 flex-none items-center justify-center rounded-sm text-ink-tertiary hover:bg-status-neutral-bg hover:text-ink disabled:opacity-45"
+                className="signal-icon-button signal-no-shrink"
               >
                 <RemoveIcon />
               </button>
@@ -287,7 +279,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
               a separate sr-only live region here would double-announce
               the same pending state (found live, V-055). */}
           {upload.isPending && (
-            <p role="status" className="flex items-center gap-2 text-sm text-ink-secondary">
+            <p role="status" className="signal-text-help signal-inline-row">
               <SpinnerIcon />
               Parsing your document. This can take a few seconds.
             </p>
@@ -299,20 +291,19 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
               id={errorId}
               role="alert"
               tabIndex={-1}
-              className="text-sm font-medium text-danger"
+              className="signal-text-error"
             >
-              <span className="sr-only">Error: </span>
+              <span className="signal-visually-hidden">Error: </span>
               {message}
             </p>
           )}
 
-          <p className="rounded-md bg-status-info-bg px-3 py-2 text-sm text-status-info-text">
+          <p className="signal-note signal-note--info">
             If the file cannot be read, you will see why and can try a different one. Every
             successfully parsed format goes to your review before anything is confirmed or used.
           </p>
         </div>
         </fieldset>
-      </Modal>
-    </ModalBackdrop>
+      </Dialog>
   );
 }

@@ -14,7 +14,7 @@
 // about the same file. The parameter type below is a structural subset
 // `ManuscriptListItem` satisfies, not the full dashboard-only shape.
 import type { CheckRunStatus, Decision } from "../api/types";
-import type { StatusPillTone } from "../components/StatusPill";
+import type { StatusChipTone } from "../ui/StatusChip";
 import { DECISION_LABEL, DECISION_TONE } from "./decisionTone";
 
 export const RUNNING_STATUSES = new Set([
@@ -32,18 +32,18 @@ interface ManuscriptStatusInput {
   latest_decision?: Decision | null;
 }
 
-export function manuscriptStatus(row: ManuscriptStatusInput): { label: string; tone: StatusPillTone } {
+export function manuscriptStatus(row: ManuscriptStatusInput): { label: string; tone: StatusChipTone } {
   if (row.latest_check_run_status === "done") {
     if (row.latest_decision) {
       return { label: DECISION_LABEL[row.latest_decision], tone: DECISION_TONE[row.latest_decision] };
     }
     return { label: "Checked", tone: "success" };
   }
-  if (row.latest_check_run_status === "failed") return { label: "Check failed", tone: "attention" };
+  if (row.latest_check_run_status === "failed") return { label: "Check failed", tone: "warning" };
   if (row.latest_check_run_status && RUNNING_STATUSES.has(row.latest_check_run_status)) {
     return { label: "Checking", tone: "info" };
   }
   if (row.ingest_status === "done") return { label: "Not checked yet", tone: "neutral" };
-  if (row.ingest_status === "failed") return { label: "Ingestion failed", tone: "attention" };
+  if (row.ingest_status === "failed") return { label: "Ingestion failed", tone: "warning" };
   return { label: "Ingesting", tone: "info" };
 }

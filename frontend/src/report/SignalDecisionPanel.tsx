@@ -10,7 +10,7 @@ import { ReadinessBand } from "../ui/ReadinessBand";
 import { isAssessmentRevision } from "./assessmentRevision";
 import { ReviewContext } from "./criterionReviewContext";
 import { DecisionReadRecovery, type ReportReadRecovery } from "./ReportReadNotice";
-import { resultDisplay } from "./ResultsTable";
+import { resultDisplay } from "../domain/resultDisplay";
 import { useDecisionReview } from "./useDecisionReview";
 import { useDecideReport, useReopenReport } from "./useReport";
 import { useExplicitActionFocus } from "../routing/useExplicitActionFocus";

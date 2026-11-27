@@ -49,12 +49,12 @@ export function PassageBlock({
   }, [excerpt]);
   return (
     <div className="passage-pair__block">
-      <p className="mb-1 text-xs font-semibold tracking-header text-ink-tertiary uppercase">{label}</p>
+      <p className="signal-text-overline signal-gap-after">{label}</p>
       {/* Long excerpts scroll inside the review pane, so the box must be reachable by keyboard. */}
-      <div ref={textRef} className="passage-pair__text rounded-lg border border-border bg-page px-4 py-3 break-words text-ink" tabIndex={0} role="region" aria-label={label}>
-        {before && <span className="text-ink-tertiary">{before} </span>}
+      <div ref={textRef} className="passage-pair__text signal-note signal-wrap" tabIndex={0} role="region" aria-label={label}>
+        {before && <span className="signal-text-help">{before} </span>}
         <span><HighlightedText text={excerpt} ranges={sharedRanges} /></span>
-        {after && <span className="text-ink-tertiary"> {after}</span>}
+        {after && <span className="signal-text-help"> {after}</span>}
       </div>
     </div>
   );
@@ -93,8 +93,8 @@ export function PassagePairPanel({
   })();
 
   return (
-    <section aria-label="Passage comparison" className={`passage-pair passage-pair--${placement} flex flex-col gap-3`}>
-      <h3 className="sr-only" tabIndex={-1}>
+    <section aria-label="Passage comparison" className={`passage-pair passage-pair--${placement} signal-copy-flow`}>
+      <h3 className="signal-visually-hidden" tabIndex={-1}>
         Passage comparison
       </h3>
       {excludedLead && <p className="signal-reading-note__lead">{excludedLead}</p>}

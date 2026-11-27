@@ -492,8 +492,8 @@ function ReviewDesk({
             <h2 id="desk-heading" ref={queueHeading} tabIndex={-1}>{queueTitle}</h2>
           </div>
           <p role="status" aria-live="polite" aria-atomic="true" aria-busy={loading}>
-            {loading ? <span className="sr-only">{loadingMessage}</span> : usableList ? <>
-              <span className="sr-only">{queueTitle}: Page {data.page} of {totalPages}. </span><strong>{data.total}</strong>{matching ? " matching" : ""} manuscript{data.total === 1 ? "" : "s"}.
+            {loading ? <span className="signal-visually-hidden">{loadingMessage}</span> : usableList ? <>
+              <span className="signal-visually-hidden">{queueTitle}: Page {data.page} of {totalPages}. </span><strong>{data.total}</strong>{matching ? " matching" : ""} manuscript{data.total === 1 ? "" : "s"}.
             </> : null}
           </p>
         </div>

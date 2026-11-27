@@ -19,7 +19,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { AuditLogSummary, LLMMode } from "../api/types";
-import { Chip } from "../components/Chip";
+import { StatusChip } from "../ui/StatusChip";
 import { useActionLifetime } from "../auth/useActionLifetime";
 import { Dialog } from "../ui/Dialog";
 import { recoverableReadError } from "../report/reportReadState";
@@ -203,8 +203,8 @@ function ExecutionModeTag({ mode }: { mode: LLMMode | null }) {
     // screen reader an audible pause between segments -- this tag had none,
     // running "AI call Test mode" together with no separator.
     <>
-      <span className="text-ink-tertiary"> · </span>
-      <span className="inline-flex items-center gap-1 rounded-full bg-[color:var(--color-signal-warning-bg)] px-2 py-0.5 text-xs font-semibold text-[color:var(--color-signal-warning-text)]">
+      <span className="signal-text-help"> · </span>
+      <span className="signal-text-strong signal-inline-row">
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"
@@ -215,7 +215,7 @@ function ExecutionModeTag({ mode }: { mode: LLMMode | null }) {
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="shrink-0"
+          className="signal-no-shrink"
         >
           <path d="M12 3.5 21.5 20.5 2.5 20.5Z" />
           <path d="M12 9.5v4.5" />
@@ -315,7 +315,7 @@ function ActorIcon({ origin }: { origin: AuditEventOrigin }) {
     strokeWidth: 2,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
-    className: "-mt-0.5 inline-block shrink-0 text-ink-tertiary",
+    className: "signal-text-help signal-no-shrink",
   };
   return origin === "instructor" ? (
     <svg {...common}>
@@ -336,13 +336,13 @@ function EventContent({ row }: { row: AuditLogSummary }) {
   return (
     <>
       <ActorIcon origin={origin} />{" "}
-      <span className="sr-only">{origin === "instructor" ? "Instructor action: " : origin === "automated" ? "Automated: " : "Recorded activity: "}</span>
+      <span className="signal-visually-hidden">{origin === "instructor" ? "Instructor action: " : origin === "automated" ? "Automated: " : "Recorded activity: "}</span>
       <b>{eventLabel(row)}</b>
-      {origin === "unknown" && <span className="text-ink-secondary"> · Origin unavailable</span>}
+      {origin === "unknown" && <span className="signal-text-help"> · Origin unavailable</span>}
       <ExecutionModeTag mode={row.llm_execution_mode} />
-      {summary && <span className="text-ink-secondary"> · {summary}</span>}
+      {summary && <span className="signal-text-help"> · {summary}</span>}
       {row.manuscript_group_label && (
-        <span className="text-ink-tertiary"> · {row.manuscript_group_label}</span>
+        <span className="signal-text-help"> · {row.manuscript_group_label}</span>
       )}
     </>
   );
@@ -553,12 +553,12 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
       )}
 
       <div className="signal-section-flow signal-audit-workspace">
-        <p role="status" aria-live="polite" className="sr-only">
+        <p role="status" aria-live="polite" className="signal-visually-hidden">
           {announcement}
         </p>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Filter by event type" className="flex flex-wrap items-center gap-1.5">
+      <div className="signal-inline-row">
+        <div role="group" aria-label="Filter by event type" className="signal-segmented">
           {FILTERS.map((f) => {
             const isActive = activeFilter === f;
             return (
@@ -567,11 +567,6 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => setParam("filter", f.label === "All" ? null : (f.value ?? f.label))}
-                className={
-                  isActive
-                    ? "on-dark inline-flex items-center gap-1 rounded-full bg-action px-3 py-1.5 text-xs font-semibold text-on-action"
-                    : "inline-flex items-center rounded-full border border-border-input bg-panel px-3 py-1.5 text-xs text-ink-secondary hover:bg-status-neutral-bg"
-                }
               >
                 {isActive && (
                   <svg
@@ -594,12 +589,12 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
           })}
         </div>
         {checkRunId !== undefined && (
-          <div className="flex items-center gap-1.5">
-            <Chip>check run {checkRunId}</Chip>
+          <div className="signal-inline-row">
+            <StatusChip tone="neutral" icon="info">check run {checkRunId}</StatusChip>
             <button
               type="button"
               onClick={() => setParam("check_run_id", null)}
-              className="inline-flex min-h-6 items-center rounded-md px-1.5 text-xs font-medium text-link underline hover:text-link-hover"
+              className="signal-link-button signal-inline-row"
             >
               Clear
             </button>
@@ -617,7 +612,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
           role="status"
           aria-live="polite"
           aria-busy="true"
-          className="rounded-lg border border-border bg-panel p-4 text-sm text-ink-tertiary"
+          className="signal-note signal-note--surface"
         >
           Loading audit log.
         </div>
@@ -626,10 +621,10 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
       {isError && (
         <div
           role="alert"
-          className="rounded-lg border border-status-attention-text/25 bg-status-attention-bg p-4 text-sm text-status-attention-text"
+          className="signal-note signal-note--warning"
         >
           Could not load the audit log.{" "}
-          <button type="button" onClick={() => refetch()} className="font-medium underline">
+          <button type="button" onClick={() => refetch()} className="signal-link-button">
             Try again
           </button>
           .
@@ -641,16 +636,16 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
           <div
             role="table"
             aria-labelledby="audit-log-heading"
-            className="overflow-auto rounded-lg border border-border"
+            className="signal-data-grid"
           >
             <div
               role="row"
-              className="grid grid-cols-[152px_minmax(0,1fr)_84px] gap-3 border-b border-border bg-status-neutral-bg px-4 py-2.5 text-xs font-semibold tracking-header text-ink-tertiary uppercase"
+              className="signal-data-grid__row signal-data-grid__row--head"
             >
               <span role="columnheader">Entry / stored time</span>
               <span role="columnheader">Event</span>
               <span role="columnheader">
-                <span className="sr-only">Actions</span>
+                <span className="signal-visually-hidden">Actions</span>
               </span>
             </div>
             {data &&
@@ -661,16 +656,16 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
                     <div
                       key={row.id}
                       role="row"
-                      className="grid grid-cols-[152px_minmax(0,1fr)_84px] items-start gap-3 border-t border-border px-4 py-3 text-sm"
+                      className="signal-data-grid__row"
                     >
-                      <span role="cell" className="pt-0.5 text-xs text-ink-tertiary">
+                      <span role="cell" className="signal-text-help">
                         Entry #{row.id}<br />
                         {formatEventTime(row.created_at)}
                       </span>
-                      <span role="cell" className="min-w-0 text-ink">
+                      <span role="cell" className="signal-text-body signal-min-0">
                         <EventContent row={row} />
                       </span>
-                      <span role="cell" className="justify-self-end">
+                      <span role="cell" className="signal-end">
                         <Button variant="secondary" className="signal-audit-detail" onClick={() => setParam("detail", String(row.id))}
                           aria-label={`View details for entry #${row.id}`}>
                           View details
@@ -685,17 +680,17 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
                   <div key={firstId}>
                     <div
                       role="row"
-                      className="grid grid-cols-[152px_minmax(0,1fr)_84px] items-start gap-3 border-t border-border bg-page px-4 py-2 text-sm"
+                      className="signal-data-grid__row signal-data-grid__row--group"
                     >
-                      <span role="cell" className="pt-0.5 text-xs text-ink-tertiary">
+                      <span role="cell" className="signal-text-help">
                         Grouped entries
                       </span>
-                      <span role="cell" className="min-w-0 text-ink">
+                      <span role="cell" className="signal-text-body signal-min-0">
                         <b>{entry.rows.length}</b> x {entry.label} events
-                        {entry.groupLabel && <span className="text-ink-tertiary"> · {entry.groupLabel}</span>}
+                        {entry.groupLabel && <span className="signal-text-help"> · {entry.groupLabel}</span>}
                         <ExecutionModeTag mode={entry.executionMode} />
                       </span>
-                      <span role="cell" className="justify-self-end">
+                      <span role="cell" className="signal-end">
                         <Button variant="quiet" className="signal-audit-detail" aria-expanded={expanded} onClick={() => toggleGroup(firstId)}
                           aria-label={`${expanded ? "Hide" : "Show all"} ${entry.rows.length} ${entry.label} events`}>
                           {expanded ? "Hide" : "Show all"}
@@ -707,16 +702,16 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
                         <div
                           key={row.id}
                           role="row"
-                          className="grid grid-cols-[152px_minmax(0,1fr)_84px] items-start gap-3 border-t border-border py-2 pr-4 pl-8 text-sm"
+                          className="signal-data-grid__row signal-data-grid__row--nested"
                         >
-                          <span role="cell" className="pt-0.5 text-xs text-ink-tertiary">
+                          <span role="cell" className="signal-text-help">
                             Entry #{row.id}<br />
                             {formatEventTime(row.created_at)}
                           </span>
-                          <span role="cell" className="min-w-0 text-ink">
+                          <span role="cell" className="signal-text-body signal-min-0">
                             <EventContent row={row} />
                           </span>
-                          <span role="cell" className="justify-self-end">
+                          <span role="cell" className="signal-end">
                             <Button variant="secondary" className="signal-audit-detail" onClick={() => setParam("detail", String(row.id))}
                               aria-label={`View details for entry #${row.id}`}>
                               View details
@@ -728,7 +723,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
                 );
               })}
             {data && data.items.length === 0 && (
-              <div role="row"><p role="cell" aria-colspan={3} className="px-4 py-3 text-sm text-ink-tertiary">
+              <div role="row"><p role="cell" aria-colspan={3} className="signal-text-help">
                 {activeFilter.label === "All" && checkRunId === undefined
                   ? "No system activity or instructor actions have been recorded yet."
                   : "No audit events match this filter."}
@@ -739,23 +734,23 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
       )}
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
+        <div className="signal-text-body signal-inline-row signal-inline-row--end">
           <button
             type="button"
             disabled={page <= 1}
             onClick={() => setParam("page", String(page - 1))}
-            className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-3 disabled:opacity-45 sm:h-8"
+            className="signal-button signal-button--secondary"
           >
             Previous
           </button>
-          <span ref={pageIndicatorRef} tabIndex={-1} className="text-ink-tertiary">
+          <span ref={pageIndicatorRef} tabIndex={-1} className="signal-text-help">
             Page {page} of {totalPages}
           </span>
           <button
             type="button"
             disabled={page >= totalPages}
             onClick={() => setParam("page", String(page + 1))}
-            className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-3 disabled:opacity-45 sm:h-8"
+            className="signal-button signal-button--secondary"
           >
             Next
           </button>

@@ -13,7 +13,8 @@ import {
 import * as pdfjsLib from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { FlagRegionOut, FlagSummaryOut } from "../api/types";
-import { SeverityTag, type Severity } from "../components/SeverityTag";
+import type { Severity } from "../domain/severity";
+import { SeverityBand } from "../ui/StatusChip";
 import { CHECK_KIND_SHORT_LABEL } from "../domain/checkKind";
 import { COMPARISON_LEAD_COPY, comparisonLeadIdentity, isOptionalComparisonLead, sourceRecordPresentation, type ComparisonLeadSnapshot } from "../domain/comparisonLeadIdentity";
 import { truncateAtWord } from "../format/text";
@@ -58,7 +59,7 @@ const PDF_ZOOM_STEP = 0.2;
 
 function SpinnerIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="motion-safe:animate-spin motion-reduce:animate-none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="signal-spin">
       <path d="M20 12a8 8 0 1 0-2.5 5.8" />
       <path d="M20 8v4h-4" />
     </svg>
@@ -340,7 +341,7 @@ function ContinuousPdfPage({
             <div id={`region-popover-${popoverFlag.id}`} role="tooltip" className="signal-document-marker-tooltip">
               <p>{CHECK_KIND_SHORT_LABEL[popoverFlag.check_kind] ?? popoverFlag.check_kind}</p>
               <p>{truncateAtWord(popoverFlag.evidence_excerpt, 140)}</p>
-              {isOptionalComparisonLead(popoverFlag) ? <><p>{comparisonLeadIdentity(popoverFlag, comparisonLeads).label}</p><span>{COMPARISON_LEAD_COPY.badge}</span></> : <SeverityTag severity={popoverFlag.severity as Severity} />}
+              {isOptionalComparisonLead(popoverFlag) ? <><p>{comparisonLeadIdentity(popoverFlag, comparisonLeads).label}</p><span>{COMPARISON_LEAD_COPY.badge}</span></> : <SeverityBand severity={popoverFlag.severity as Severity} />}
             </div>
           )}
         </>

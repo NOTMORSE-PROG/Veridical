@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, stubFetchByPath } from "../test/renderWithProviders";
-import { Modal, ModalBackdrop } from "../components/Modal";
+import { Dialog } from "../ui/Dialog";
 import { CoachMark } from "./CoachMark";
 import { TourProvider, useTour } from "./TourContext";
 import { useMe } from "../auth/useAuth";
@@ -44,9 +44,9 @@ function EntryDialogFixture({ onEntry }: { onEntry: () => void }) {
       <button data-tour="upload-format-cta" onClick={() => { onEntry(); setOpen(true); }}>
         Upload required format
       </button>
-      {open && <ModalBackdrop><Modal title="Upload required format" onClose={() => setOpen(false)}>
+      {open && <Dialog title="Upload required format" onClose={() => setOpen(false)}>
         <button onClick={() => setOpen(false)}>Cancel</button>
-      </Modal></ModalBackdrop>}
+      </Dialog>}
     </>
   );
 }

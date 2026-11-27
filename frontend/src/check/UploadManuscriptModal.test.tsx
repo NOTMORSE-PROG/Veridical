@@ -425,8 +425,8 @@ describe("UploadManuscriptModal", () => {
     await chooseManualAssignment();
     expect(screen.getByLabelText("Group name")).toHaveValue("VERIDICAL");
     expect(screen.getByDisplayValue("Juan Dela Cruz")).toBeInTheDocument();
-    const footer = document.querySelector(".signal-task-sheet__footer") as HTMLElement;
-    const body = document.querySelector(".signal-task-sheet__body") as HTMLElement;
+    const footer = document.querySelector(".signal-dialog > footer") as HTMLElement;
+    const body = document.querySelector(".signal-dialog__body") as HTMLElement;
     expect(within(footer).getByRole("button", { name: "Confirm assignment" })).toBeInTheDocument();
     expect(within(body).queryByRole("button", { name: "Confirm assignment" })).not.toBeInTheDocument();
     expect(
@@ -503,7 +503,7 @@ describe("UploadManuscriptModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm assignment" }));
 
     expect(await screen.findByText(/Created a new group/)).toBeInTheDocument();
-    expect(within(document.querySelector(".signal-task-sheet__footer") as HTMLElement)
+    expect(within(document.querySelector(".signal-dialog > footer") as HTMLElement)
       .getByRole("button", { name: "Done" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(

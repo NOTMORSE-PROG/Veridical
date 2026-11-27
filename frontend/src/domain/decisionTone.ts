@@ -4,11 +4,11 @@
 // ManuscriptsTable can never independently drift on what "Approved"
 // looks like.
 import type { Decision } from "../api/types";
-import type { StatusPillTone } from "../components/StatusPill";
+import type { StatusChipTone } from "../ui/StatusChip";
 
-export const DECISION_TONE: Record<Decision, StatusPillTone> = {
+export const DECISION_TONE: Record<Decision, StatusChipTone> = {
   approved: "success",
-  returned: "caution",
+  returned: "warning",
   rejected: "danger",
 };
 

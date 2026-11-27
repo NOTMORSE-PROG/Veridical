@@ -20,21 +20,21 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (isPending) {
     return (
-      <div role="status" aria-live="polite" aria-busy="true" className="p-8 text-sm text-ink-tertiary">
+      <div role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
         Checking your session.
       </div>
     );
   }
   if (isError) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-2 p-8 text-sm text-status-attention-text">
+      <div role="alert" className="signal-text-warning signal-attached-flow">
         <p>
           VERIDICAL could not reach the server to check your session. This is usually temporary.
         </p>
         <button
           type="button"
           onClick={() => refetch()}
-          className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg"
+          className="signal-button signal-button--secondary"
         >
           Try again
         </button>

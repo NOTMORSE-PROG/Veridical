@@ -17,6 +17,8 @@ interface PanelProps {
   footer?: ReactNode;
   // Body without padding, for tables and lists that run edge to edge.
   flush?: boolean;
+  // Spacing between the body's children. "none" leaves it to the content.
+  flow?: "group" | "copy" | "none";
   // The current item of a master list.
   selected?: boolean;
   variant?: "plain" | "muted" | "inset";
@@ -38,6 +40,7 @@ export function Panel({
   actions,
   footer,
   flush = false,
+  flow = "group",
   selected = false,
   variant = "plain",
   as = "section",
@@ -67,7 +70,11 @@ export function Panel({
         {actions && <div className="signal-panel__actions signal-control-cluster">{actions}</div>}
       </div>
     ),
-    <div className={cx("signal-panel__body", flush ? "signal-panel__body--flush" : "signal-group-flow", bodyClassName)}>{children}</div>,
+    <div className={cx(
+      "signal-panel__body",
+      flush ? "signal-panel__body--flush" : flow === "group" ? "signal-group-flow" : flow === "copy" ? "signal-copy-flow" : undefined,
+      bodyClassName,
+    )}>{children}</div>,
     footer && <div className="signal-panel__footer">{footer}</div>,
   );
 }

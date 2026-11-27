@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import type { StoredFileOut } from "../api/types";
-import { StatusPill } from "../components/StatusPill";
+import { StatusChip } from "../ui/StatusChip";
 import { manuscriptStatus, RUNNING_STATUSES } from "../domain/manuscriptStatus";
 import { localDate as formatDate } from "../domain/localDate";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -32,7 +32,7 @@ function checkIsRunning(item: StoredFileOut): boolean {
 function processStatus(item: StoredFileOut) {
   if (item.latest_check_run_status === "cancelled") return { label: "Check cancelled", tone: "neutral" } as const;
   if (item.latest_check_run_status === null) {
-    if (item.ingest_status === "failed") return { label: "Upload preparation failed", tone: "attention" } as const;
+    if (item.ingest_status === "failed") return { label: "Upload preparation failed", tone: "warning" } as const;
     if (item.ingest_status !== "done") return { label: "Preparing upload", tone: "info" } as const;
   }
   return manuscriptStatus(item);
@@ -91,14 +91,14 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
         </div>
         <div>
           <dt>Latest check</dt>
-          <dd><StatusPill tone={status.tone}>{status.label}</StatusPill></dd>
+          <dd><StatusChip tone={status.tone}>{status.label}</StatusChip></dd>
         </div>
         <div>
           <dt>Stored file</dt>
           <dd>
-            <StatusPill tone={recorded && (inconclusive || probe?.state === "missing") ? "attention" : "neutral"}>
+            <StatusChip tone={recorded && (inconclusive || probe?.state === "missing") ? "warning" : "neutral"}>
               {fileState}
-            </StatusPill>
+            </StatusChip>
             {fileDetail && <p>{fileDetail}</p>}
             {showTime && (
               <p>{inconclusive ? "Attempted" : "Checked"} {new Date(probe.checked_at).toLocaleString()}</p>
@@ -106,7 +106,7 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
           </dd>
         </div>
       </dl></div>
-      <div className="sr-only" role="status" aria-live="polite" aria-busy={availability.isPending}>
+      <div className="signal-visually-hidden" role="status" aria-live="polite" aria-busy={availability.isPending}>
         {recorded && !availability.isIdle && `${fileName(item)}: ${fileState}.`}
       </div>
       {item.dismissed_at && (
@@ -251,7 +251,7 @@ export function StoredFilesPage() {
       </header>
 
       <div className="signal-stored-files__records">
-        <div className={deleted ? undefined : "sr-only"} role="status" aria-live="polite">
+        <div className={deleted ? undefined : "signal-visually-hidden"} role="status" aria-live="polite">
           {deleted && (
             <Alert tone="success" title={`The stored file for “${fileName(deleted)}” was deleted.`}>
               Its reports, your decisions and the audit history are kept.

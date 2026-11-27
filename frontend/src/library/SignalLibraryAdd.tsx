@@ -7,7 +7,7 @@ import { Link, useBlocker, useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { isDocumentPreparationBusy } from "../api/documentPreparation";
 import { StaleUploadContextError, UploadSessionUnavailableError } from "../api/uploadOutcome";
-import { UploadSessionNotice } from "../components/UploadAttemptNotice";
+import { UploadSessionNotice } from "../upload/UploadAttemptNotice";
 import type { LibraryDuplicateRefOut, LibraryItemOut, LibrarySubmissionOut, PassageIndexing } from "../api/types";
 import { usePrograms } from "../dashboard/useDashboard";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -611,7 +611,7 @@ export function SignalLibraryAddPage() {
 
       {ownsContext && <div className="contents">
 
-      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
+      <p role="status" aria-live="polite" aria-atomic="true" className="signal-visually-hidden">{announcement}</p>
 
       {phase === "form" && (
         <form
@@ -636,7 +636,7 @@ export function SignalLibraryAddPage() {
                 multiple
                 disabled={!canWrite}
                 accept={ACCEPT}
-                className="sr-only"
+                className="signal-visually-hidden"
                 aria-labelledby={`${fileInputId}-label`}
                 aria-describedby={filesError ? `${filesHintId} ${filesErrorId}` : filesHintId}
                 aria-invalid={filesError ? true : undefined}
@@ -1053,7 +1053,7 @@ export function AuthorFields({
       <legend>Authors</legend>
       {authors.map((author, index) => (
         <div key={index} className="signal-library-authors__row">
-          <label className="sr-only" htmlFor={`${baseId}-${index}`}>Author {index + 1}</label>
+          <label className="signal-visually-hidden" htmlFor={`${baseId}-${index}`}>Author {index + 1}</label>
           <input
             id={`${baseId}-${index}`}
             maxLength={200}

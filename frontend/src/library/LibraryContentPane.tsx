@@ -16,7 +16,7 @@ export interface LibraryDocumentState {
 
 function SpinnerNote({ children }: { children: string }) {
   return (
-    <p role="status" aria-live="polite" aria-busy="true" className="p-4 text-sm text-ink-secondary">
+    <p role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
       {children}
     </p>
   );
@@ -24,7 +24,7 @@ function SpinnerNote({ children }: { children: string }) {
 
 function ErrorNote({ children }: { children: string }) {
   return (
-    <p role="alert" className="p-4 text-sm text-status-attention-text">
+    <p role="alert" className="signal-text-warning">
       {children}
     </p>
   );
@@ -32,8 +32,8 @@ function ErrorNote({ children }: { children: string }) {
 
 function PurgedNotice({ text }: { text: string }) {
   return (
-    <div className="p-6">
-      <p className="rounded-lg bg-status-neutral-bg p-4 text-sm text-status-neutral-text">{text}</p>
+    <div className="signal-pad">
+      <p className="signal-note signal-note--neutral">{text}</p>
     </div>
   );
 }
@@ -57,9 +57,9 @@ function FullDocumentPane({
   if (isPending) return <SpinnerNote>Loading manuscript.</SpinnerNote>;
   if (isError) {
     return (
-      <div className="p-4">
+      <div className="signal-pad">
         <ErrorNote>This manuscript couldn't be loaded.</ErrorNote>
-        <button type="button" onClick={onRetry} className="mt-2 text-sm font-medium text-link underline">
+        <button type="button" onClick={onRetry} className="signal-link-button signal-gap-before">
           Try again
         </button>
       </div>

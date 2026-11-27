@@ -301,7 +301,7 @@ function SelectedFinding({ comparisonHost, comparisonVisible, finding, total, lo
     void client.invalidateQueries({ queryKey: ["report", Number(checkRunId), "flags"], exact: true });
   }
   return <article className="signal-document-selected" aria-labelledby="selected-finding-heading">
-    <p role="status" aria-live="polite" className="sr-only">{fullWidth ? "Original pages are shown beside the comparison." : ""}</p>
+    <p role="status" aria-live="polite" className="signal-visually-hidden">{fullWidth ? "Original pages are shown beside the comparison." : ""}</p>
     {fullWidth && <div ref={readingBarRef} className="signal-comparison-reading-bar" data-source-presented={Boolean(comparisonHost && comparisonVisible)}><div><strong>{optional ? identity.marker : findingName(finding)} · Record #{locationFlagId}</strong><span>{instructorAnchor(sourceAnchor ?? finding.representative.page_anchor)}</span></div><Button id="comparison-reading-return" variant="secondary" onClick={() => onReadingChange(false)}>Return to manuscript</Button></div>}
     <header className="signal-document-selected__header">
       <p className="signal-section-kicker">{optional ? `${collection.lastLoaded ? "Last loaded: " : ""}${identity.label}` : finding.isSourceAgeNote ? findingName(finding) : `Finding ${finding.number} of ${total}`}</p>

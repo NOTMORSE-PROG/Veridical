@@ -557,7 +557,7 @@ export function SignalLibraryPage() {
               <>{!settled && "Last loaded: "}<strong>{total}</strong> {hasFilters ? "matching" : "Library"} {total === 1 ? "manuscript" : "manuscripts"}</>
             ) : !loadMessage ? "Library manuscripts" : null}
             {outOfRange && (
-              <span className="sr-only">
+              <span className="signal-visually-hidden">
                 {" "}{settled ? "The current results end" : "The last loaded results ended"} on page {totalPages}.
               </span>
             )}
@@ -650,7 +650,7 @@ export function SignalLibraryPage() {
       )}
 
         {compareMode && selected.length === 2 && (
-          <p id="signal-compare-limit" className="sr-only">
+          <p id="signal-compare-limit" className="signal-visually-hidden">
             Two records are already selected. Clear one selection to choose this record.
           </p>
         )}

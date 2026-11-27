@@ -67,7 +67,7 @@ import { UndeterminedPairs } from "./UndeterminedPairs";
 import { MODULE_EMPTY_STATE, moduleEmptyState } from "./moduleEmptyState";
 import { ComparisonLeadList } from "./ComparisonLeadList";
 import { comparisonLeadCollection } from "./comparisonLeadCollection";
-import { resultDisplay } from "./ResultsTable";
+import { resultDisplay } from "../domain/resultDisplay";
 import { useExplicitActionFocus } from "../routing/useExplicitActionFocus";
 import { criterionReviewSearch, selectedCriterionId, SELECTED_CRITERION_PARAM } from "./criterionReviewNavigation";
 import { useEvidenceManifest } from "./useEvidenceSource";
@@ -1069,9 +1069,9 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
     : <ActionLink variant="secondary" direction="back" state={location.state} to={reviewLink()} onClick={event => select(event)}>Back to the criteria list</ActionLink>;
   return (
     <section id="review-criteria" tabIndex={-1} data-tour="escalated-panel" className={focused ? "signal-review-section signal-review-section--attention signal-selected-criterion signal-selected-criterion--focused" : selectedView ? "signal-review-section signal-selected-criterion" : "signal-review-section signal-review-section--attention"} aria-labelledby="escalated-heading">
-      <div className={selectedView && !focused ? "sr-only" : "signal-review-section__heading"}><div>{focused && !review.decision && <p className="signal-section-kicker">Rubric review</p>}{review.decision && <p className="signal-section-kicker">Preserved assessment</p>}<h2 id="escalated-heading" ref={headingRef} tabIndex={-1}>{review.decision === "returned" ? "Unresolved at time of return" : review.decision ? "Unresolved at time of decision" : "Criteria needing your judgment"}</h2></div>{(!selectedView || focused) && <span>{reviewListStatus}</span>}</div>
-      {review.decision ? <p id={`signal-review-instructions-${checkRunId}`} className={selectedView && !focused ? "sr-only" : "signal-review-section__intro"}>These criteria were unresolved when the decision was recorded. Their outcomes, evidence and assessment limits are preserved. Reopen the decision before making further judgments.</p>
-        : <p id={`signal-review-instructions-${checkRunId}`} className={selectedView && !focused ? "sr-only" : "signal-review-section__intro"}>{selectedView ? "Read this criterion beside the manuscript, choose a grade, then save. Comments are optional for ordinary grades." : "Open a criterion to review its recorded passages beside the manuscript and record your judgment."} {!selectedView && <span>{RECORDED_GRADE_BASIS.qualification}</span>}</p>}
+      <div className={selectedView && !focused ? "signal-visually-hidden" : "signal-review-section__heading"}><div>{focused && !review.decision && <p className="signal-section-kicker">Rubric review</p>}{review.decision && <p className="signal-section-kicker">Preserved assessment</p>}<h2 id="escalated-heading" ref={headingRef} tabIndex={-1}>{review.decision === "returned" ? "Unresolved at time of return" : review.decision ? "Unresolved at time of decision" : "Criteria needing your judgment"}</h2></div>{(!selectedView || focused) && <span>{reviewListStatus}</span>}</div>
+      {review.decision ? <p id={`signal-review-instructions-${checkRunId}`} className={selectedView && !focused ? "signal-visually-hidden" : "signal-review-section__intro"}>These criteria were unresolved when the decision was recorded. Their outcomes, evidence and assessment limits are preserved. Reopen the decision before making further judgments.</p>
+        : <p id={`signal-review-instructions-${checkRunId}`} className={selectedView && !focused ? "signal-visually-hidden" : "signal-review-section__intro"}>{selectedView ? "Read this criterion beside the manuscript, choose a grade, then save. Comments are optional for ordinary grades." : "Open a criterion to review its recorded passages beside the manuscript and record your judgment."} {!selectedView && <span>{RECORDED_GRADE_BASIS.qualification}</span>}</p>}
       {!selectedView && !assessmentContextExternal && <ReportAssessmentContext notices={review.assessmentNotices ?? []} />}
       <p ref={announcementRef} tabIndex={-1} aria-live="polite" className="signal-live-region">{announcement}</p>
       {!accessUnavailable && !savedAccessExternal && <SavedJudgmentAccess checkRunId={checkRunId} hideEmpty next={nextAfterSave} />}
@@ -1221,7 +1221,7 @@ export function SignalFlagsPanel({
         onSelect={kind => { const next = new URLSearchParams(moduleParams); next.set("module", kind); next.set("review_step", "findings"); [FLAG_VIEW_PARAM, CLUSTERS_OPEN_PARAM, VISIBLE_COUNT_PARAM].forEach(key => next.delete(key)); setModuleParams(next, { replace: true }); }} />
       <div id={`signal-selected-module-${checkRunId}`}>
 
-      {review && <p role="status" aria-live="polite" className={bulkMessage ? "signal-bulk-result" : "sr-only"}>{bulkMessage}</p>}
+      {review && <p role="status" aria-live="polite" className={bulkMessage ? "signal-bulk-result" : "signal-visually-hidden"}>{bulkMessage}</p>}
       {review && bulkAction && <BulkResolveDialog action={bulkAction} clusters={selectedClusters} checkRunId={checkRunId}
         expectedRevision={review.assessment?.assessment_revision} viewedIds={viewedIds}
         text={bulkDrafts[bulkAction]} onText={(text) => setBulkDrafts((current) => ({ ...current, [bulkAction]: text }))}
@@ -1376,8 +1376,8 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
     && [...review.confirmed.values()].some((saved) => !rows.some((row) => atLeastSavedJudgment(row, saved))));
   return (
     <section className={publicSelection ? "signal-review-section signal-review-section--embedded" : "signal-review-section"} aria-labelledby="criteria-results-heading">
-      <div className={publicSelection ? "sr-only" : "signal-review-section__heading"}><div><p className="signal-section-kicker">Criterion record</p><h2 id="criteria-results-heading" tabIndex={-1}>Criterion records</h2></div><span>{publicSelection ? `Criterion ${publicSelection.position} of ${publicSelection.total}` : updating ? "Recorded results updating" : `${rows.length} ${rows.length === 1 ? "record" : "records"}`}</span></div>
-      <p className={publicSelection ? "sr-only" : "signal-review-section__intro"}>{publicSelection ? "The selected criterion's recorded assessment and saved evidence are shown below." : "Each row shows the recorded status and any available evidence."} A criterion marked Not assessed has no assessment result. Importance is shown as Low, Medium or High.</p>
+      <div className={publicSelection ? "signal-visually-hidden" : "signal-review-section__heading"}><div><p className="signal-section-kicker">Criterion record</p><h2 id="criteria-results-heading" tabIndex={-1}>Criterion records</h2></div><span>{publicSelection ? `Criterion ${publicSelection.position} of ${publicSelection.total}` : updating ? "Recorded results updating" : `${rows.length} ${rows.length === 1 ? "record" : "records"}`}</span></div>
+      <p className={publicSelection ? "signal-visually-hidden" : "signal-review-section__intro"}>{publicSelection ? "The selected criterion's recorded assessment and saved evidence are shown below." : "Each row shows the recorded status and any available evidence."} A criterion marked Not assessed has no assessment result. Importance is shown as Low, Medium or High.</p>
       {privateScope && <SavedCriterionDestination checkRunId={checkRunId} results={rows} />}
       {readOnly && !publicView && rows.length > 0 && <div className="signal-review-section__support signal-record-edit"><p className="signal-field-hint">Grades are changed in manuscript review, beside the manuscript.</p><ActionLink to={workspaceStepPath(checkRunId, "grades")} variant="secondary">Change grades in manuscript review</ActionLink></div>}
       {rows.length ? <ol className="signal-result-list">{rows.map((row, index) => {

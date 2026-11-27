@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "../api/client";
-import { AnchorPill } from "../components/AnchorPill";
+import { StatusChip } from "../ui/StatusChip";
 import { useGroupCollisionCheck, usePrograms } from "../dashboard/useDashboard";
 import type { ConfirmGroupResponse, CurrentGroup, TitlePageProposal } from "../api/types";
 import type { GroupProposalInput } from "../api/groupAssignmentOutcome";
@@ -294,15 +294,15 @@ export function GroupProposalFields({
   if (confirm.isSuccess && confirm.data) {
     const result = confirm.data;
     return (
-      <div hidden={!active} inert={!active} className={active ? "flex flex-col gap-3" : "hidden"}>
+      <div hidden={!active} inert={!active} className={active ? "signal-copy-flow" : "hidden"}>
         <div
           ref={bannerRef}
           tabIndex={-1}
           role="status"
           className={
             result.matched
-              ? "flex items-center gap-2 rounded-md bg-status-info-bg px-4 py-3 text-sm text-status-info-text"
-              : "flex items-center gap-2 rounded-md bg-status-success-bg px-4 py-3 text-sm text-status-success-text"
+              ? "signal-note signal-note--info signal-inline-row"
+              : "signal-note signal-note--success signal-inline-row"
           }
         >
           {result.matched ? <MergeIcon /> : <PlusCircleIcon />}
@@ -320,16 +320,16 @@ export function GroupProposalFields({
             </>
           )}
         </div>
-        <dl className="flex flex-col gap-2 text-sm text-ink">
-          <div><dt className="font-bold">Assigned group</dt><dd className="break-words">{result.group_label}</dd></div>
-          <div><dt className="font-bold">Saved program</dt><dd>{result.program ?? "Not set"}</dd></div>
-          <div><dt className="font-bold">Saved title</dt><dd className="break-words">{result.title ?? "Not recorded"}</dd></div>
+        <dl className="signal-text-body signal-attached-flow">
+          <div><dt className="signal-text-strong">Assigned group</dt><dd className="signal-wrap">{result.group_label}</dd></div>
+          <div><dt className="signal-text-strong">Saved program</dt><dd>{result.program ?? "Not set"}</dd></div>
+          <div><dt className="signal-text-strong">Saved title</dt><dd className="signal-wrap">{result.title ?? "Not recorded"}</dd></div>
         </dl>
         {active && <ProposalActions target={actionsTarget}>
           <button
             type="button"
             onClick={() => onDone(result)}
-            className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover"
+            className="signal-button signal-button--primary"
           >
             Done
           </button>
@@ -342,44 +342,44 @@ export function GroupProposalFields({
     <div hidden={!active} inert={!active} className={active ? "signal-group-proposal" : "hidden"}>
       {/* A restored draft replaces the note about where the fields came from. */}
       {draft ? (
-        <p id={`${groupNameErrId}-draft`} className="text-sm font-medium text-ink">
+        <p id={`${groupNameErrId}-draft`} className="signal-text-label">
           {draft.refused
             ? "These are the details you entered last time. They were not saved. Check them before confirming."
             : "These are the details you entered last time. They may not have been saved, so check them before confirming."}
         </p>
       ) : currentGroup ? (
-        <p className="text-sm text-ink-secondary">
+        <p className="signal-text-help">
           These fields start from the current group record. Changing them can assign this manuscript
           to another group or create a separate group. Other manuscripts are not edited here.
         </p>
       ) : manualEntry ? (
-        <p className="text-sm text-ink-secondary">Enter the group details for this manuscript.</p>
+        <p className="signal-text-help">Enter the group details for this manuscript.</p>
       ) : proposal.extraction_failed ? (
-        <p role="status" className="rounded-md bg-status-caution-bg px-3 py-2 text-sm text-status-caution-text">
+        <p role="status" className="signal-note signal-note--caution">
           Group details could not be extracted. Enter them here, or use a saved group.
         </p>
       ) : (
-        <p className="text-sm text-ink-secondary">
+        <p className="signal-text-help">
           These details were read from the manuscript's title page. Check them before assigning
           this manuscript to a group.
         </p>
       )}
 
-      <p className="text-sm text-ink-secondary">
+      <p className="signal-text-help">
         The program and title shown here are saved only when a new group is created.
         Matching an existing group keeps its saved program and title unchanged.
       </p>
 
       {(currentGroup?.title || (!currentGroup && proposal.title)) && (
-        <p className="text-sm text-ink-tertiary break-words">
-          {currentGroup ? "Saved title" : "Extracted title"}: <span className="text-ink">{currentGroup ? currentGroup.title : proposal.title?.value}</span>{" "}
-          {!currentGroup && proposal.title && <AnchorPill anchor={proposal.title.anchor} />}
+        <p className="signal-text-help signal-wrap">
+          {currentGroup ? "Saved title" : "Extracted title"}: <span className="signal-text-body">{currentGroup ? currentGroup.title : proposal.title?.value}</span>{" "}
+          {!currentGroup && proposal.title && <StatusChip tone="neutral" icon="location">{proposal.title.anchor}</StatusChip>}
         </p>
       )}
 
       <div className="signal-group-proposal__identity" data-has-program={Boolean(programs?.length)}>
         <div className="signal-group-proposal__field">
-          <label htmlFor={groupNameId} className="text-sm font-medium text-ink">
+          <label htmlFor={groupNameId} className="signal-text-label">
             Group name
           </label>
           <input
@@ -397,17 +397,18 @@ export function GroupProposalFields({
               setGroupNameEdited(true);
               setEditedSinceRefusal((current) => new Set([...current, "group_name"]));
             }}
-            className={`min-h-11 w-full rounded-md border bg-panel px-3 text-base text-ink ${invalid || groupNameRefusal ? "border-2 border-status-attention-text" : "border-border-input"}`}
+            className="signal-input"
+            data-invalid={invalid || groupNameRefusal ? "true" : undefined}
           />
           {currentGroup ? null : !groupNameEdited && proposal.short_name ? (
-            <AnchorPill anchor={proposal.short_name.anchor} />
+            <StatusChip tone="neutral" icon="location">{proposal.short_name.anchor}</StatusChip>
           ) : groupNameEdited && proposal.short_name ? (
-            <span className="text-xs text-ink-tertiary italic">Edited.</span>
+            <span className="signal-text-help">Edited.</span>
           ) : !proposal.short_name ? (
-            <span className="text-xs text-ink-tertiary">Not found on the title page. Enter it yourself.</span>
+            <span className="signal-text-help">Not found on the title page. Enter it yourself.</span>
           ) : null}
           {invalid && (
-            <p id={groupNameErrId} className="text-sm text-status-attention-text">
+            <p id={groupNameErrId} className="signal-text-warning">
               Enter a group name before confirming.
             </p>
           )}
@@ -418,7 +419,7 @@ export function GroupProposalFields({
 
         {programs && programs.length > 0 && (
           <div className="signal-group-proposal__field">
-            <label htmlFor={programFieldId} className="text-sm font-medium text-ink">Program</label>
+            <label htmlFor={programFieldId} className="signal-text-label">Program</label>
             <select
               id={programFieldId}
               value={programId ?? ""}
@@ -427,7 +428,7 @@ export function GroupProposalFields({
                 setProgramId(event.target.value === "" ? null : Number(event.target.value));
                 setProgramEdited(true);
               }}
-              className="min-h-11 w-full rounded-md border border-border-input bg-panel px-3 text-base text-ink"
+              className="signal-input"
             >
               <option value="">Not set</option>
               {programs.map((p) => (
@@ -437,25 +438,25 @@ export function GroupProposalFields({
               ))}
             </select>
             {currentGroup ? null : programEdited ? (
-              <span className="text-xs text-ink-tertiary italic">Entered manually.</span>
+              <span className="signal-text-help">Entered manually.</span>
             ) : proposal.program === null ? (
-              <span className="text-xs text-ink-tertiary">Not found on the title page.</span>
+              <span className="signal-text-help">Not found on the title page.</span>
             ) : proposedProgramUnmatched ? (
-              <p className="text-xs text-ink-tertiary">
+              <p className="signal-text-help">
                 VERIDICAL read the degree as "{proposal.program.value}" but that isn't a program
                 you've set up. Choose one, or leave as Not set.
               </p>
             ) : (
-              <AnchorPill anchor={proposal.program.anchor} />
+              <StatusChip tone="neutral" icon="location">{proposal.program.anchor}</StatusChip>
             )}
           </div>
         )}
       </div>
 
       <div className="signal-group-proposal__field">
-        <span className="text-sm font-medium text-ink">Group members</span>
+        <span className="signal-text-label">Group members</span>
         {members.length === 0 && (
-          <p className="text-xs text-ink-tertiary">{currentGroup ? "No members recorded." : "No members found on the title page."}</p>
+          <p className="signal-text-help">{currentGroup ? "No members recorded." : "No members found on the title page."}</p>
         )}
         {members.map((m, i) => (
           <div key={m.id} className="signal-group-proposal__member">
@@ -469,14 +470,14 @@ export function GroupProposalFields({
               aria-invalid={memberRefusals.has(m.id) ? "true" : undefined}
               aria-describedby={memberRefusals.has(m.id) ? `${groupNameErrId}-member-${m.id}` : undefined}
               onChange={(event) => { updateMember(m.id, event.target.value); setEditedSinceRefusal((current) => new Set([...current, `member:${m.id}`])); }}
-              className={`h-11 rounded-md border bg-panel px-3 text-base text-ink ${memberRefusals.has(m.id) ? "border-2 border-status-attention-text" : "border-border-input"}`}
+              className="signal-input signal-grow"
             />
             {memberRefusals.has(m.id) && <p id={`${groupNameErrId}-member-${m.id}`} className="signal-field-error signal-group-proposal__member-error">{memberRefusals.get(m.id)} {REFUSAL_NOTHING_CHANGED}</p>}
             <span className="signal-group-proposal__member-note">
               {!m.edited && m.anchor ? (
-                <AnchorPill anchor={m.anchor} />
+                <StatusChip tone="neutral" icon="location">{m.anchor}</StatusChip>
               ) : (
-                <span className="text-xs whitespace-nowrap text-ink-tertiary italic">
+                <span className="signal-text-help signal-nowrap">
                   {m.anchor ? "Edited" : "Added manually"}
                 </span>
               )}
@@ -490,7 +491,7 @@ export function GroupProposalFields({
               disabled={confirm.isPending}
               aria-label={`Remove ${m.value || "this member"}`}
               onClick={() => removeMember(m.id)}
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-sm text-ink-tertiary hover:bg-status-neutral-bg hover:text-ink disabled:opacity-45"
+              className="signal-icon-button signal-no-shrink"
             >
               <RemoveIcon />
             </button>
@@ -501,25 +502,25 @@ export function GroupProposalFields({
           ref={addMemberRef}
           disabled={confirm.isPending}
           onClick={addMember}
-          className="flex h-11 w-fit items-center rounded-md border border-border-input bg-panel px-3.5 text-sm font-medium text-ink hover:bg-status-neutral-bg disabled:opacity-45"
+          className="signal-note signal-note--neutral signal-inline-row signal-fit"
         >
           Add member
         </button>
       </div>
 
       {!currentGroup && proposal.adviser && (
-        <p className="text-xs text-ink-tertiary">
-          Adviser: {proposal.adviser.value} <AnchorPill anchor={proposal.adviser.anchor} />
+        <p className="signal-text-help">
+          Adviser: {proposal.adviser.value} <StatusChip tone="neutral" icon="location">{proposal.adviser.anchor}</StatusChip>
         </p>
       )}
 
       {showCollisionWarning && (
-        <p role="status" className="rounded-md bg-status-caution-bg px-3 py-2 text-sm text-status-caution-text">
+        <p role="status" className="signal-note signal-note--caution">
           A group named "{collisionCheck.data?.existing_group_name}" already exists, but none of
           these members match its records. Confirming will create this as a separate, new group.
           If this is actually the same team, check the member names for a typo or a naming
           difference before confirming.
-          {onUseSaved && <> <button type="button" disabled={confirm.isPending} onClick={onUseSaved} className="font-bold underline">Use a saved group</button></>}
+          {onUseSaved && <> <button type="button" disabled={confirm.isPending} onClick={onUseSaved} className="signal-link-button">Use a saved group</button></>}
         </p>
       )}
 
@@ -528,15 +529,15 @@ export function GroupProposalFields({
           type="button"
           disabled={confirm.isPending}
           onClick={clearAll}
-          className="w-fit text-sm font-medium text-link underline hover:text-link-hover disabled:opacity-45"
+          className="signal-link-button"
         >
           None of this is right. Clear and enter manually.
         </button>
       )}
 
       {serverError && (
-        <p role="alert" className="text-sm font-medium text-status-attention-text">
-          <span className="sr-only">Error: </span>
+        <p role="alert" className="signal-text-warning">
+          <span className="signal-visually-hidden">Error: </span>
           {serverError}
         </p>
       )}
@@ -546,7 +547,7 @@ export function GroupProposalFields({
           type="button"
           disabled={sending}
           onClick={() => onDone(null)}
-          className="flex h-11 items-center justify-center rounded-md border border-border-input bg-panel px-4 text-sm font-bold text-ink hover:bg-status-neutral-bg disabled:opacity-45"
+          className="signal-button signal-button--secondary"
         >
           {cancelLabel ?? (currentGroup ? "Cancel" : "Skip for now")}
         </button>
@@ -555,7 +556,7 @@ export function GroupProposalFields({
           disabled={confirm.isPending || unchanged}
           aria-busy={sending ? "true" : undefined}
           onClick={handleConfirm}
-          className="flex h-11 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action-hover disabled:opacity-60"
+          className="signal-button signal-button--primary"
         >
           {sending ? "Confirming." : "Confirm assignment"}
         </button>
