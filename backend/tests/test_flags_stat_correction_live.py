@@ -81,6 +81,13 @@ STAT_FLAGS = [
     ("grimmer", FlagSeverity.med, "n=18, M=3.44, SD=2.47", GRIMMER),
     ("p_value", FlagSeverity.high, "t(28) = 2.20, p = .500", P_VALUE),
     ("percent", FlagSeverity.low, "Male: 45%, Female: 50%", PERCENT),
+    # Part of the source was left out, so the test's tail could not be read.
+    (
+        "p_tail",
+        FlagSeverity.high,
+        "t(28) = 2.20, p = .500",
+        {**P_VALUE, "tail_context_complete": False, "one_tailed_computed_p": 0.0181},
+    ),
     # Saved without the inputs its check needs: nothing to recheck from.
     ("sprite", FlagSeverity.low, "n=20, M=3.10, SD=0.20", {"kind": "sprite_no_distribution"}),
 ]
@@ -245,10 +252,21 @@ def _revision(client, flag_id):
     return client.get(f"/flags/{flag_id}").json()["assessment_revision"]
 
 
-def _correct(client, flag_id, values, **extra):
+def _reading(client, flag_id):
+    """The finding's values as read, the way a form would be filled in."""
+    stat_values = client.get(f"/flags/{flag_id}").json()["stat_values"]
+    return {field["key"]: field["value"] for field in (stat_values or {}).get("fields", [])}
+
+
+def _correct(client, flag_id, changed, **extra):
+    """Send the full value set: the reading, with some values changed."""
     return client.post(
         f"/flags/{flag_id}/correct-values",
-        json={"values": values, "expected_revision": _revision(client, flag_id), **extra},
+        json={
+            "values": {**_reading(client, flag_id), **changed},
+            "expected_revision": _revision(client, flag_id),
+            **extra,
+        },
     )
 
 
@@ -455,7 +473,7 @@ def test_a_later_correction_supersedes_and_history_is_kept_in_order(seeded, api_
     result = second["stat_values"]["latest_correction"]["result"]
     assert result["state"] == "still_inconsistent" and result["reopened"] is True
     assert second["stat_values"]["correction_count"] == 2
-    # Values left out fall back to the original reading, not the last correction.
+    # The full set sent is what is stored: the mean is the reading again.
     assert second["stat_values"]["latest_correction"]["values"]["mean"] == 5.19
 
     # Sending what is already in force is refused; nothing is added.
@@ -549,38 +567,178 @@ def _rejected(response, code, status):
     return response.json()["error"]
 
 
+def _raw_body(client, flag_id, key, token):
+    """A request body with one value written exactly as given, so that tokens
+    a JSON library would refuse to produce (NaN, 1e999) can be sent."""
+    import json
+
+    values = {name: json.dumps(value) for name, value in _reading(client, flag_id).items()}
+    values[key] = token
+    body = ", ".join(f"{json.dumps(name)}: {text}" for name, text in values.items())
+    return f'{{"values": {{{body}}}, "expected_revision": {_revision(client, flag_id)}}}'
+
+
+LONG_KEY = "k" * 5000
+
+
 @pytest.mark.parametrize(
-    ("name", "values_json", "field"),
+    ("name", "key", "token", "field"),
     [
-        ("grim", '{"mean": NaN}', "mean"),
-        ("grim", '{"mean": Infinity}', "mean"),
-        ("grim", '{"mean": 1e999}', "mean"),
-        ("grim", '{"n": -5}', "n"),
-        ("grim", '{"n": 27.5}', "n"),
-        ("grim", '{"sd": 1.2}', "sd"),
-        ("p_value", '{"p_value": 1.5}', "p_value"),
-        ("p_value", '{"p_value": -0.2}', "p_value"),
-        ("percent", '{"part_1": 250}', "part_1"),
+        ("grim", "mean", "NaN", "mean"),
+        ("grim", "mean", "Infinity", "mean"),
+        ("grim", "mean", "-Infinity", "mean"),
+        ("grim", "mean", "1e999", "mean"),
+        ("grim", "mean", "1" + "0" * 400, "mean"),
+        ("grim", "n", "1" + "0" * 400, "n"),
+        ("grim", "n", "-5", "n"),
+        ("grim", "n", "27.5", "n"),
+        ("grim", "sd", "1.2", "sd"),
+        ("grim", LONG_KEY, "1", "k" * 40 + "..."),
+        ("p_value", "p_value", "1.5", "p_value"),
+        ("p_value", "p_value", "-0.2", "p_value"),
+        ("percent", "part_1", "250", "part_1"),
     ],
 )
 def test_an_unusable_value_is_refused_with_a_typed_error(
-    seeded, api_scratch_url, name, values_json, field
+    seeded, api_scratch_url, name, key, token, field
 ):
     client, ids = seeded
     flag_id = ids["a"][name]
     revision = _revision(client, flag_id)
     response = client.post(
         f"/flags/{flag_id}/correct-values",
-        content=f'{{"values": {values_json}, "expected_revision": {revision}}}',
+        content=_raw_body(client, flag_id, key, token),
         headers={"content-type": "application/json"},
     )
     error = _rejected(response, "stat_correction_invalid", 422)
     assert [entry["field"] for entry in error["details"]["fields"]] == [field]
+    assert LONG_KEY not in response.text
     # Nothing saved, nothing changed.
     assert _corrections(api_scratch_url, flag_id) == []
     assert _audit(api_scratch_url, ids["a"]["run"]) == []
     assert _revision(client, flag_id) == revision
     assert client.get(f"/flags/{flag_id}").json()["overridden"] is False
+
+
+def test_a_number_too_long_to_read_is_a_client_error_not_a_crash(seeded, api_scratch_url):
+    client, ids = seeded
+    flag_id = ids["a"]["grim"]
+    response = client.post(
+        f"/flags/{flag_id}/correct-values",
+        content=_raw_body(client, flag_id, "n", "1" + "0" * 6000),
+        headers={"content-type": "application/json"},
+    )
+    assert 400 <= response.status_code < 500, response.status_code
+    assert _corrections(api_scratch_url, flag_id) == []
+
+
+def test_a_partial_value_set_is_refused_and_names_what_is_missing(seeded, api_scratch_url):
+    client, ids = seeded
+    flag_id = ids["a"]["grim"]
+    response = client.post(
+        f"/flags/{flag_id}/correct-values",
+        json={"values": {"mean": 5.21}, "expected_revision": _revision(client, flag_id)},
+    )
+    error = _rejected(response, "stat_correction_invalid", 422)
+    assert [entry["field"] for entry in error["details"]["fields"]] == ["n", "mean_precision"]
+    assert all("missing" in entry["message"] for entry in error["details"]["fields"])
+    assert _corrections(api_scratch_url, flag_id) == []
+    assert client.get(f"/flags/{flag_id}").json()["overridden"] is False
+
+
+def test_a_correction_never_undoes_the_instructors_own_confirmation(seeded, api_scratch_url):
+    client, ids = seeded
+    flag_id, run_id = ids["a"]["grim"], ids["a"]["run"]
+    confirmed = client.post(
+        f"/flags/{flag_id}/confirm-finding",
+        json={"note": "Checked with the group.", "expected_revision": _revision(client, flag_id)},
+    ).json()
+    assert confirmed["finding_confirmed"] is True
+    counted = _readiness(confirmed["report"])
+
+    body = _correct(client, flag_id, {"mean": 5.21}).json()
+    # The recheck is recorded and says the values are consistent ...
+    result = body["stat_values"]["latest_correction"]["result"]
+    assert result["state"] == "consistent" and result["set_aside"] is False
+    # ... but the confirmation, its note and its time are the instructor's.
+    assert (body["overridden"], body["override_reason"]) == (False, None)
+    assert body["finding_confirmed"] is True
+    assert body["finding_confirm_note"] == "Checked with the group."
+    assert body["finding_confirmed_at"] == confirmed["finding_confirmed_at"]
+    assert _readiness(body["report"]) == counted
+    events = [event for event, _ in _audit(api_scratch_url, run_id)]
+    assert events == ["flag_finding_confirmed", "flag_values_corrected"]
+    assert _audit(api_scratch_url, run_id)[-1][1]["set_aside"] is False
+
+    # The decision stays theirs: dismissing afterwards works as always.
+    dismissed = client.post(
+        f"/flags/{flag_id}/override",
+        json={
+            "reason": "Misread, see correction.",
+            "expected_revision": _revision(client, flag_id),
+        },
+    )
+    assert dismissed.status_code == 200 and dismissed.json()["overridden"] is True
+
+
+def test_a_finding_with_unread_tail_context_is_rechecked_under_both_tails(seeded):
+    client, ids = seeded
+    # t(28) = 2.20: two-tailed p = .036, one-tailed p = .018.
+    still = _correct(client, ids["a"]["p_tail"], {"p_value": 0.3}).json()
+    result = still["stat_values"]["latest_correction"]["result"]
+    assert result["state"] == "still_inconsistent" and still["overridden"] is False
+    assert abs(result["arithmetic"]["computed_p"] - 0.0362) < 5e-5
+    assert abs(result["arithmetic"]["one_tailed_computed_p"] - 0.0181) < 5e-5
+    assert "one-tailed recalculation" in result["summary"]
+
+    # Matching only a one-tailed reading is not a finding when the tail could
+    # not be read, and the wording says which reading it matched.
+    one_tailed = _correct(client, ids["a"]["p_tail"], {"p_value": 0.018}).json()
+    result = one_tailed["stat_values"]["latest_correction"]["result"]
+    assert result["state"] == "consistent" and one_tailed["overridden"] is True
+    assert "one-tailed recalculation" in result["summary"]
+    assert "could not be fully checked" in result["summary"]
+
+    two_tailed = _correct(client, ids["b"]["p_tail"], {"p_value": 0.036}).json()
+    result = two_tailed["stat_values"]["latest_correction"]["result"]
+    assert result["state"] == "consistent"
+    assert "one-tailed" not in result["summary"]
+
+
+def test_values_beyond_the_sd_work_limit_come_back_not_rechecked(
+    seeded, api_scratch_url, monkeypatch
+):
+    client, ids = seeded
+    flag_id = ids["a"]["grimmer"]
+    monkeypatch.setenv("FORENSICS_GRIMMER_MAX_CANDIDATE_MEANS", "1")
+    get_settings.cache_clear()
+    # A mean printed without decimals leaves many possible totals to try.
+    response = _correct(client, flag_id, {"n": 500, "mean": 3, "mean_precision": 0})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    result = body["stat_values"]["latest_correction"]["result"]
+    assert result["state"] == "not_rechecked" and result["kind"] == "grimmer_inconsistent"
+    assert result["arithmetic"]["unassessed_reason"] == "candidate_mean_work_limit"
+    assert result["set_aside"] is False
+    # Not rechecked is not consistent: the finding stays open and counted.
+    assert body["overridden"] is False
+    [row] = _corrections(api_scratch_url, flag_id)
+    assert row.result["state"] == "not_rechecked"
+
+
+def test_a_different_remaining_inconsistency_keeps_its_original_severity(seeded):
+    client, ids = seeded
+    flag_id = ids["a"]["p_value"]
+    before = _readiness(_report(client, ids["a"]["run"]))
+    body = _correct(client, flag_id, {"p_value": 0.05, "p_value_precision": 2}).json()
+    result = body["stat_values"]["latest_correction"]["result"]
+    assert result["kind"] == "p_value_mismatch"
+    assert "original severity" in result["severity_note"]
+    # Scoring is untouched: still the high severity it was first given.
+    assert body["severity"] == "high"
+    assert _readiness(body["report"]) == before
+    same_kind = _correct(client, ids["a"]["grim"], {"n": 25}).json()
+    assert same_kind["stat_values"]["latest_correction"]["result"]["severity_note"] is None
 
 
 @pytest.mark.parametrize(

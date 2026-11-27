@@ -20,11 +20,13 @@ from app.checks.forensics.correction_inputs import (
     P_CONSISTENT_WORDING,
     P_TAIL_UNSETTLED_WORDING,
     PERCENT_CONSISTENT_WORDING,
+    SEVERITY_NOTE,
     STATE_CONSISTENT,
     STATE_NOT_RECHECKED,
     STATE_STILL_INCONSISTENT,
     Number,
     outcome,
+    p_display_places,
     reported_p_format,
 )
 from app.checks.forensics.extract import ReportedStat
@@ -82,7 +84,9 @@ def _recheck_mean(values: dict[str, Number], *, with_sd: bool) -> dict:
 def _recheck_p(detail: dict, values: dict[str, Number]) -> dict:
     comparison, _ = reported_p_format(detail) or ("=", 0)
     p_places = values["p_value_precision"]
-    reported_text = f"{comparison} {values['p_value']:.{p_places}f}"
+    # Judged at the printed places; shown the way the check shows it.
+    shown_places = p_display_places(p_places)
+    reported_text = f"{comparison} {values['p_value']:.{shown_places}f}"
     stat = ReportedStat(
         kind="inferential",
         anchor="",
@@ -118,7 +122,7 @@ def _recheck_p(detail: dict, values: dict[str, Number]) -> dict:
         if "one_tailed_computed_p" in found:
             arithmetic["one_tailed_computed_p"] = found["one_tailed_computed_p"]
         return outcome(STATE_STILL_INCONSISTENT, found["kind"], found["reason"], arithmetic)
-    computed_text = f"{judgement.result.computed_p:.{p_places}f}"
+    computed_text = f"{judgement.result.computed_p:.{shown_places}f}"
     arithmetic.update(
         computed_p=judgement.result.computed_p, computed_p_display=f"≈ {computed_text}"
     )
@@ -174,14 +178,7 @@ def _recheck_groups(values: dict[str, Number]) -> dict:
     )
 
 
-def recheck(detail: dict, values: dict[str, Number]) -> dict:
-    """Run the finding's own check on a validated corrected value set.
-
-    Deterministic: the same finding and values always give the same result.
-    `kind` in the result names the possible inconsistency that applies to
-    the corrected values, which can differ from the original finding's (a
-    corrected SD row may now fail on its mean).
-    """
+def _recheck_kind(detail: dict, values: dict[str, Number]) -> dict:
     kind = detail.get("kind")
     if kind == "grim_inconsistent":
         return _recheck_mean(values, with_sd=False)
@@ -194,3 +191,19 @@ def recheck(detail: dict, values: dict[str, Number]) -> dict:
     if kind == "group_count_exceeds_total":
         return _recheck_groups(values)
     raise ValueError(f"no recheck for finding kind {kind!r}")
+
+
+def recheck(detail: dict, values: dict[str, Number]) -> dict:
+    """Run the finding's own check on a validated corrected value set.
+
+    Deterministic: the same finding and values always give the same result.
+    `kind` in the result names the possible inconsistency that applies to
+    the corrected values, which can differ from the original finding's (a
+    corrected SD row may now fail on its mean, a decision error may become a
+    plain mismatch). The finding keeps the severity it was first given, so
+    that case carries a note saying so.
+    """
+    result = _recheck_kind(detail, values)
+    if result["state"] == STATE_STILL_INCONSISTENT and result["kind"] != detail.get("kind"):
+        result["severity_note"] = SEVERITY_NOTE
+    return result

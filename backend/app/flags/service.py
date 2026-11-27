@@ -695,7 +695,8 @@ async def correct_flag_values(
     a new row beside it. Consistent corrected values set the finding aside the
     way a dismissal does, with a reason the system words. Values that are not
     consistent leave it open, and reopen it if an earlier correction had set
-    it aside. A dismissal the instructor wrote is left as it is either way.
+    it aside. The instructor's own decision on the finding (a confirmation, or
+    a dismissal in their words) is left as it is either way.
     One audit trail, one rescore and one revision, like an override.
     """
     _flag, initial_result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
@@ -728,7 +729,10 @@ async def correct_flag_values(
             ).recheck
             outcome = await asyncio.to_thread(recheck, detail, corrected)
         consistent = outcome["state"] == STATE_CONSISTENT
-        set_aside = consistent and not flag.overridden
+        # A finding the instructor confirmed as a real issue, or dismissed in
+        # their own words, stays as they left it: the correction and its
+        # outcome are recorded and the decision remains theirs.
+        set_aside = consistent and not flag.overridden and not flag.finding_confirmed
         reopened = not consistent and _set_aside_by_correction(flag, history)
         cleaned_note = (note or "").strip() or None
         row = FlagStatCorrection(

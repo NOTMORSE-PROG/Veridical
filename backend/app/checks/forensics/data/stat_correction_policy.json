@@ -3,15 +3,17 @@
   "_comment": [
     "Which values of a statistics finding the instructor may correct after a",
     "misread, how each is labelled, and the range a corrected value must fall in.",
-    "The upper limit of a sample size comes from FORENSICS_GRIMMER_MAX_OBSERVATIONS",
-    "and the upper limit of a percentage share from percentage_sum_policy.json,",
-    "so a correction is held to the same limits as the check itself.",
+    "Every value needs a min and a max; the file is refused at load without them.",
+    "A sample size is also held to FORENSICS_GRIMMER_MAX_OBSERVATIONS and a",
+    "percentage share to max_part_percent in percentage_sum_policy.json, whichever",
+    "is lower, so a correction never exceeds the limits of the check itself.",
     "Labels and limits are data so they can change without a code change."
   ],
   "max_fields": 60,
   "max_note_chars": 2000,
+  "max_key_chars": 40,
   "fields": {
-    "n": {"label": "Sample size (n)", "type": "integer", "min": 1},
+    "n": {"label": "Sample size (n)", "type": "integer", "min": 1, "max": 1000000000},
     "mean": {"label": "Mean", "type": "number", "min": -1000000000, "max": 1000000000},
     "mean_precision": {
       "label": "Decimal places printed for the mean",
@@ -63,7 +65,8 @@
       "label": "Percentage for {label}",
       "label_unnamed": "Percentage {index}",
       "type": "number",
-      "min": 0
+      "min": 0,
+      "max": 100
     },
     "group": {
       "label": "Group size for {label}",

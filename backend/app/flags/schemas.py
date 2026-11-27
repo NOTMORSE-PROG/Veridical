@@ -139,8 +139,8 @@ class StatValueFieldOut(BaseModel):
     # As read from the manuscript; never replaced by a correction.
     value: int | float
     value_type: Literal["integer", "number"]
-    minimum: float | None
-    maximum: float | None
+    minimum: float
+    maximum: float
     # True when the minimum itself is not allowed (degrees of freedom above 0).
     exclusive_minimum: bool = False
 
@@ -158,6 +158,9 @@ class StatRecheckOut(BaseModel):
     set_aside: bool = False
     # This correction reopened a finding an earlier correction had set aside.
     reopened: bool = False
+    # Set only when the values stay inconsistent under a different kind than
+    # the original finding: readiness keeps counting the original severity.
+    severity_note: str | None = None
 
 
 class StatCorrectionOut(BaseModel):
@@ -338,7 +341,7 @@ class ConfirmCitationSourceOut(FlagOut):
 
 class CorrectStatValuesIn(BaseModel):
     """V-105: the values of a statistics finding as the manuscript really
-    prints them. Values left out keep the original reading."""
+    prints them. Every value of the finding is sent, changed or not."""
 
     model_config = ConfigDict(extra="forbid")
 

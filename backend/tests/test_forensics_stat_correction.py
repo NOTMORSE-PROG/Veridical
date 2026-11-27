@@ -12,8 +12,10 @@ import pytest
 
 from app.checks.forensics.correction import recheck
 from app.checks.forensics.correction_inputs import (
+    MISSING_FIELD_MESSAGE,
     NOTHING_CHANGED_MESSAGE,
     SET_ASIDE_REASON,
+    SEVERITY_NOTE,
     correctable_fields,
     load_correction_policy,
     original_restored,
@@ -21,6 +23,7 @@ from app.checks.forensics.correction_inputs import (
     values_as_read,
 )
 from app.checks.forensics.extract import ReportedStat
+from app.checks.forensics.pcheck import judge_p_stat
 from app.checks.forensics.sanity import evaluate_group_counts, evaluate_percentage_sums
 from app.config import get_settings
 from app.errors import StatCorrectionInvalidError
@@ -53,8 +56,10 @@ GROUPS_EXCERPT = "Control: 30, Treatment: 40; Total: 60"
 
 
 def _values(detail, excerpt="", **changed):
+    """The full value set a form would send: the reading, with some changed."""
     fields = correctable_fields(detail, excerpt)
-    return validate_correction(fields, changed, values_as_read(fields))
+    original = values_as_read(fields)
+    return validate_correction(fields, {**original, **changed}, original)
 
 
 def _keys(detail, excerpt=""):
@@ -238,6 +243,99 @@ def test_p_value_known_answers():
     assert math.isclose(statistic["arithmetic"]["computed_p"], 0.502, abs_tol=5e-4)
 
 
+# (test type, statistic as printed, df1, df2, recalculated p). The p-values
+# are the F, chi-square, t (for r) and normal distributions' own tail areas,
+# worked out separately from the check: F(2, 57) = 3.50 gives .0368,
+# chi-square(2) = 6.00 gives .0498, r(48) = .30 gives .0343, Z = 1.96 gives
+# .0500, Q(3) = 7.81 gives .0501.
+OTHER_TESTS = [
+    ("F", "3.50", 2.0, 57.0, 0.0368),
+    ("Chi2", "6.00", 2.0, None, 0.0498),
+    ("r", "0.30", None, 48.0, 0.0343),
+    ("Z", "1.96", None, None, 0.0500),
+    ("Q", "7.81", 3.0, None, 0.0501),
+]
+
+
+@pytest.mark.parametrize(("test_type", "statistic", "df1", "df2", "expected_p"), OTHER_TESTS)
+def test_known_answers_for_the_other_test_types(test_type, statistic, df1, df2, expected_p):
+    detail = {
+        **P_VALUE,
+        "kind": "p_value_mismatch",
+        "reported_p": 0.9,
+        "reported_p_display": "= 0.900",
+        "test_type": test_type,
+        "test_value_display": statistic,
+        "df1": df1,
+        "df2": df2,
+    }
+    expected_keys = ["test_value", "test_value_precision"]
+    expected_keys += [key for key, value in (("df1", df1), ("df2", df2)) if value is not None]
+    assert _keys(detail) == [*expected_keys, "p_value", "p_value_precision"]
+    fixed = recheck(detail, _values(detail, p_value=round(expected_p, 3)))
+    assert (fixed["state"], fixed["kind"]) == ("consistent", None)
+    assert math.isclose(fixed["arithmetic"]["computed_p"], expected_p, abs_tol=5e-5)
+    still = recheck(detail, _values(detail, p_value=0.5))
+    assert still["state"] == "still_inconsistent"
+    assert math.isclose(still["arithmetic"]["computed_p"], expected_p, abs_tol=5e-5)
+
+
+def _reported(p_value, p_places, test_value="2.20"):
+    return ReportedStat(
+        kind="inferential",
+        anchor="p. 30",
+        page=30,
+        paragraph=None,
+        source="text",
+        raw_text="t(28) = 2.20, p = 1",
+        test_type="t",
+        df2=28.0,
+        test_value=float(test_value),
+        test_comparison="=",
+        p_value=p_value,
+        p_comparison="=",
+        test_value_precision=2,
+        p_value_precision=p_places,
+    )
+
+
+def test_a_p_printed_without_decimals_is_rechecked_without_decimals():
+    # "p = 1" against t(28) = 2.20 (p = .036): a mismatch at no decimals.
+    flag = judge_p_stat(_reported(1.0, 0), one_tailed_in_text=False).flag
+    assert flag.detail["reported_p_display"] == "= 1.000"
+    assert flag.detail["p_value_precision"] == 0
+    fields = {field.key: field.value for field in correctable_fields(flag.detail, "")}
+    assert fields["p_value_precision"] == 0
+    # t(28) = 0.30 gives p = .766, which rounds to 1 at no decimals (as the
+    # manuscript check judges it) but not to 1.000 at three.
+    corrected = _values(flag.detail, test_value=0.3)
+    assert judge_p_stat(_reported(1.0, 0, "0.30"), one_tailed_in_text=False).flag is None
+    result = recheck(flag.detail, corrected)
+    assert result["state"] == "consistent"
+    assert result["arithmetic"]["reported_p_display"] == "= 1.000"
+    assert recheck(flag.detail, {**corrected, "p_value_precision": 3})["state"] != "consistent"
+
+
+def test_an_older_p_finding_whose_decimal_places_cannot_be_told_is_not_offered():
+    older = {**P_VALUE, "reported_p": 1.0, "reported_p_display": "= 1.000"}
+    assert correctable_fields(older, "") is None
+    # Stored places that disagree with the display are not trusted either.
+    assert correctable_fields({**P_VALUE, "p_value_precision": 2}, "") is None
+    assert _keys({**P_VALUE, "p_value_precision": 3}) == _keys(P_VALUE)
+
+
+def test_a_different_remaining_inconsistency_says_severity_is_unchanged():
+    # A decision error that becomes a plain mismatch.
+    changed = recheck(P_VALUE, _values(P_VALUE, p_value=0.05, p_value_precision=2))
+    assert changed["kind"] == "p_value_mismatch" and changed["severity_note"] == SEVERITY_NOTE
+    # An SD finding that now fails on its mean.
+    assert recheck(GRIMMER, _values(GRIMMER, n=28, mean=5.19))["severity_note"] == SEVERITY_NOTE
+    # Same kind, or consistent: nothing to say.
+    assert "severity_note" not in recheck(P_VALUE, _values(P_VALUE, p_value=0.06))
+    assert "severity_note" not in recheck(GRIM, _values(GRIM, n=25))
+    assert "severity_note" not in recheck(GRIM, _values(GRIM, mean=5.21))
+
+
 def test_a_test_that_cannot_be_recalculated_is_not_called_consistent():
     detail = {**P_VALUE, "test_type": "U"}
     result = recheck(detail, _values(detail, p_value=0.036))
@@ -275,10 +373,31 @@ def test_the_recheck_is_reproducible():
         assert recheck(detail, values) == recheck(detail, dict(values))
 
 
-def test_values_left_out_keep_the_original_reading():
-    assert _values(GRIM, n=25) == {"n": 25, "mean": 5.19, "mean_precision": 2}
-    # A whole number sent as 25.0 is the integer 25.
-    assert _values(GRIM, n=25.0)["n"] == 25
+def test_every_value_must_be_sent_and_none_is_filled_in():
+    fields = correctable_fields(GRIM, "")
+    with pytest.raises(StatCorrectionInvalidError) as caught:
+        validate_correction(fields, {"n": 25}, values_as_read(fields))
+    assert caught.value.details["fields"] == [
+        {"field": "mean", "message": MISSING_FIELD_MESSAGE},
+        {"field": "mean_precision", "message": MISSING_FIELD_MESSAGE},
+    ]
+    # A whole number sent as 25.0 is the integer 25, and the order sent in
+    # does not matter.
+    sent = {"mean_precision": 2, "mean": 5.19, "n": 25.0}
+    corrected = validate_correction(fields, sent, values_as_read(fields))
+    assert corrected == {"n": 25, "mean": 5.19, "mean_precision": 2}
+    assert list(corrected) == ["n", "mean", "mean_precision"] and type(corrected["n"]) is int
+
+
+def test_an_unknown_name_is_repeated_back_only_in_part():
+    fields = correctable_fields(GRIM, "")
+    limit = load_correction_policy().max_key_chars
+    with pytest.raises(StatCorrectionInvalidError) as caught:
+        validate_correction(
+            fields, {**values_as_read(fields), "x" * 5000: 1}, values_as_read(fields)
+        )
+    [entry] = caught.value.details["fields"]
+    assert entry["field"] == "x" * limit + "..."
 
 
 def _rejected(detail, excerpt="", **changed):
@@ -332,8 +451,9 @@ def test_submitting_the_values_already_in_force_is_refused():
     assert _rejected(GRIM, n=28) == {"values": NOTHING_CHANGED_MESSAGE}
     # After a correction, the original reading is a change again (a revert).
     fields = correctable_fields(GRIM, "")
-    reverted = validate_correction(fields, {}, {"n": 25, "mean": 5.19, "mean_precision": 2})
-    assert reverted == values_as_read(fields)
+    original = values_as_read(fields)
+    reverted = validate_correction(fields, original, {"n": 25, "mean": 5.19, "mean_precision": 2})
+    assert reverted == original
 
 
 def test_restoring_the_original_reading_repeats_the_original_finding():
@@ -343,9 +463,57 @@ def test_restoring_the_original_reading_repeats_the_original_finding():
     assert result["arithmetic"] == {}
 
 
+def _policy_file(tmp_path, change):
+    import json
+    from pathlib import Path
+
+    import app.checks.forensics.correction_inputs as inputs
+
+    raw = json.loads(Path(inputs._DEFAULT_FILE).read_text(encoding="utf-8"))
+    change(raw)
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda raw: raw["fields"]["mean"].pop("max"), "field 'mean' needs a numeric max"),
+        (lambda raw: raw["fields"]["n"].pop("min"), "field 'n' needs a numeric min"),
+        (lambda raw: raw["fields"]["sd"].update(max="100"), "field 'sd' needs a numeric max"),
+        (lambda raw: raw["fields"]["sd"].update(min=5, max=1), "field 'sd' has a min above"),
+        (lambda raw: raw["fields"]["total"].update(type="text"), "field 'total' needs a type"),
+        (lambda raw: raw["fields"].pop("df2"), "missing field(s) df2"),
+        (lambda raw: raw["fields"]["part"].pop("label_unnamed"), "field 'part' needs a label_un"),
+        (lambda raw: raw.pop("max_key_chars"), "'max_key_chars' must be a whole number"),
+    ],
+)
+def test_a_policy_file_without_a_range_is_refused_at_load(tmp_path, change, message):
+    with pytest.raises(ValueError, match=message.replace("(", r"\(").replace(")", r"\)")):
+        load_correction_policy(_policy_file(tmp_path, change))
+
+
+def test_the_policy_file_is_read_once_and_can_be_replaced_by_setting(tmp_path, monkeypatch):
+    assert load_correction_policy() is load_correction_policy()
+    path = _policy_file(tmp_path, lambda raw: raw["fields"]["mean"].update(label="Average"))
+    monkeypatch.setenv("FORENSICS_STAT_CORRECTION_POLICY_FILE", str(path))
+    get_settings.cache_clear()
+    assert correctable_fields(GRIM, "")[1].label == "Average"
+    path.unlink()  # already read: the file is not opened again
+    assert correctable_fields(GRIM, "")[1].label == "Average"
+
+
+def test_a_work_limit_narrows_the_range_and_never_widens_it(monkeypatch):
+    monkeypatch.setenv("FORENSICS_GRIMMER_MAX_OBSERVATIONS", "500")
+    get_settings.cache_clear()
+    assert correctable_fields(GRIM, "")[0].maximum == 500
+    assert "n" in _rejected(GRIM, n=501)
+
+
 def test_wording_stays_a_possible_inconsistency_not_an_accusation():
     policy = load_correction_policy()
-    texts = [SET_ASIDE_REASON, *(rule.label for rule in policy.fields.values())]
+    texts = [SET_ASIDE_REASON, SEVERITY_NOTE, *(rule.label for rule in policy.fields.values())]
     for detail, excerpt, change in (
         (GRIM, "", {"n": 25}),
         (GRIM, "", {"mean": 5.21}),

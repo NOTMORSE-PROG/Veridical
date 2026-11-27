@@ -22,6 +22,7 @@ import math
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -80,11 +81,21 @@ ORIGINAL_RESTORED_WORDING = (
     "applies again."
 )
 
+# Readiness counts a finding at the severity it was first given. When the
+# corrected values still show a possible inconsistency, but a different one,
+# that severity is not recalculated, and the instructor is told so.
+SEVERITY_NOTE = (
+    "The corrected values show a different possible inconsistency than the "
+    "original finding. Readiness still counts this finding at its original "
+    "severity, which is not recalculated after a correction."
+)
+
 NOTHING_CHANGED_MESSAGE = (
     "No value was changed. Enter the value as the manuscript prints it, then recheck."
 )
 INVALID_MESSAGE = "Some corrected values cannot be used. Nothing was saved."
 UNKNOWN_FIELD_MESSAGE = "This finding has no value with this name."
+MISSING_FIELD_MESSAGE = "This value is missing. Send every value of the finding, changed or not."
 NOT_FINITE_MESSAGE = "Enter a finite number."
 NOT_WHOLE_MESSAGE = "Enter a whole number."
 RANGE_MESSAGE = "Enter a value from {minimum} to {maximum}."
@@ -112,8 +123,8 @@ class FieldRule:
     label: str
     label_unnamed: str | None
     value_type: str  # "integer" | "number"
-    minimum: float | None
-    maximum: float | None
+    minimum: float
+    maximum: float
     exclusive_minimum: bool
 
 
@@ -122,6 +133,8 @@ class CorrectionPolicy:
     version: str
     max_fields: int
     max_note_chars: int
+    # How much of an unrecognised value name is repeated back in an error.
+    max_key_chars: int
     fields: dict[str, FieldRule]
 
 
@@ -133,33 +146,98 @@ class StatField:
     label: str
     value: Number
     value_type: str
-    minimum: float | None
-    maximum: float | None
+    minimum: float
+    maximum: float
     exclusive_minimum: bool = False
 
 
+_VALUE_TYPES = ("integer", "number")
+# Every kind of value the code offers for correction must be described.
+_REQUIRED_FIELDS = (
+    "n",
+    "mean",
+    "mean_precision",
+    "sd",
+    "sd_precision",
+    "test_value",
+    "test_value_precision",
+    "df1",
+    "df2",
+    "p_value",
+    "p_value_precision",
+    "part",
+    "group",
+    "total",
+)
+# Rows of a table: labelled by the row's own label, or by position without one.
+_ROW_FIELDS = ("part", "group")
+
+
+def _field_rule(name: str, rule: object, source: Path) -> FieldRule:
+    def fail(problem: str) -> ValueError:
+        return ValueError(f"{source}: field {name!r} {problem}")
+
+    if not isinstance(rule, dict):
+        raise fail("must be an object")
+    label = rule.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise fail("needs a label")
+    if rule.get("type") not in _VALUE_TYPES:
+        raise fail(f"needs a type of {' or '.join(_VALUE_TYPES)}")
+    for bound in ("min", "max"):
+        value = rule.get(bound)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise fail(f"needs a numeric {bound}")
+        if not math.isfinite(value):
+            raise fail(f"needs a finite {bound}")
+    if rule["min"] > rule["max"]:
+        raise fail("has a min above its max")
+    unnamed = rule.get("label_unnamed")
+    if name in _ROW_FIELDS and not (isinstance(unnamed, str) and unnamed.strip()):
+        raise fail("needs a label_unnamed for rows without a label")
+    return FieldRule(
+        label=label,
+        label_unnamed=unnamed if name in _ROW_FIELDS else None,
+        value_type=rule["type"],
+        minimum=rule["min"],
+        maximum=rule["max"],
+        exclusive_minimum=bool(rule.get("exclusive_min", False)),
+    )
+
+
+@lru_cache(maxsize=4)
+def _read_policy(source: Path) -> CorrectionPolicy:
+    """Read and check the policy file once. A file that leaves a value without
+    a range would let any number through, so it is refused here, by name,
+    rather than discovered on a request."""
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not isinstance(raw.get("fields"), dict):
+        raise ValueError(f"{source}: needs a 'fields' object")
+    missing = [name for name in _REQUIRED_FIELDS if name not in raw["fields"]]
+    if missing:
+        raise ValueError(f"{source}: missing field(s) {', '.join(missing)}")
+    limits = {}
+    for key in ("max_fields", "max_note_chars", "max_key_chars"):
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{source}: {key!r} must be a whole number of at least 1")
+        limits[key] = value
+    if not isinstance(raw.get("version"), str) or not raw["version"].strip():
+        raise ValueError(f"{source}: needs a version")
+    return CorrectionPolicy(
+        version=raw["version"],
+        fields={name: _field_rule(name, rule, source) for name, rule in raw["fields"].items()},
+        **limits,
+    )
+
+
 def load_correction_policy(path: Path | None = None) -> CorrectionPolicy:
+    """The correction policy, read from disk once per file and then reused."""
     if path is None:
         from app.config import get_settings
 
         path = get_settings().forensics_stat_correction_policy_file
-    raw = json.loads((path or _DEFAULT_FILE).read_text(encoding="utf-8"))
-    return CorrectionPolicy(
-        version=raw["version"],
-        max_fields=int(raw["max_fields"]),
-        max_note_chars=int(raw["max_note_chars"]),
-        fields={
-            name: FieldRule(
-                label=rule["label"],
-                label_unnamed=rule.get("label_unnamed"),
-                value_type=rule["type"],
-                minimum=rule.get("min"),
-                maximum=rule.get("max"),
-                exclusive_minimum=bool(rule.get("exclusive_min", False)),
-            )
-            for name, rule in raw["fields"].items()
-        },
-    )
+    return _read_policy(Path(path or _DEFAULT_FILE))
 
 
 def _is_number(value: object) -> bool:
@@ -172,7 +250,8 @@ def _is_whole(value: object, *, at_least: int = 0) -> bool:
 
 def _decimals(value: Number) -> int:
     """Decimal places in the shortest text that reads back as this number."""
-    return max(0, -Decimal(repr(float(value))).as_tuple().exponent)
+    # Normalised, so that 1.0 has none and 0.050 has two.
+    return max(0, -Decimal(repr(float(value))).normalize().as_tuple().exponent)
 
 
 def _field(
@@ -183,8 +262,8 @@ def _field(
     *,
     row_label: str | None = None,
     index: int | None = None,
-    minimum: float | None = None,
-    maximum: float | None = None,
+    at_least: float | None = None,
+    at_most: float | None = None,
 ) -> StatField:
     rule = policy.fields[rule_name]
     if rule.label_unnamed is None:
@@ -198,8 +277,9 @@ def _field(
         label=label,
         value=int(value) if rule.value_type == "integer" else float(value),
         value_type=rule.value_type,
-        minimum=rule.minimum if minimum is None else minimum,
-        maximum=rule.maximum if maximum is None else maximum,
+        # A limit the check itself works under can only narrow the range.
+        minimum=rule.minimum if at_least is None else max(rule.minimum, at_least),
+        maximum=rule.maximum if at_most is None else min(rule.maximum, at_most),
         exclusive_minimum=rule.exclusive_minimum,
     )
 
@@ -219,8 +299,8 @@ def _mean_fields(
             "n",
             n,
             # An SD needs two observations; a mean needs one.
-            minimum=2 if with_sd else None,
-            maximum=get_settings().forensics_grimmer_max_observations,
+            at_least=2 if with_sd else None,
+            at_most=get_settings().forensics_grimmer_max_observations,
         ),
         _field(policy, "mean", "mean", mean),
         _field(policy, "mean_precision", "mean_precision", mean_precision),
@@ -236,13 +316,39 @@ def _mean_fields(
     return fields
 
 
+# The check shows a p-value printed without decimals at this many places.
+P_DISPLAY_PLACES_WITHOUT_DECIMALS = 3
+
+
+def p_display_places(places: int) -> int:
+    """Decimal places the check shows a reported p with: its own, or the
+    display default when it was printed with none."""
+    return places or P_DISPLAY_PLACES_WITHOUT_DECIMALS
+
+
 def reported_p_format(detail: dict) -> tuple[str, int] | None:
-    """The comparison sign and printed decimal places of the reported p."""
+    """The comparison sign and printed decimal places of the reported p.
+
+    The places are the ones the check judged with. Newer findings store them.
+    For an older one they are read from the display text, except where that
+    text cannot tell: a p printed as "1" is displayed as "1.000", the same as
+    one printed "1.000". Such a finding is left uncorrectable, not guessed.
+    """
     display = detail.get("reported_p_display")
     match = _REPORTED_P_DISPLAY.match(display) if isinstance(display, str) else None
     if match is None:
         return None
-    return match.group(1), len(match.group(3) or "")
+    shown = len(match.group(3) or "")
+    stored = detail.get("p_value_precision")
+    if stored is not None:
+        if not _is_whole(stored) or p_display_places(int(stored)) != shown:
+            return None
+        return match.group(1), int(stored)
+    p_value = detail.get("reported_p")
+    ambiguous = (
+        shown == P_DISPLAY_PLACES_WITHOUT_DECIMALS and _is_number(p_value) and _is_whole(p_value)
+    )
+    return None if ambiguous else (match.group(1), shown)
 
 
 def _p_fields(detail: dict, policy: CorrectionPolicy) -> list[StatField] | None:
@@ -323,7 +429,7 @@ def _percentage_fields(
         return None
     ceiling = load_percentage_policy().max_part_percent
     return [
-        _field(policy, "part", f"part_{i}", value, row_label=label, index=i, maximum=ceiling)
+        _field(policy, "part", f"part_{i}", value, row_label=label, index=i, at_most=ceiling)
         for i, (label, value) in enumerate(rows, start=1)
     ]
 
@@ -395,11 +501,8 @@ def _value_error(field: StatField, value: object) -> str | None:
         return NOT_FINITE_MESSAGE
     # Bounds before anything else touches the number: a JSON integer can be
     # too large for a float, and comparing does not convert it.
-    below = field.minimum is not None and (
-        value <= field.minimum if field.exclusive_minimum else value < field.minimum
-    )
-    above = field.maximum is not None and value > field.maximum
-    if below or above:
+    below = value <= field.minimum if field.exclusive_minimum else value < field.minimum
+    if below or value > field.maximum:
         wording = ABOVE_MESSAGE if field.exclusive_minimum else RANGE_MESSAGE
         return wording.format(minimum=_plain(field.minimum), maximum=_plain(field.maximum))
     if field.value_type == "integer" and value != int(value):
@@ -407,47 +510,62 @@ def _value_error(field: StatField, value: object) -> str | None:
     return None
 
 
+def _echoed(key: str, policy: CorrectionPolicy) -> str:
+    """A value name as repeated in an error: never more than a short prefix of
+    what the client sent."""
+    return key if len(key) <= policy.max_key_chars else key[: policy.max_key_chars] + "..."
+
+
 def validate_correction(
-    fields: list[StatField], submitted: dict[str, Any], current: dict[str, Number]
+    fields: list[StatField],
+    submitted: dict[str, Any],
+    current: dict[str, Number],
+    policy: CorrectionPolicy | None = None,
 ) -> dict[str, Number]:
-    """The full corrected value set: what was submitted, and the original
-    reading for every value left out. Raises with every rejected value named.
+    """The corrected value set, checked. Every value of the finding must be
+    sent, changed or not, so that what is rechecked is exactly what the
+    instructor saw and submitted. Raises with every rejected value named.
 
     `current` is the set in force now (the latest correction, or the original
     reading); submitting it again changes nothing and is refused.
     """
+    policy = policy or load_correction_policy()
     by_key = {field.key: field for field in fields}
     errors: list[dict[str, str]] = []
-    merged = values_as_read(fields)
+    corrected: dict[str, Number] = {}
     for key, value in submitted.items():
         field = by_key.get(key)
         if field is None:
-            errors.append({"field": key, "message": UNKNOWN_FIELD_MESSAGE})
+            errors.append({"field": _echoed(key, policy), "message": UNKNOWN_FIELD_MESSAGE})
             continue
         message = _value_error(field, value)
         if message is not None:
             errors.append({"field": key, "message": message})
             continue
-        merged[key] = int(value) if field.value_type == "integer" else float(value)
+        corrected[key] = int(value) if field.value_type == "integer" else float(value)
+    errors += [
+        {"field": field.key, "message": MISSING_FIELD_MESSAGE}
+        for field in fields
+        if field.key not in submitted
+    ]
     if not errors:
         for key, places_key in _PRECISION_OF.items():
-            # Only a pair the instructor touched: an untouched original reading
-            # is never a reason to refuse a correction of something else.
-            touched = key in submitted or places_key in submitted
-            if key in merged and touched and _decimals(merged[key]) > merged[places_key]:
+            if key in corrected and _decimals(corrected[key]) > corrected[places_key]:
                 errors.append(
                     {
                         "field": key,
-                        "message": TOO_MANY_DECIMALS_MESSAGE.format(places=merged[places_key]),
+                        "message": TOO_MANY_DECIMALS_MESSAGE.format(places=corrected[places_key]),
                     }
                 )
     if errors:
         raise StatCorrectionInvalidError(INVALID_MESSAGE, errors)
-    if merged == current:
+    # In the finding's own order, whatever order the values were sent in.
+    corrected = {field.key: corrected[field.key] for field in fields}
+    if corrected == current:
         raise StatCorrectionInvalidError(
             NOTHING_CHANGED_MESSAGE, [{"field": "values", "message": NOTHING_CHANGED_MESSAGE}]
         )
-    return merged
+    return corrected
 
 
 def outcome(state: str, kind: str | None, summary: str, arithmetic: dict[str, Any]) -> dict:

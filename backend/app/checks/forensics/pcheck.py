@@ -208,6 +208,11 @@ def judge_p_stat(
             "computed_p_display": f"≈ {computed_str}",
             "test_type": stat.test_type,
             "test_value_display": f"{stat.test_value:.{stat.test_value_precision}f}",
+            # The printed decimal places the judgement used. The display text
+            # above cannot always give them back (a p printed with none is
+            # shown with three), and a later recheck must use the same ones.
+            "p_value_precision": stat.p_value_precision,
+            "test_value_precision": stat.test_value_precision,
             "df1": stat.df1,
             "df2": stat.df2,
             "one_tailed_in_text": one_tailed_in_text,
