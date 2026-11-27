@@ -17,6 +17,7 @@ import { unconfirmedAutomaticRuleRows } from "../domain/ruleScope";
 import { SharedAssessmentContext } from "./SharedAssessmentContext";
 import { SharedEvidencePacket, useSharedEvidenceManifest } from "./SharedEvidencePacket";
 import { INTEGRITY_MODULES, IntegrityModuleNavigation, IntegrityModuleSummary, selectedIntegrityModule } from "./IntegrityModules";
+import { SharedLeftOut } from "./SharedLeftOut";
 import { sharedCountLabel, sharedFindingsIntro, sharedModuleStatus, sharedModuleTone } from "./sharedModuleStatus";
 import { AgreementScopeSummary } from "./AgreementCheckScope";
 import { countInconsistencies, isInterrupted } from "../domain/agreementScope";
@@ -37,6 +38,7 @@ import { instructorAnchor } from "../domain/sourceAnchor";
 import { resultDisplay } from "./ResultsTable";
 import { claimFocusContinuation, type FocusContinuation } from "../routing/focusContinuation";
 import { QUIET_ROUTE_CHANGE } from "../routing/RouteAnnouncer";
+import { matchedRecords, recordList } from "../domain/matchedRecords";
 
 function useNoindexMeta() {
   useEffect(() => {
@@ -135,8 +137,12 @@ export function AdviserViewPage() {
   const findingGroups = clusterFlagFindings(moduleFlags);
   const selectedModuleRecord = report.integrity_modules?.find(saved => saved.check_kind === selectedModule);
   const leadCount = findingGroups.filter(group => isOptionalComparisonLead(group.flags[0])).length;
+  const selectedCoverage = report.integrity_coverage?.find(item => item.check_kind === selectedModule);
+  const leftOut = selectedModuleRecord?.state === "partial" || selectedModuleRecord?.state === "incomplete";
   const sharedStatus = sharedModuleStatus({ kind: selectedModule, state: selectedModuleRecord?.state ?? "not_recorded", findings: findingGroups.length - leadCount, leads: leadCount,
     coverageReason: selectedModuleRecord?.coverage_reason,
+    coverageListed: Boolean(selectedCoverage) && leftOut,
+    nothingCompared: Boolean(report.originality_scope?.not_compared_reason),
     coverageShownElsewhere: Boolean(selectedModuleRecord?.agreement_scope) || (selectedModule === "originality_reuse" && Boolean(report.originality_scope)) || (selectedModule === "statistical_forensics" && Boolean(report.statistical_check_scope)),
     detailSnapshot: data.detail_snapshot });
   const requestedFinding = selectedCriterionId(params.get("finding"));
@@ -247,6 +253,8 @@ export function AdviserViewPage() {
             <p className="signal-shared-module-status__kicker">What this check found</p>
             <p className="signal-shared-module-status__headline">{sharedStatus.title}</p>
             <ul>{sharedStatus.points.map(point => <li key={point}>{point}</li>)}</ul>
+            {leftOut && selectedCoverage && <SharedLeftOut key={selectedModule} coverage={selectedCoverage} all={report.integrity_coverage ?? []}
+              originalityNotCompared={selectedModule === "originality_reuse" && Boolean(report.originality_scope?.not_compared_reason)} />}
           </div>
           {selectedModule === "internal_agreement" && agreementModule?.agreement_scope && <AgreementScopeSummary scope={agreementModule.agreement_scope}
             findings={countInconsistencies(moduleFlags)} undecided={undecidedCount}
@@ -292,7 +300,7 @@ export function AdviserViewPage() {
                   {lead ? <p className="signal-field-hint">{COMPARISON_LEAD_COPY.qualification}</p>
                     : readinessExclusionLine(flag) && <p className="signal-field-hint">{readinessExclusionLine(flag)}</p>}
                   {flag.citation_metadata_review_warning && <p className="signal-field-hint"><strong>{CITATION_HISTORY_TITLE}</strong></p>}
-                  {flag.check_kind === "originality_reuse" && flag.matched_ref != null && <p>Possible match with archived manuscript #{flag.matched_ref}</p>}
+                  {flag.check_kind === "originality_reuse" && matchedRecords(flag).length > 0 && <p>Possible match with archived {matchedRecords(flag).length === 1 ? "manuscript" : "manuscripts"} {recordList(matchedRecords(flag))}</p>}
                   {flag.first_upload_context && <p className="signal-field-hint">First-upload context: the comparison archive was limited when this signal was created.</p>}
                 </div>
                 <section className="signal-item-section"><h4 className="signal-item-section__title">What the check found</h4>
