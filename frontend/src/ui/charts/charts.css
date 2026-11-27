@@ -1,0 +1,628 @@
+/*
+ * Chart primitives (v9 layout spec, section 5.3). Every colour is an
+ * existing Signal token; the three sizes below are the chart tokens the spec
+ * adds. They sit in the same static theme block as the Signal tokens so they
+ * are emitted whether or not a utility class refers to them.
+ */
+@theme static {
+  --signal-chart-donut-size: 10rem;
+  --signal-chart-bar-size: var(--signal-space-5);
+  --signal-chart-label-width: var(--signal-fact-row-label-min);
+}
+
+@layer components {
+  /* Card ---------------------------------------------------------------- */
+  .signal-chart-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--signal-space-4);
+    min-inline-size: 0;
+    padding: var(--signal-space-5);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+  }
+
+  .signal-chart-card__title {
+    margin: 0;
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-subhead);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+  }
+
+  .signal-chart-card__takeaway {
+    margin: 0;
+    font-size: var(--signal-type-body);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-chart-card__chart {
+    min-inline-size: 0;
+  }
+
+  .signal-chart-card__note,
+  .signal-chart-card__empty {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-chart-card__footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-chart-sr-only {
+    position: absolute;
+    inline-size: var(--signal-visually-hidden-size);
+    block-size: var(--signal-visually-hidden-size);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Series fills ---------------------------------------------------------- */
+  .signal-chart-fill--a {
+    fill: var(--color-signal-foundation);
+  }
+
+  .signal-chart-fill--b {
+    fill: var(--color-signal-border-strong);
+  }
+
+  .signal-chart-hatch__ground {
+    fill: var(--color-signal-surface);
+  }
+
+  .signal-chart-hatch__line {
+    stroke: var(--color-signal-foundation);
+  }
+
+  /* The width comes from the SVG's own width attribute, so no rule here may
+     set an inline size on a segment. */
+  .signal-chart-segment {
+    display: block;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    block-size: var(--signal-chart-bar-size);
+  }
+
+  .signal-chart-segment--c,
+  .signal-chart-swatch--c {
+    outline: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    outline-offset: calc(var(--signal-border-hairline) * -1);
+  }
+
+  /* Legend -------------------------------------------------------------- */
+  .signal-chart-legend {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-chart-legend__item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-chart-legend__label {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .signal-chart-legend__value {
+    font-weight: var(--signal-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .signal-chart-legend--inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-4);
+  }
+
+  .signal-chart-legend--inline .signal-chart-legend__item {
+    display: inline-flex;
+    gap: var(--signal-space-1);
+  }
+
+  .signal-chart-legend--inline .signal-chart-legend__value {
+    text-align: start;
+  }
+
+  .signal-chart-swatch {
+    display: block;
+    flex: none;
+    inline-size: var(--signal-space-4);
+    block-size: var(--signal-space-4);
+  }
+
+  /* Band icons ------------------------------------------------------------ */
+  .signal-chart-glyph {
+    overflow: visible;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .signal-chart-glyph--standalone {
+    display: block;
+    flex: none;
+    inline-size: var(--signal-space-4);
+    block-size: var(--signal-space-4);
+  }
+
+  .signal-chart-glyph__line {
+    fill: none;
+    stroke: currentColor;
+  }
+
+  .signal-chart-glyph__solid {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .signal-chart-glyph--ready {
+    color: var(--color-signal-ready-text);
+  }
+
+  .signal-chart-glyph--conditionally-ready {
+    color: var(--color-signal-conditional-text);
+  }
+
+  .signal-chart-glyph--not-ready {
+    color: var(--color-signal-not-ready-text);
+  }
+
+  .signal-chart-glyph--needs-review {
+    color: var(--color-signal-review-text);
+  }
+
+  /* Bar chart ------------------------------------------------------------- */
+  .signal-chart-bars {
+    display: grid;
+    gap: var(--signal-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-chart-bars__row {
+    display: grid;
+    grid-template-columns: var(--signal-chart-label-width) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-chart-bars__label {
+    display: -webkit-box;
+    min-inline-size: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-label);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-chart-bars__label a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: var(--signal-link-underline-offset);
+  }
+
+  /* The end padding reserves room for the value, so the longest bar can
+     reach the full scale and still print its number at its end. */
+  .signal-chart-bars__track {
+    display: flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+    min-block-size: var(--signal-chart-bar-size);
+    padding-inline-end: var(--signal-space-12);
+  }
+
+  .signal-chart-bars__track .signal-chart-segment {
+    flex-shrink: 0;
+  }
+
+  .signal-chart-bars__value {
+    flex: none;
+    font-size: var(--signal-type-body);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Stacked bar ----------------------------------------------------------- */
+  .signal-chart-stack {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  .signal-chart-stack__label {
+    margin: 0;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-label);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-chart-stack__bar {
+    display: flex;
+    gap: var(--signal-border-emphasis);
+    min-inline-size: 0;
+    block-size: var(--signal-chart-bar-size);
+  }
+
+  .signal-chart-stack__track {
+    flex: 1 1 auto;
+    background: var(--color-signal-surface-muted);
+  }
+
+  /* Donut ----------------------------------------------------------------- */
+  .signal-chart-donut {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-5);
+  }
+
+  .signal-chart-donut__figure {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--signal-chart-donut-size);
+    block-size: var(--signal-chart-donut-size);
+  }
+
+  .signal-chart-donut__svg,
+  .signal-chart-donut__centre {
+    grid-area: 1 / 1;
+  }
+
+  .signal-chart-donut__svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .signal-chart-donut__centre {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    text-align: center;
+  }
+
+  .signal-chart-donut__centre-value {
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-section);
+    font-weight: var(--signal-weight-bold);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--signal-line-tight);
+  }
+
+  .signal-chart-donut__centre-label {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+  }
+
+  .signal-chart-donut__legend {
+    flex: 1 1 var(--signal-chart-label-width);
+    min-inline-size: 0;
+  }
+
+  .signal-chart-ring {
+    fill: none;
+  }
+
+  .signal-chart-ring--track {
+    stroke: var(--color-signal-surface-muted);
+  }
+
+  .signal-chart-ring--ready {
+    stroke: var(--color-signal-ready-text);
+  }
+
+  .signal-chart-ring--conditionally-ready {
+    stroke: var(--color-signal-conditional-text);
+  }
+
+  .signal-chart-ring--not-ready {
+    stroke: var(--color-signal-not-ready-text);
+  }
+
+  .signal-chart-ring--needs-review {
+    stroke: var(--color-signal-review-text);
+  }
+
+  .signal-chart-donut__disc {
+    fill: var(--color-signal-surface);
+  }
+
+  /* Sparkline ------------------------------------------------------------- */
+  .signal-chart-sparkline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-chart-sparkline__svg {
+    display: block;
+    flex: none;
+    inline-size: var(--signal-chart-label-width);
+    block-size: var(--signal-space-10);
+  }
+
+  .signal-chart-sparkline__line {
+    fill: none;
+    stroke: var(--color-signal-foundation);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .signal-chart-sparkline__dot {
+    fill: var(--color-signal-foundation);
+  }
+
+  .signal-chart-sparkline__summary {
+    margin: 0;
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  /* Dot strip ------------------------------------------------------------- */
+  .signal-chart-dotstrip {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  /* One equal column per level, with no gap so the axis reads as one line. */
+  .signal-chart-dotstrip__scale {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-chart-dotstrip__level {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--signal-space-1);
+    min-inline-size: 0;
+  }
+
+  .signal-chart-dotstrip__tick {
+    display: block;
+    inline-size: 100%;
+    block-size: var(--signal-space-3);
+  }
+
+  .signal-chart-dotstrip__axis {
+    stroke: var(--color-signal-border-strong);
+    stroke-width: var(--signal-border-emphasis);
+  }
+
+  .signal-chart-dotstrip__marks {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--signal-space-1) var(--signal-space-2);
+    min-block-size: var(--signal-space-8);
+  }
+
+  .signal-chart-dotstrip__mark {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .signal-chart-dot {
+    display: block;
+    flex: none;
+    inline-size: var(--signal-status-marker-size);
+    block-size: var(--signal-status-marker-size);
+  }
+
+  .signal-chart-dot__fill {
+    fill: var(--color-signal-foundation);
+  }
+
+  .signal-chart-diamond {
+    display: block;
+    flex: none;
+    inline-size: var(--signal-space-3);
+    block-size: var(--signal-space-3);
+  }
+
+  .signal-chart-diamond__outline {
+    fill: var(--color-signal-surface);
+    stroke: var(--color-signal-foundation);
+    stroke-linejoin: round;
+  }
+
+  .signal-chart-dotstrip__initials,
+  .signal-chart-dotstrip__level-name {
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-chart-dotstrip__level-name {
+    color: var(--color-signal-ink-secondary);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  /* View as table --------------------------------------------------------- */
+  .signal-chart-disclosure__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-1);
+    min-block-size: var(--signal-control-height);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-signal-ink);
+    font-family: var(--font-signal-interface);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    text-decoration: underline;
+    text-underline-offset: var(--signal-link-underline-offset);
+    cursor: pointer;
+  }
+
+  .signal-chart-disclosure__chevron {
+    flex: none;
+    inline-size: var(--signal-space-4);
+    block-size: var(--signal-space-4);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--signal-border-emphasis);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .signal-chart-disclosure__toggle[aria-expanded="true"] .signal-chart-disclosure__chevron {
+    transform: rotate(90deg);
+  }
+
+  .signal-chart-disclosure__region {
+    max-inline-size: 100%;
+    overflow-x: auto;
+  }
+
+  .signal-chart-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: var(--signal-type-body);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-chart-table__caption {
+    padding-block-end: var(--signal-space-2);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    text-align: start;
+  }
+
+  .signal-chart-table th,
+  .signal-chart-table td {
+    padding: var(--signal-space-2) var(--signal-space-3);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .signal-chart-table thead th {
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-medium);
+  }
+
+  .signal-chart-table tbody th {
+    font-weight: var(--signal-weight-medium);
+  }
+
+  .signal-chart-table__number {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* Below 768px a bar's label moves above it so the bar keeps its length. */
+  @media (max-width: 767px) {
+    .signal-chart-bars__row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--signal-space-1);
+    }
+  }
+
+  /* Forced colours: marks become text colour and gaps the page colour. The
+     mid-tone series becomes an outline so it still differs from the solid
+     one, and the hatch and band icons survive because they are shapes. */
+  @media (forced-colors: active) {
+    .signal-chart-segment,
+    .signal-chart-swatch,
+    .signal-chart-donut__svg,
+    .signal-chart-sparkline__svg,
+    .signal-chart-dotstrip__tick,
+    .signal-chart-dot,
+    .signal-chart-diamond,
+    .signal-chart-glyph {
+      forced-color-adjust: none;
+    }
+
+    .signal-chart-fill--a,
+    .signal-chart-dot__fill,
+    .signal-chart-sparkline__dot {
+      fill: CanvasText;
+    }
+
+    .signal-chart-fill--b {
+      fill: Canvas;
+      stroke: CanvasText;
+      stroke-width: var(--signal-border-emphasis);
+    }
+
+    .signal-chart-hatch__ground,
+    .signal-chart-donut__disc {
+      fill: Canvas;
+    }
+
+    .signal-chart-hatch__line,
+    .signal-chart-sparkline__line,
+    .signal-chart-dotstrip__axis,
+    .signal-chart-ring--ready,
+    .signal-chart-ring--conditionally-ready,
+    .signal-chart-ring--not-ready,
+    .signal-chart-ring--needs-review {
+      stroke: CanvasText;
+    }
+
+    .signal-chart-ring--track {
+      stroke: GrayText;
+    }
+
+    .signal-chart-diamond__outline {
+      fill: Canvas;
+      stroke: CanvasText;
+    }
+
+    .signal-chart-glyph {
+      color: CanvasText;
+    }
+
+    .signal-chart-segment--c,
+    .signal-chart-swatch--c {
+      outline-color: CanvasText;
+    }
+
+    .signal-chart-stack__track {
+      background: Canvas;
+      outline: var(--signal-border-hairline) solid CanvasText;
+    }
+  }
+}

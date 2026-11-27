@@ -11,6 +11,7 @@
 @import "@fontsource/ibm-plex-sans/latin-700.css";
 @import "./tokens.css";
 @import "./ui/signal.css";
+@import "./ui/charts/charts.css";
 
 @layer base {
   body {
