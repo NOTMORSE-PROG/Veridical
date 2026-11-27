@@ -1613,6 +1613,9 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     # always did.
     section_copy = rubric_section_copy()
     several_rubrics = len(report.rubric_sections) > 1
+    if report.readiness_basis:
+        calculation_details.append(Spacer(1, 4))
+        calculation_details.append(Paragraph(escape(report.readiness_basis), styles["caption"]))
     rated = (
         [(section, section) for section in report.rubric_sections]
         if report.rubric_sections

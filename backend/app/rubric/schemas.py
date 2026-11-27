@@ -4,6 +4,7 @@ shape, and the persisted-criteria shape the API returns.
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -335,4 +336,4 @@ class UpdateCriteriaRequest(BaseModel):
     # V-099: each is changed only when sent. `pass_mark: null` clears the
     # rubric's own pass mark, so the configured default applies again.
     kind: Literal["general", "student_outcome"] | None = None
-    pass_mark: float | None = Field(default=None, ge=0, le=100)
+    pass_mark: Decimal | None = Field(default=None, ge=0, le=100)

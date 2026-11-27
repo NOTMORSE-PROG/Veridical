@@ -541,9 +541,24 @@ class Settings(BaseSettings):
     # V-099 (D-040): how many rubrics one check may apply. Each adds its own
     # grading calls, so the limit is a quota guard, not a product rule.
     check_run_max_rubrics: int = Field(default=5, ge=1)
+    # Rubric kinds that are reported only by default when a check applies
+    # several rubrics: their points and pass mark are shown, and they do not
+    # move the readiness band. Every other kind counts. The instructor can
+    # override the role per rubric when starting a check.
+    check_run_reported_only_rubric_kinds: list[str] = Field(
+        default_factory=lambda: ["student_outcome"]
+    )
     # Upper bound on model calls for one grading batch when pricing a
     # selection of rubrics: two independent passes plus a tie-break (D-006).
     check_run_estimate_calls_per_batch: int = Field(default=3, ge=1)
+    # The worst case for the same batch is built from what bounds the grading
+    # code: this many full passes, each with `semantic_batch_validation_attempts`
+    # batch calls and up to `semantic_item_recovery_max_criteria` single
+    # criterion repairs, one tie-break per criterion, and this many evidence
+    # support calls. Keep in step with checks/consistency.py and
+    # checks/support.py if their call structure changes.
+    check_run_estimate_grading_passes: int = Field(default=2, ge=1)
+    check_run_estimate_support_calls_per_batch: int = Field(default=1, ge=0)
     # --- Weight importance display (D-023, BUG-051/052/098) ------------------
     # Criterion weight is a RELATIVE value (no required total), so it's
     # bucketed into a Low/Medium/High scale rather than shown as a bare

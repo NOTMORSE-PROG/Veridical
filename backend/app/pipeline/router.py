@@ -8,11 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_instructor
 from app.config import get_settings
 from app.db import DbInt, get_session
-from app.llm import get_quota_status_for
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.rubric import Rubric
-from app.pipeline.applied_rubrics import applied_rubrics_by_run
+from app.pipeline.applied_rubrics import applied_rubrics_by_run, recorded_roles
 from app.pipeline.schemas import (
     CheckRunOut,
     CheckRunRubricOut,
@@ -26,6 +25,7 @@ from app.pipeline.service import (
     get_check_run,
     list_check_runs,
     queue_position,
+    remaining_calls_today,
 )
 from app.ratelimit import enforce_action_rate_limit
 
@@ -37,7 +37,10 @@ def wake_pipeline(request: Request) -> None:
 
 
 async def _to_out(
-    session: AsyncSession, check_run, rubrics: list[Rubric] | None = None
+    session: AsyncSession,
+    check_run,
+    rubrics: list[Rubric] | None = None,
+    roles: dict[int, bool] | None = None,
 ) -> CheckRunOut:
     position = await queue_position(session, check_run)
     # session.get() hits the identity map when already loaded this
@@ -47,6 +50,8 @@ async def _to_out(
     rubric = await session.get(Rubric, check_run.rubric_id)
     if rubrics is None:
         rubrics = (await applied_rubrics_by_run(session, [check_run]))[check_run.id]
+    if roles is None:
+        roles = (await recorded_roles(session, [check_run]))[check_run.id]
     return CheckRunOut(
         id=check_run.id,
         manuscript_id=check_run.manuscript_id,
@@ -63,7 +68,13 @@ async def _to_out(
         manuscript_uploaded_at=manuscript.created_at if manuscript else None,
         rubric_title=rubric.title if rubric else None,
         rubrics=[
-            CheckRunRubricOut(id=r.id, title=r.title, kind=r.kind.value, position=position)
+            CheckRunRubricOut(
+                id=r.id,
+                title=r.title,
+                kind=r.kind.value,
+                position=position,
+                counts_toward_readiness=roles.get(r.id, True),
+            )
             for position, r in enumerate(rubrics)
         ],
     )
@@ -78,7 +89,11 @@ async def create_check_run_route(
 ) -> CheckRunOut:
     enforce_action_rate_limit(get_settings(), "check_run", instructor.id)
     check_run = await create_check_run(
-        session, instructor.id, body.manuscript_id, rubric_ids=body.selected_rubric_ids()
+        session,
+        instructor.id,
+        body.manuscript_id,
+        rubric_ids=body.selected_rubric_ids(),
+        rubric_roles=body.rubric_roles,
     )
     receipt = await _to_out(session, check_run)
     # The committed request wakes the common fair scheduler; its ID cannot
@@ -93,19 +108,28 @@ async def rerun_estimate_route(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
     rubric_id: DbInt | None = None,
     rubric_ids: Annotated[list[DbInt] | None, Query()] = None,
+    counts_rubric_ids: Annotated[list[DbInt] | None, Query()] = None,
+    reported_only_rubric_ids: Annotated[list[DbInt] | None, Query()] = None,
     manuscript_id: Annotated[list[int] | None, Query()] = None,
 ) -> RerunEstimateOut:
     # Registered BEFORE /check-runs/{check_run_id} -- a literal path
     # segment must win over the dynamic int param, not the reverse.
     selected = rubric_ids if rubric_ids else ([rubric_id] if rubric_id is not None else [])
-    quota, _key_source = await get_quota_status_for(session, get_settings(), instructor.id)
+    calls_remaining, daily_limit = await remaining_calls_today(
+        session, get_settings(), instructor.id
+    )
     return await estimate_rerun_calls(
         session,
         instructor.id,
         manuscript_id or [],
         rubric_ids=selected,
-        calls_remaining=quota.get("calls_remaining"),
-        daily_limit=quota.get("daily_limit"),
+        # Role overrides, as two id lists because this is a query string.
+        rubric_roles={
+            **{rubric: "counts" for rubric in counts_rubric_ids or []},
+            **{rubric: "reported_only" for rubric in reported_only_rubric_ids or []},
+        },
+        calls_remaining=calls_remaining,
+        daily_limit=daily_limit,
     )
 
 
@@ -142,4 +166,5 @@ async def list_check_runs_route(
 ) -> list[CheckRunOut]:
     runs = await list_check_runs(session, instructor.id)
     rubrics = await applied_rubrics_by_run(session, runs)
-    return [await _to_out(session, run, rubrics[run.id]) for run in runs]
+    roles = await recorded_roles(session, runs)
+    return [await _to_out(session, run, rubrics[run.id], roles[run.id]) for run in runs]

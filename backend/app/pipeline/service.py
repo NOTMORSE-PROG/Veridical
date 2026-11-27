@@ -6,8 +6,8 @@ router's job (`BackgroundTasks`), not this module's — this stays pure
 DB logic (CODING.md §2: services never import FastAPI).
 """
 
-import math
-from collections.abc import Sequence
+import logging
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select, update
@@ -19,15 +19,24 @@ from app.audit.service import write_audit_event
 from app.checks.router import route_criteria
 from app.config import Settings, get_settings
 from app.errors import ConflictError, NotFoundError, RubricSelectionError
+from app.llm import get_quota_status_for
 from app.models.audit import AuditLog
 from app.models.enums import CheckKind, CheckRunStatus, IngestStatus, LLMMode, ManuscriptOrigin
 from app.models.group import Group, Program
 from app.models.manuscript import Manuscript
 from app.models.rubric import Rubric
 from app.models.run import CheckRun, CheckRunRubric, ReadinessReport
-from app.pipeline.applied_rubrics import applied_rubric_ids, is_presentation, paper_criteria
+from app.pipeline.applied_rubrics import (
+    applied_rubric_ids,
+    applied_rubrics_by_run,
+    effective_pass_mark,
+    is_presentation,
+    paper_criteria,
+)
 from app.pipeline.schemas import RerunEstimateItem, RerunEstimateOut, RubricCallEstimate
 from app.report.subject_identity import record_check_subject
+
+_logger = logging.getLogger(__name__)
 
 _LLM_CALL_EVENT_TYPES = ("llm_call", "llm_cache_hit")
 
@@ -65,6 +74,44 @@ def _validated_selection(rubric_ids: Sequence[int], settings: Settings) -> list[
             rubric_ids=selected,
         )
     return selected
+
+
+def resolve_rubric_roles(
+    selected: Sequence[int],
+    rubrics_by_id: Mapping[int, Rubric],
+    overrides: Mapping[int, str] | None,
+    settings: Settings,
+) -> dict[int, bool]:
+    """Rubric id to whether it counts toward the readiness band in this
+    check. An override wins; otherwise the rubric's kind decides, from
+    configuration. A check on a single rubric with no override always counts
+    it: a check has to have something its band is based on."""
+    overrides = dict(overrides or {})
+    unknown = sorted(set(overrides) - set(selected))
+    if unknown:
+        raise RubricSelectionError(
+            "A role was given for a rubric that is not part of this check.",
+            reason="role_for_unselected_rubric",
+            rubric_ids=unknown,
+        )
+    reported_only_kinds = set(settings.check_run_reported_only_rubric_kinds)
+    alone = len(selected) == 1
+    roles = {
+        rubric_id: (
+            overrides[rubric_id] == "counts"
+            if rubric_id in overrides
+            else alone or rubrics_by_id[rubric_id].kind.value not in reported_only_kinds
+        )
+        for rubric_id in selected
+    }
+    if not any(roles.values()):
+        raise RubricSelectionError(
+            "At least one rubric must count toward the readiness band. "
+            "Set one of the chosen rubrics to count.",
+            reason="no_counting_rubric",
+            rubric_ids=list(selected),
+        )
+    return roles
 
 
 async def _checkable_rubric(
@@ -123,10 +170,14 @@ async def create_check_run(
     settings: Settings | None = None,
     *,
     rubric_ids: Sequence[int] | None = None,
+    rubric_roles: Mapping[int, str] | None = None,
 ) -> CheckRun:
     """Starts one check of a manuscript against one or more rubrics (V-099).
     `rubric_ids` gives them in section order, the first being the primary
-    rubric; the single `rubric_id` is the older one-rubric call."""
+    rubric; the single `rubric_id` is the older one-rubric call.
+    `rubric_roles` overrides, per rubric, whether it counts toward the
+    readiness band; the role is written down with the check and never read
+    from the rubric again."""
     settings = settings or get_settings()
     if rubric_ids is None:
         rubric_ids = [rubric_id] if rubric_id is not None else []
@@ -168,8 +219,11 @@ async def create_check_run(
 
     # Locked in id order, whatever order they were chosen in, so two checks
     # naming the same rubrics the other way round cannot wait on each other.
-    for selected_id in sorted(selected):
-        await _checkable_rubric(session, instructor_id, selected_id, manuscript)
+    rubrics_by_id = {
+        selected_id: await _checkable_rubric(session, instructor_id, selected_id, manuscript)
+        for selected_id in sorted(selected)
+    }
+    roles = resolve_rubric_roles(selected, rubrics_by_id, rubric_roles, settings)
 
     # BUG-049: persisted at creation, not inferred later -- without this,
     # a fake-LLM-mode run's report/PDF/public link could never be told
@@ -197,7 +251,13 @@ async def create_check_run(
     await session.flush()
     session.add_all(
         [
-            CheckRunRubric(check_run_id=check_run.id, rubric_id=selected_id, position=position)
+            CheckRunRubric(
+                check_run_id=check_run.id,
+                rubric_id=selected_id,
+                position=position,
+                pass_mark=effective_pass_mark(rubrics_by_id[selected_id], settings),
+                counts_toward_readiness=roles[selected_id],
+            )
             for position, selected_id in enumerate(selected)
         ]
     )
@@ -374,20 +434,53 @@ async def queue_position(session: AsyncSession, check_run: CheckRun) -> int | No
 def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate:
     """Prices one rubric on one manuscript from its criteria alone. The same
     routing the pipeline uses decides which criteria the model grades; they
-    are graded in batches, each costing at most a fixed number of calls."""
+    are graded in batches. The typical figure is a few calls per batch; the
+    worst case lets every batch use every call the grading code allows."""
     gradable = paper_criteria(rubric)
     ai_graded = sum(
         1
         for decision in route_criteria(gradable)
         if decision.kind == CheckKind.semantic and not decision.unroutable
     )
-    batches = math.ceil(ai_graded / settings.semantic_batch_max_criteria)
+    size = settings.semantic_batch_max_criteria
+    batch_sizes = [min(size, ai_graded - start) for start in range(0, ai_graded, size)]
+    worst = sum(
+        settings.check_run_estimate_grading_passes
+        * (
+            settings.semantic_batch_validation_attempts
+            + min(criteria, settings.semantic_item_recovery_max_criteria)
+        )
+        # One tie-break call for each criterion the passes disagree on.
+        + criteria
+        + settings.check_run_estimate_support_calls_per_batch
+        for criteria in batch_sizes
+    )
     return RubricCallEstimate(
         rubric_id=rubric.id,
         title=rubric.title,
         ai_graded_criteria=ai_graded,
         presentation_criteria=sum(1 for c in rubric.criteria if is_presentation(c)),
-        predicted_grading_calls=batches * settings.check_run_estimate_calls_per_batch,
+        predicted_grading_calls=len(batch_sizes) * settings.check_run_estimate_calls_per_batch,
+        predicted_grading_calls_worst_case=worst,
+    )
+
+
+async def remaining_calls_today(
+    session: AsyncSession, settings: Settings, instructor_id: int
+) -> tuple[int | None, int | None]:
+    """(calls left today, daily limit) for the key this instructor's checks
+    use, or (None, None) when the budget cannot be read. An estimate is
+    advice shown before a check; failing to read the budget must leave the
+    fit unknown, not break the screen that asks."""
+    try:
+        status, _key_source = await get_quota_status_for(session, settings, instructor_id)
+    except Exception:
+        _logger.warning("Today's remaining model calls could not be read.", exc_info=True)
+        return None, None
+    remaining, limit = status.get("calls_remaining"), status.get("daily_limit")
+    return (
+        remaining if type(remaining) is int else None,
+        limit if type(limit) is int else None,
     )
 
 
@@ -398,6 +491,7 @@ async def estimate_rerun_calls(
     rubric_id: int | None = None,
     *,
     rubric_ids: Sequence[int] | None = None,
+    rubric_roles: Mapping[int, str] | None = None,
     calls_remaining: int | None = None,
     daily_limit: int | None = None,
     settings: Settings | None = None,
@@ -420,10 +514,12 @@ async def estimate_rerun_calls(
     know why.
 
     V-099: `rubric_ids` prices a selection of several rubrics. The measured
-    history above stays tied to the first (primary) rubric; each further
-    rubric adds its predicted grading calls, since the integrity checks run
-    once per check. `calls_remaining` is what is left of today's budget, read
-    by the caller; without it the fit is reported as unknown.
+    history above stays tied to the first (primary) rubric's format. A
+    selected rubric whose format that measured run already applied is
+    covered by its count; each other rubric adds its predicted grading calls,
+    since the integrity checks run once per check. `calls_remaining` is what
+    is left of today's budget (`remaining_calls_today`); without it the fit
+    is reported as unknown.
     """
     settings = settings or get_settings()
     if rubric_ids is None:
@@ -441,7 +537,15 @@ async def estimate_rerun_calls(
         if selected_id not in rubrics_by_id:
             raise NotFoundError(f"No rubric with id {selected_id}.")
     target_rubric = rubrics_by_id[selected[0]]
-    rubric_estimates = [_predicted_grading(rubrics_by_id[i], settings) for i in selected]
+    # The same roles the check would get, so the picker can show them and
+    # send them back; a selection no check would accept is refused here too.
+    roles = resolve_rubric_roles(selected, rubrics_by_id, rubric_roles, settings)
+    rubric_estimates = [
+        _predicted_grading(rubrics_by_id[i], settings).model_copy(
+            update={"counts_toward_readiness": roles[i]}
+        )
+        for i in selected
+    ]
 
     owned_manuscript_ids = set(
         (
@@ -457,6 +561,9 @@ async def estimate_rerun_calls(
     )
 
     latest_done_by_manuscript: dict[int, int] = {}
+    # Families the measured run already graded: its calls cover them, so a
+    # selected rubric of one of those families is not priced a second time.
+    covered_families_by_run: dict[int, frozenset] = {}
     if owned_manuscript_ids:
         family_rubric_ids = select(Rubric.id).where(
             Rubric.rubric_family_id == target_rubric.rubric_family_id
@@ -472,8 +579,15 @@ async def estimate_rerun_calls(
                 .order_by(CheckRun.manuscript_id, CheckRun.id.desc())
             )
         ).all()
+        latest_runs = []
         for run in runs:
-            latest_done_by_manuscript.setdefault(run.manuscript_id, run.id)
+            if run.manuscript_id not in latest_done_by_manuscript:
+                latest_done_by_manuscript[run.manuscript_id] = run.id
+                latest_runs.append(run)
+        covered_families_by_run = {
+            run_id: frozenset(rubric.rubric_family_id for rubric in rubrics)
+            for run_id, rubrics in (await applied_rubrics_by_run(session, latest_runs)).items()
+        }
 
     call_counts_by_run: dict[int, int] = {}
     run_ids = list(latest_done_by_manuscript.values())
@@ -497,9 +611,11 @@ async def estimate_rerun_calls(
     items: list[RerunEstimateItem] = []
     total = 0
     no_estimate = 0
-    first_rubric_calls = rubric_estimates[0].predicted_grading_calls
-    further_rubric_calls = sum(e.predicted_grading_calls for e in rubric_estimates[1:])
-    predicted = 0
+    families = [rubrics_by_id[selected_id].rubric_family_id for selected_id in selected]
+    modelled_typical = sum(e.predicted_grading_calls for e in rubric_estimates)
+    modelled_worst = sum(e.predicted_grading_calls_worst_case for e in rubric_estimates)
+    typical = 0
+    worst = 0
     for manuscript_id in manuscript_ids:
         if manuscript_id not in owned_manuscript_ids:
             continue
@@ -507,23 +623,53 @@ async def estimate_rerun_calls(
         calls = call_counts_by_run.get(run_id) if run_id is not None else None
         if calls is None:
             no_estimate += 1
+            item_typical, item_worst = modelled_typical, modelled_worst
         else:
             total += calls
-        predicted += (calls if calls is not None else first_rubric_calls) + further_rubric_calls
-        items.append(RerunEstimateItem(manuscript_id=manuscript_id, estimated_calls=calls))
-    if not manuscript_ids:
-        # No manuscript named yet (the picker before an upload): price one.
-        predicted = first_rubric_calls + further_rubric_calls
+            covered = covered_families_by_run.get(run_id, frozenset())
+            new = [
+                e
+                for e, family in zip(rubric_estimates, families, strict=True)
+                if family not in covered
+            ]
+            seen = [
+                e for e, family in zip(rubric_estimates, families, strict=True) if family in covered
+            ]
+            item_typical = calls + sum(e.predicted_grading_calls for e in new)
+            # The measured run may have been cheap (cache hits, early
+            # agreement); the worst case of the rubrics it covered still holds.
+            item_worst = max(calls, sum(e.predicted_grading_calls_worst_case for e in seen)) + sum(
+                e.predicted_grading_calls_worst_case for e in new
+            )
+        typical += item_typical
+        worst += item_worst
+        items.append(
+            RerunEstimateItem(
+                manuscript_id=manuscript_id,
+                estimated_calls=calls,
+                estimate_basis="measured" if calls is not None else "modelled",
+                integrity_checks_included=calls is not None,
+                predicted_calls_typical=item_typical,
+                predicted_calls_worst_case=item_worst,
+            )
+        )
+    unnamed = not items
+    if unnamed:
+        # No manuscript priced (the picker before an upload): price one.
+        typical, worst = modelled_typical, modelled_worst
 
     return RerunEstimateOut(
         items=items,
         total_estimated_calls=total,
         manuscripts_with_no_estimate=no_estimate,
         rubrics=rubric_estimates,
-        predicted_calls=predicted,
+        predicted_calls_typical=typical,
+        predicted_calls=typical,
+        predicted_calls_worst_case=worst,
+        integrity_checks_included=not unnamed and no_estimate == 0,
+        manuscripts_without_integrity_calls=1 if unnamed else no_estimate,
         calls_remaining=calls_remaining,
         daily_limit=daily_limit,
-        fits_remaining_quota=(
-            predicted <= calls_remaining if calls_remaining is not None else None
-        ),
+        fits_remaining_quota=(worst <= calls_remaining if calls_remaining is not None else None),
+        fits_typical=(typical <= calls_remaining if calls_remaining is not None else None),
     )

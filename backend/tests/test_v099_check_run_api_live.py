@@ -163,9 +163,99 @@ def test_post_with_rubric_ids_returns_the_rubrics_of_the_check_in_order(logged_i
     assert body["rubric_id"] == outcomes_id
     assert body["rubric_title"] == "Outcomes"
     assert body["rubrics"] == [
-        {"id": outcomes_id, "title": "Outcomes", "kind": "student_outcome", "position": 0},
-        {"id": paper_id, "title": "Paper", "kind": "general", "position": 1},
+        {
+            "id": outcomes_id,
+            "title": "Outcomes",
+            "kind": "student_outcome",
+            "position": 0,
+            "counts_toward_readiness": False,
+        },
+        {
+            "id": paper_id,
+            "title": "Paper",
+            "kind": "general",
+            "position": 1,
+            "counts_toward_readiness": True,
+        },
     ]
+
+
+@live
+def test_post_with_rubric_roles_overrides_the_default_role_of_a_rubric(logged_in):
+    client, manuscript_id, paper_id, outcomes_id = logged_in
+
+    resp = client.post(
+        "/check-runs",
+        json={
+            "manuscript_id": manuscript_id,
+            "rubric_ids": [paper_id, outcomes_id],
+            "rubric_roles": {str(outcomes_id): "counts", str(paper_id): "reported_only"},
+        },
+    )
+
+    assert resp.status_code == 201
+    assert [(r["id"], r["counts_toward_readiness"]) for r in resp.json()["rubrics"]] == [
+        (paper_id, False),
+        (outcomes_id, True),
+    ]
+
+
+@live
+def test_post_leaving_no_rubric_to_count_answers_422_with_a_plain_message(logged_in):
+    client, manuscript_id, paper_id, outcomes_id = logged_in
+
+    resp = client.post(
+        "/check-runs",
+        json={
+            "manuscript_id": manuscript_id,
+            "rubric_ids": [paper_id, outcomes_id],
+            "rubric_roles": {str(paper_id): "reported_only"},
+        },
+    )
+
+    assert resp.status_code == 422
+    error = resp.json()["error"]
+    assert error["code"] == "invalid_rubric_selection"
+    assert error["details"]["reason"] == "no_counting_rubric"
+    assert error["message"].startswith("At least one rubric must count toward the readiness band.")
+
+
+@live
+def test_post_with_an_unknown_role_word_is_a_validation_error(logged_in):
+    client, manuscript_id, paper_id, _ = logged_in
+
+    resp = client.post(
+        "/check-runs",
+        json={
+            "manuscript_id": manuscript_id,
+            "rubric_ids": [paper_id],
+            "rubric_roles": {str(paper_id): "sometimes"},
+        },
+    )
+
+    assert resp.status_code == 422
+
+
+@live
+def test_rerun_estimate_takes_role_overrides_and_returns_each_rubrics_role(logged_in):
+    client, _, paper_id, outcomes_id = logged_in
+
+    default = client.get(
+        "/check-runs/rerun-estimate", params={"rubric_ids": [paper_id, outcomes_id]}
+    ).json()
+    overridden = client.get(
+        "/check-runs/rerun-estimate",
+        params={"rubric_ids": [paper_id, outcomes_id], "counts_rubric_ids": [outcomes_id]},
+    ).json()
+    none_counting = client.get(
+        "/check-runs/rerun-estimate",
+        params={"rubric_ids": [paper_id, outcomes_id], "reported_only_rubric_ids": [paper_id]},
+    )
+
+    assert [r["counts_toward_readiness"] for r in default["rubrics"]] == [True, False]
+    assert [r["counts_toward_readiness"] for r in overridden["rubrics"]] == [True, True]
+    assert none_counting.status_code == 422
+    assert none_counting.json()["error"]["details"]["reason"] == "no_counting_rubric"
 
 
 @live
@@ -177,7 +267,15 @@ def test_post_with_the_older_rubric_id_body_still_starts_a_check(logged_in):
     assert resp.status_code == 201
     body = resp.json()
     assert body["rubric_id"] == paper_id
-    assert body["rubrics"] == [{"id": paper_id, "title": "Paper", "kind": "general", "position": 0}]
+    assert body["rubrics"] == [
+        {
+            "id": paper_id,
+            "title": "Paper",
+            "kind": "general",
+            "position": 0,
+            "counts_toward_readiness": True,
+        }
+    ]
 
 
 @live
@@ -228,12 +326,59 @@ def test_rerun_estimate_prices_a_selection_against_the_calls_left_today(logged_i
     assert resp.status_code == 200
     body = resp.json()
     assert [r["rubric_id"] for r in body["rubrics"]] == [paper_id, outcomes_id]
-    assert body["predicted_calls"] == 2 * per_batch
+    assert body["predicted_calls_typical"] == body["predicted_calls"] == 2 * per_batch
+    assert body["predicted_calls_worst_case"] >= body["predicted_calls_typical"]
     assert isinstance(body["calls_remaining"], int)
-    assert body["fits_remaining_quota"] == (body["predicted_calls"] <= body["calls_remaining"])
+    assert body["fits_remaining_quota"] == (
+        body["predicted_calls_worst_case"] <= body["calls_remaining"]
+    )
+    assert body["fits_typical"] == (body["predicted_calls_typical"] <= body["calls_remaining"])
+    assert body["integrity_checks_included"] is False
+    assert body["items"][0]["estimate_basis"] == "modelled"
     # The fields a client already reads are still there.
-    assert body["items"] == [{"manuscript_id": manuscript_id, "estimated_calls": None}]
+    assert body["items"][0]["manuscript_id"] == manuscript_id
+    assert body["items"][0]["estimated_calls"] is None
     assert body["manuscripts_with_no_estimate"] == 1
+
+
+@live
+def test_rerun_estimate_answers_with_unknown_quota_when_the_budget_cannot_be_read(
+    logged_in, monkeypatch
+):
+    client, manuscript_id, paper_id, _ = logged_in
+
+    async def unreadable(*_args, **_kwargs):
+        raise RuntimeError("budget ledger unavailable")
+
+    monkeypatch.setattr("app.pipeline.service.get_quota_status_for", unreadable)
+
+    resp = client.get(
+        "/check-runs/rerun-estimate",
+        params={"rubric_ids": [paper_id], "manuscript_id": manuscript_id},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["calls_remaining"] is None and body["daily_limit"] is None
+    assert body["fits_remaining_quota"] is None and body["fits_typical"] is None
+    assert body["predicted_calls_typical"] > 0
+
+
+@live
+def test_saving_a_pass_mark_with_three_decimal_places_answers_422_with_the_typed_error(
+    logged_in,
+):
+    client, _, _, outcomes_id = logged_in
+    loaded = client.get(f"/rubrics/{outcomes_id}").json()
+
+    saved = client.put(
+        f"/rubrics/{outcomes_id}/criteria",
+        json={"criteria": loaded["criteria"], "pass_mark": 79.995},
+    )
+
+    assert saved.status_code == 422
+    assert saved.json()["error"]["code"] == "invalid_pass_mark"
+    assert client.get(f"/rubrics/{outcomes_id}").json()["pass_mark"] is None
 
 
 @live

@@ -16,7 +16,7 @@ import pymupdf
 from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import ValidationError
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,8 +73,12 @@ from app.models.enums import (
 )
 from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
-from app.models.run import CheckResult, CheckRun, Flag, ReadinessReport
-from app.pipeline.applied_rubrics import applied_rubrics
+from app.models.run import CheckResult, CheckRun, CheckRunRubric, Flag, ReadinessReport
+from app.pipeline.applied_rubrics import (
+    applied_family_ids,
+    applied_rubrics,
+    recorded_pass_marks,
+)
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.automatic_grade import clean_caution
 from app.report.citation_recency import recency_summary
@@ -84,7 +88,7 @@ from app.report.docx_images import manuscript_docx_image_for
 from app.report.module_scope import integrity_modules
 from app.report.page_images import build_page_evidence_images
 from app.report.rating import compute_levelled_rating
-from app.report.rubric_sections import build_rubric_sections
+from app.report.rubric_sections import build_rubric_sections, readiness_basis_statement
 from app.report.rule_facts import project_rule_facts, project_rule_scope_unconfirmed
 from app.report.schemas import (
     COVERAGE_REASONS,
@@ -109,8 +113,10 @@ from app.report.schemas import (
     RubricLevelOut,
 )
 from app.report.scoring import (
+    RUBRIC_WEIGHTING_RULE,
     ScorableFlag,
     ScorableResult,
+    ScoringResult,
     flag_ai_verdict_summary,
     score_check_run,
     scoring_result_as_dict,
@@ -129,7 +135,38 @@ from app.storage.access import read_source
 logger = logging.getLogger(__name__)
 
 
+async def _reported_only_rubric_ids(session: AsyncSession, check_run_id: int) -> set[int]:
+    """Rubrics this check reports without letting them move the readiness
+    band, as fixed when the check started."""
+    return set(
+        await session.scalars(
+            select(CheckRunRubric.rubric_id).where(
+                CheckRunRubric.check_run_id == check_run_id,
+                CheckRunRubric.counts_toward_readiness.is_(False),
+            )
+        )
+    )
+
+
+def _can_move_the_band() -> ColumnElement[bool]:
+    """SQL condition on `CheckResult`: the result is an integrity check, or
+    a criterion of a rubric that counts toward readiness in its check. A
+    criterion of a reported-only rubric is shown and reviewable, and nothing
+    about it (its grade, a flag raised while grading it, its being still
+    undecided) changes the band."""
+    return or_(
+        CheckResult.criterion_id.is_(None),
+        ~exists().where(
+            Criterion.id == CheckResult.criterion_id,
+            CheckRunRubric.check_run_id == CheckResult.check_run_id,
+            CheckRunRubric.rubric_id == Criterion.rubric_id,
+            CheckRunRubric.counts_toward_readiness.is_(False),
+        ),
+    )
+
+
 async def _load_scorable_results(session: AsyncSession, check_run_id: int) -> list[ScorableResult]:
+    reported_only = await _reported_only_rubric_ids(session, check_run_id)
     rows = (
         await session.execute(
             select(CheckResult, Criterion.weight, Criterion.rubric_id)
@@ -151,6 +188,7 @@ async def _load_scorable_results(session: AsyncSession, check_run_id: int) -> li
             outcome=result.outcome,
             score=float(result.score) if result.score is not None else None,
             rubric_id=rubric_id,
+            counts_toward_readiness=rubric_id not in reported_only,
         )
         for result, weight, rubric_id in rows
     ]
@@ -161,7 +199,7 @@ async def _load_scorable_flags(session: AsyncSession, check_run_id: int) -> list
         await session.execute(
             select(Flag, CheckResult)
             .join(CheckResult, CheckResult.id == Flag.check_result_id)
-            .where(CheckResult.check_run_id == check_run_id)
+            .where(CheckResult.check_run_id == check_run_id, _can_move_the_band())
             .execution_options(populate_existing=True)
         )
     ).all()
@@ -208,7 +246,13 @@ async def _load_scorable_flags(session: AsyncSession, check_run_id: int) -> list
 
 async def _assessment_incomplete(session: AsyncSession, check_run_id: int) -> bool:
     rows = (
-        (await session.execute(select(CheckResult).where(CheckResult.check_run_id == check_run_id)))
+        (
+            await session.execute(
+                select(CheckResult).where(
+                    CheckResult.check_run_id == check_run_id, _can_move_the_band()
+                )
+            )
+        )
         .scalars()
         .all()
     )
@@ -239,6 +283,31 @@ async def _assessment_incomplete(session: AsyncSession, check_run_id: int) -> bo
         )
         for row in rows
     )
+
+
+async def _rubric_score_records(
+    session: AsyncSession, check_run_id: int, scoring: ScoringResult
+) -> list[dict[str, Any]]:
+    """The applied rubrics in order, each with its version, its role in
+    this check and its own score before deductions (null when none of its
+    criteria is decided). Only rubrics whose role is "counts" enter the
+    composite."""
+    check_run = await session.get(CheckRun, check_run_id)
+    if check_run is None:
+        return []
+    scores = {entry.rubric_id: entry.score for entry in scoring.rubric_scores}
+    reported_only = await _reported_only_rubric_ids(session, check_run_id)
+    return [
+        {
+            "rubric_id": rubric.id,
+            "rubric_family_id": str(rubric.rubric_family_id),
+            "version": rubric.version,
+            "position": position,
+            "role": "reported_only" if rubric.id in reported_only else "counts",
+            "score": scores.get(rubric.id),
+        }
+        for position, rubric in enumerate(await applied_rubrics(session, check_run))
+    ]
 
 
 async def aggregate_and_score(
@@ -294,6 +363,11 @@ async def aggregate_and_score(
         "thresholds": scoring.thresholds,
         "flag_deduction": scoring.flag_deduction,
         "unresolved_high_flag_count": scoring.unresolved_high_flag_count,
+        # V-099: which rubrics (and versions) were applied and each one's own
+        # score, so the composite can be recomputed from this record alone:
+        # combine the scores by the named rule, then subtract the deduction.
+        "rubric_weighting": RUBRIC_WEIGHTING_RULE,
+        "rubrics": await _rubric_score_records(session, check_run_id, scoring),
     }
     last_verdict_payload = await session.scalar(
         select(AuditLog.payload)
@@ -867,21 +941,24 @@ async def report_out_for_check_run(
     # comparison, manufacturing a "v1 -> v2" story that never happened
     # (two different formats' verdicts, not two versions of one). None
     # when this is the manuscript's first reported run under this family.
-    previous = (
+    # V-099: a check can apply several rubrics, so "the same format" now
+    # means the same SET of rubric families. A run that applied a different
+    # set measured something else, and comparing the two bands would tell
+    # the same kind of story that never happened; the line is then left out.
+    earlier = (
         await session.execute(
-            select(ReadinessReport.status, ReadinessReport.composite_score)
-            .join(CheckRun, CheckRun.id == ReadinessReport.check_run_id)
-            .join(Rubric, Rubric.id == CheckRun.rubric_id)
+            select(CheckRun, ReadinessReport.status, ReadinessReport.composite_score)
+            .join(ReadinessReport, ReadinessReport.check_run_id == CheckRun.id)
             .where(
                 CheckRun.manuscript_id == check_run.manuscript_id,
                 CheckRun.id < check_run_id,
                 CheckRun.status == CheckRunStatus.done,
-                Rubric.rubric_family_id == rubric.rubric_family_id,
             )
             .order_by(CheckRun.id.desc())
-            .limit(1)
         )
-    ).first()
+    ).all()
+    families = await applied_family_ids(session, [check_run, *(row[0] for row in earlier)])
+    previous = next((row for row in earlier if families[row[0].id] == families[check_run_id]), None)
 
     # BUG-125: an F4/F5 CheckResult that didn't fully execute -- BUG-073
     # made the outcome honest, this is the still-missing on-screen
@@ -1148,6 +1225,15 @@ async def report_out_for_check_run(
     results = _with_image_coverage(
         results, _images_not_assessed([row.detail for row in forensics_rows])
     )
+    rubric_sections = build_rubric_sections(
+        rubrics,
+        results_by_criterion_id,
+        results,
+        settings,
+        pass_marks=await recorded_pass_marks(session, check_run),
+        reported_only=await _reported_only_rubric_ids(session, check_run_id),
+        decision_recorded=report is not None and report.decision is not None,
+    )
     return ReportOut(
         historical_native_math_unverified=(
             check_run.status == CheckRunStatus.done
@@ -1199,7 +1285,8 @@ async def report_out_for_check_run(
         unresolved_high_flag_count=scoring_payload["unresolved_high_flag_count"],
         llm_mode=check_run.llm_mode.value,
         results=results,
-        rubric_sections=build_rubric_sections(rubrics, results_by_criterion_id, results, settings),
+        rubric_sections=rubric_sections,
+        readiness_basis=readiness_basis_statement(rubric_sections),
         decision=report.decision.value if report is not None and report.decision else None,
         decided_at=report.decided_at if report is not None else None,
         decision_note=report.decision_note if report is not None else None,

@@ -317,13 +317,15 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
             # Named field by field, like the report itself: a field added to
             # the instructor's section later is not published until chosen.
             PublicRubricSectionOut(
-                rubric_id=section.rubric_id,
                 title=section.title,
                 kind=section.kind,
                 position=section.position,
+                counts_toward_readiness=section.counts_toward_readiness,
                 achieved_points=section.achieved_points,
                 max_points=section.max_points,
                 rating_percent=section.rating_percent,
+                rating_basis=section.rating_basis,
+                rating_basis_label=section.rating_basis_label,
                 pass_mark=section.pass_mark,
                 meets_pass_mark=section.meets_pass_mark,
                 n_decided=section.n_decided,
@@ -336,6 +338,7 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
             )
             for section in report.rubric_sections
         ],
+        readiness_basis=report.readiness_basis,
         decision=report.decision,
         decided_at=report.decided_at,
         decision_note=report.decision_note,

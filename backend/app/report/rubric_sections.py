@@ -4,20 +4,30 @@ Each rubric's points, rating and pass mark are worked out here, apart from
 the readiness band: the band is VERIDICAL's judgment across the whole check,
 while these are the rubric's own printed scale over the levels recorded for
 its criteria. Keeping them in separate code keeps them from being merged.
+
+Whether a paper reaches a rubric's pass mark is a statement about a grade, so
+it is made only on grades a person stands behind: every counted level was set
+by the instructor, or the instructor recorded the final decision on the
+report. Until then the points are a suggestion, labelled as one, and no
+result is stated (ground rule 1).
 """
 
 import json
+from decimal import Decimal
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from app.checks.levels import is_levelled, max_points
 from app.config import Settings
 from app.models.enums import RubricParseStatus
 from app.models.rubric import Rubric
-from app.pipeline.applied_rubrics import is_presentation, paper_criteria
-from app.report.rating import LevelledRating, compute_levelled_rating
+from app.pipeline.applied_rubrics import effective_pass_mark, is_presentation, paper_criteria
+from app.report.rating import compute_levelled_rating
 from app.report.schemas import CriterionResultOut, RubricSectionOut
+
+RatingBasis = Literal["recorded", "automatic"]
 
 
 @lru_cache
@@ -27,22 +37,51 @@ def rubric_section_copy() -> dict[str, str]:
     )
 
 
-def pass_mark_for(rubric: Rubric, settings: Settings) -> float:
-    """The rating a paper must reach on this rubric: its own pass mark, or
-    the configured default when it sets none."""
-    if rubric.pass_mark is not None:
-        return float(rubric.pass_mark)
-    return settings.scoring_rubric_pass_mark_default
+def _level_points(result: Any) -> Any:
+    detail = (getattr(result, "detail", None) or {}) if result is not None else {}
+    level = detail.get("level")
+    return level["points"] if level is not None else None
 
 
-def meets_pass_mark(rating: LevelledRating | None, pass_mark: float) -> bool | None:
-    """None while any levelled criterion is still undecided, or when the
-    rubric has no points at all: a partial sum is not a result. Compared on
-    the exact ratio, so a rating that only rounds up to the pass mark is not
-    reported as reaching it."""
-    if rating is None or rating.max_points <= 0 or rating.n_decided < rating.n_levelled:
+def reaches_pass_mark(
+    criteria: list[Any], results_by_criterion_id: dict[int, Any], pass_mark: Decimal
+) -> bool | None:
+    """Whether the points recorded for `criteria` reach `pass_mark` percent of
+    the points possible. None while any levelled criterion has no level, or
+    when there are no points to reach: a partial sum is not a result.
+
+    Worked in exact fractions. In floating point 29 of 50 is 57.99999999999999
+    percent, which would miss a pass mark of 58 the paper actually reaches."""
+    levelled = [c for c in criteria if is_levelled(c)]
+    achieved = Fraction(0)
+    possible = Fraction(0)
+    for criterion in levelled:
+        possible += Fraction(str(max_points(criterion) or 0))
+        points = _level_points(results_by_criterion_id.get(criterion.id))
+        if points is None:
+            return None
+        achieved += Fraction(str(points))
+    if possible <= 0:
         return None
-    return rating.achieved_points / rating.max_points * 100.0 >= pass_mark
+    return achieved * 100 >= Fraction(str(pass_mark)) * possible
+
+
+def rating_basis(
+    criteria: list[Any], results_by_criterion_id: dict[int, Any], *, decision_recorded: bool
+) -> RatingBasis:
+    """ "recorded" when a person stands behind every counted level: the
+    instructor recorded the report's final decision, or set each of those
+    levels. Otherwise the points come at least partly from automatic grades."""
+    if decision_recorded:
+        return "recorded"
+    counted = [
+        result
+        for criterion in criteria
+        if is_levelled(criterion)
+        and _level_points(result := results_by_criterion_id.get(criterion.id)) is not None
+    ]
+    confirmed = all((getattr(result, "detail", None) or {}).get("resolution") for result in counted)
+    return "recorded" if counted and confirmed else "automatic"
 
 
 def build_rubric_sections(
@@ -50,28 +89,54 @@ def build_rubric_sections(
     results_by_criterion_id: dict[int, Any],
     rows: list[CriterionResultOut],
     settings: Settings,
+    *,
+    pass_marks: dict[int, Decimal] | None = None,
+    reported_only: set[int] | None = None,
+    decision_recorded: bool = False,
 ) -> list[RubricSectionOut]:
     """`rubrics` in applied order with criteria loaded; `rows` are the
     report's criterion rows in display order; `results_by_criterion_id` maps
-    a criterion to its stored result for this check."""
+    a criterion to its stored result for this check. `pass_marks` are the
+    ones written down when the check started; a rubric missing from it (a
+    check saved before they were recorded) uses its pass mark as it is now.
+    `reported_only` are the rubrics that do not count toward the readiness
+    band in this check; they get the same full section as any other."""
+    copy = rubric_section_copy()
     sections = []
     for position, rubric in enumerate(rubrics):
         paper = paper_criteria(rubric)
         paper_ids = {criterion.id for criterion in paper}
         presentation = [c for c in rubric.criteria if is_presentation(c)]
         rating = compute_levelled_rating(paper, results_by_criterion_id)
-        pass_mark = pass_mark_for(rubric, settings)
+        pass_mark = (pass_marks or {}).get(rubric.id)
+        if pass_mark is None:
+            pass_mark = effective_pass_mark(rubric, settings)
+        basis: RatingBasis | None = None
+        final = provisional = None
+        if rating is not None:
+            basis = rating_basis(
+                paper, results_by_criterion_id, decision_recorded=decision_recorded
+            )
+            reached = reaches_pass_mark(paper, results_by_criterion_id, pass_mark)
+            if basis == "recorded":
+                final = reached
+            else:
+                provisional = reached
         sections.append(
             RubricSectionOut(
                 rubric_id=rubric.id,
                 title=rubric.title,
                 kind=rubric.kind.value,
                 position=position,
+                counts_toward_readiness=rubric.id not in (reported_only or set()),
                 achieved_points=rating.achieved_points if rating else None,
                 max_points=rating.max_points if rating else None,
                 rating_percent=rating.rating_percent if rating else None,
-                pass_mark=pass_mark,
-                meets_pass_mark=meets_pass_mark(rating, pass_mark),
+                rating_basis=basis,
+                rating_basis_label=copy[f"basis_{basis}"] if basis else None,
+                pass_mark=float(pass_mark),
+                meets_pass_mark=final,
+                provisional_meets_pass_mark=provisional,
                 n_decided=rating.n_decided if rating else 0,
                 n_levelled=rating.n_levelled if rating else 0,
                 pending_presentation_points=sum(
@@ -86,32 +151,54 @@ def build_rubric_sections(
     return sections
 
 
+def readiness_basis_statement(sections: list[Any]) -> str | None:
+    """One plain sentence saying which rubrics the readiness band is based
+    on, and which are reported only. None for a one-rubric check, where
+    there is nothing to tell apart."""
+    if len(sections) < 2:
+        return None
+    copy = rubric_section_copy()
+    counting = [s.title for s in sections if s.counts_toward_readiness]
+    reported = [s.title for s in sections if not s.counts_toward_readiness]
+    statement = copy["readiness_basis_counting"].format(titles="; ".join(counting))
+    if reported:
+        statement += " " + copy["readiness_basis_reported_only"].format(titles="; ".join(reported))
+    return statement
+
+
 def section_notes(section: Any) -> list[str]:
-    """The printed lines that follow a rubric's points line: whether the pass
-    mark is reached, and what the presentation still owes. Plain text; the
-    caller escapes it. Works on the instructor's and the public section."""
+    """The printed lines that follow a rubric's points line: where the points
+    come from, whether the pass mark is reached, and what the presentation
+    still owes. A result is printed only for recorded points; suggested
+    points never print met or not met. Plain text; the caller escapes it.
+    Works on the instructor's and the public section."""
     copy = rubric_section_copy()
     notes = []
     if section.max_points is not None:
+        undecided = section.n_levelled - section.n_decided
         values = {
             "pass_mark": f"{section.pass_mark:g}",
-            "n_undecided": section.n_levelled - section.n_decided,
+            "n_undecided": undecided,
             "n_levelled": section.n_levelled,
         }
-        key = (
-            "pass_mark_undetermined"
-            if section.meets_pass_mark is None
-            else "pass_mark_met"
-            if section.meets_pass_mark
-            else "pass_mark_not_met"
-        )
+        if section.rating_basis_label:
+            notes.append(f"{section.rating_basis_label}.")
+        if undecided > 0:
+            key = "pass_mark_undetermined_one" if undecided == 1 else "pass_mark_undetermined_many"
+        elif section.rating_basis != "recorded" or section.meets_pass_mark is None:
+            key = "pass_mark_awaiting_confirmation"
+        else:
+            key = "pass_mark_met" if section.meets_pass_mark else "pass_mark_not_met"
         notes.append(copy[key].format(**values))
     if section.pending_presentation_points > 0:
         notes.append(
             copy["presentation_pending"].format(points=f"{section.pending_presentation_points:g}")
         )
     elif section.n_presentation_criteria > 0:
-        notes.append(
-            copy["presentation_pending_no_points"].format(count=section.n_presentation_criteria)
+        key = (
+            "presentation_pending_no_points_one"
+            if section.n_presentation_criteria == 1
+            else "presentation_pending_no_points_many"
         )
+        notes.append(copy[key].format(count=section.n_presentation_criteria))
     return notes

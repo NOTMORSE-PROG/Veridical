@@ -4,7 +4,13 @@ function, no DB, hand-computed like `test_report_scoring.py`.
 
 from app.config import get_settings
 from app.models.enums import FlagSeverity, ResultOutcome
-from app.report.scoring import ScorableFlag, ScorableResult, score_check_run
+from app.report.scoring import (
+    RubricScore,
+    ScorableFlag,
+    ScorableResult,
+    combine_rubric_scores,
+    score_check_run,
+)
 
 
 def _legacy_composite(results: list[ScorableResult]) -> float:
@@ -49,9 +55,36 @@ def test_single_rubric_score_matches_the_pinned_golden_value():
 
 
 def test_single_rubric_result_is_unchanged_by_the_rubric_tag():
-    assert score_check_run(_results(7), [], get_settings()) == score_check_run(
-        _results(None), [], get_settings()
+    tagged = score_check_run(_results(7), [], get_settings())
+    untagged = score_check_run(_results(None), [], get_settings())
+    assert tagged.composite_score == untagged.composite_score
+    assert tagged.status == untagged.status
+    assert tagged.contributions == untagged.contributions
+
+
+def test_the_weighting_rule_returns_one_score_untouched_and_averages_several():
+    assert combine_rubric_scores([61.46966495292011]) == 61.46966495292011
+    assert combine_rubric_scores([100.0, 50.0, 0.0]) == 50.0
+
+
+def test_result_records_each_rubrics_own_score_so_the_composite_can_be_recomputed():
+    results = [
+        ScorableResult(1, 1.0, ResultOutcome.passed, 100.0, rubric_id=1),
+        ScorableResult(2, 3.0, ResultOutcome.passed, 50.0, rubric_id=1),
+        ScorableResult(3, 1.0, ResultOutcome.passed, 80.0, rubric_id=2),
+        ScorableResult(4, 1.0, ResultOutcome.escalated, None, rubric_id=3),
+    ]
+    scoring = score_check_run(results, [], get_settings())
+
+    assert scoring.rubric_scores == (
+        RubricScore(1, 62.5),
+        RubricScore(2, 80.0),
+        RubricScore(3, None),
     )
+    recomputed = combine_rubric_scores(
+        [r.score for r in scoring.rubric_scores if r.score is not None]
+    )
+    assert scoring.composite_score == recomputed - scoring.flag_deduction == 71.25
 
 
 def test_two_rubrics_contribute_equally_whatever_their_weights():
@@ -81,3 +114,43 @@ def test_flag_deduction_applies_once_to_the_balanced_score_of_several_rubrics():
     settings = get_settings()
     scoring = score_check_run(results, flags, settings)
     assert scoring.composite_score == 90.0 - settings.scoring_flag_deduction_low
+
+
+def test_a_reported_only_rubric_never_reaches_the_composite():
+    counting = [ScorableResult(1, 1.0, ResultOutcome.passed, 90.0, rubric_id=1)]
+    reported_only = [
+        ScorableResult(
+            2, 5.0, ResultOutcome.failed, 0.0, rubric_id=2, counts_toward_readiness=False
+        )
+    ]
+    with_it = score_check_run(counting + reported_only, [], get_settings())
+    without_it = score_check_run(counting, [], get_settings())
+
+    assert with_it.composite_score == without_it.composite_score == 90.0
+    assert with_it.status == without_it.status
+
+
+def test_a_reported_only_rubrics_own_score_is_still_recorded_with_its_role():
+    results = [
+        ScorableResult(1, 1.0, ResultOutcome.passed, 90.0, rubric_id=1),
+        ScorableResult(
+            2, 1.0, ResultOutcome.passed, 40.0, rubric_id=2, counts_toward_readiness=False
+        ),
+    ]
+    scoring = score_check_run(results, [], get_settings())
+
+    assert scoring.rubric_scores == (RubricScore(1, 90.0, True), RubricScore(2, 40.0, False))
+    assert [c.counted for c in scoring.contributions] == [True, False]
+
+
+def test_with_only_reported_only_results_decided_there_is_no_score_to_report():
+    results = [
+        ScorableResult(1, 1.0, ResultOutcome.escalated, None, rubric_id=1),
+        ScorableResult(
+            2, 1.0, ResultOutcome.passed, 100.0, rubric_id=2, counts_toward_readiness=False
+        ),
+    ]
+    scoring = score_check_run(results, [], get_settings())
+
+    assert scoring.composite_score is None
+    assert scoring.status.value == "needs_review"

@@ -83,6 +83,7 @@ from app.models.group import Group, GroupMember, Program
 from app.models.manuscript import Manuscript
 from app.models.rubric import Rubric
 from app.models.run import CheckResult, CheckRun, ReadinessReport
+from app.pipeline.applied_rubrics import applied_rubrics_by_run, recorded_roles
 from app.storage import ensure_local_file, get_storage, storage_key_for
 from app.storage.access import read_source
 
@@ -1049,24 +1050,38 @@ async def list_manuscripts(
     # grading against a rubric it was never invited to run under, burning
     # real quota (D-001) with no indication anywhere in the row. One
     # query, no N+1, same shape as `decision_by_run` above.
-    family_by_run: dict[int, str] = {}
-    if done_run_ids:
-        rubric_ids = {run.rubric_id for run in latest_done_by_manuscript.values()}
-        rubric_rows = (
-            await session.execute(
-                select(Rubric.id, Rubric.rubric_family_id).where(Rubric.id.in_(rubric_ids))
-            )
-        ).all()
-        family_by_rubric = {rubric_id: str(family_id) for rubric_id, family_id in rubric_rows}
-        family_by_run = {
-            run.id: family_by_rubric[run.rubric_id]
-            for run in latest_done_by_manuscript.values()
-            if run.rubric_id in family_by_rubric
+    # V-099: the whole rubric set of each latest run, in applied order, so
+    # a bulk re-run re-applies every rubric. Two queries for all rows.
+    rubrics_by_run = (
+        await applied_rubrics_by_run(session, list(latest_done_by_manuscript.values()))
+        if done_run_ids
+        else {}
+    )
+
+    roles_by_run = (
+        await recorded_roles(session, list(latest_done_by_manuscript.values()))
+        if done_run_ids
+        else {}
+    )
+
+    def _latest_done_rubric_roles(manuscript_id: int) -> dict[int, str]:
+        run = latest_done_by_manuscript.get(manuscript_id)
+        recorded = roles_by_run.get(run.id, {}) if run is not None else {}
+        return {
+            rubric.id: "counts" if recorded.get(rubric.id, True) else "reported_only"
+            for rubric in _latest_done_rubrics(manuscript_id)
         }
+
+    def _latest_done_rubrics(manuscript_id: int) -> list[Rubric]:
+        run = latest_done_by_manuscript.get(manuscript_id)
+        return rubrics_by_run.get(run.id, []) if run is not None else []
 
     def _latest_done_rubric_family_id(manuscript_id: int) -> str | None:
         run = latest_done_by_manuscript.get(manuscript_id)
-        return family_by_run.get(run.id) if run is not None else None
+        primary = next(
+            (r for r in _latest_done_rubrics(manuscript_id) if r.id == run.rubric_id), None
+        )
+        return str(primary.rubric_family_id) if primary is not None else None
 
     # V-071 (AC1, BUG-058-adjacent): the dashboard's "N escalations awaiting
     # your review" count had no way to point at WHICH manuscript held them
@@ -1131,6 +1146,11 @@ async def list_manuscripts(
             latest_decision=_latest_decision(m.id),
             latest_readiness=_latest_readiness(m.id),
             latest_done_rubric_family_id=_latest_done_rubric_family_id(m.id),
+            latest_done_rubric_ids=[r.id for r in _latest_done_rubrics(m.id)],
+            latest_done_rubric_family_ids=[
+                str(r.rubric_family_id) for r in _latest_done_rubrics(m.id)
+            ],
+            latest_done_rubric_roles=_latest_done_rubric_roles(m.id),
             escalations_awaiting_review=_escalations_awaiting_review(m.id),
         )
         for m in manuscripts

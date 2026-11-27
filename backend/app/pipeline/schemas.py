@@ -1,11 +1,13 @@
 """Check-run HTTP contracts (screens 4f/4g)."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.db import DbInt
+
+RubricRole = Literal["counts", "reported_only"]
 
 
 class CreateCheckRunRequest(BaseModel):
@@ -13,11 +15,16 @@ class CreateCheckRunRequest(BaseModel):
     sections are shown; the first is the primary rubric. A body with only
     the older single `rubric_id` means a one-rubric check. How many rubrics
     a check may apply, and that none repeats, is checked by the service so
-    the limit stays configuration."""
+    the limit stays configuration.
+
+    `rubric_roles` optionally says, per rubric id, whether that rubric
+    "counts" toward the readiness band or is "reported_only". A rubric left
+    out takes the default for its kind."""
 
     manuscript_id: DbInt
     rubric_id: DbInt | None = None
     rubric_ids: list[DbInt] | None = Field(default=None, min_length=1)
+    rubric_roles: dict[DbInt, RubricRole] | None = None
 
     @model_validator(mode="after")
     def _names_its_rubrics(self) -> "CreateCheckRunRequest":
@@ -42,6 +49,8 @@ class CheckRunRubricOut(BaseModel):
     title: str
     kind: str
     position: int
+    # False: reported only in this check, not part of the readiness band.
+    counts_toward_readiness: bool = True
 
 
 class CheckRunOut(BaseModel):
@@ -81,6 +90,14 @@ class RerunEstimateItem(BaseModel):
     # None when this manuscript has no prior DONE run to estimate from —
     # never a fabricated number (charter rule 9).
     estimated_calls: int | None
+    # V-099. "measured": priced from this manuscript's last finished check
+    # under the first rubric's format, whose calls include the integrity
+    # checks. "modelled": no such check, so priced from the rubrics' criteria
+    # alone, and the integrity checks' calls are NOT in the numbers.
+    estimate_basis: Literal["measured", "modelled"] = "modelled"
+    integrity_checks_included: bool = False
+    predicted_calls_typical: int = 0
+    predicted_calls_worst_case: int = 0
 
 
 class RubricCallEstimate(BaseModel):
@@ -92,7 +109,11 @@ class RubricCallEstimate(BaseModel):
     # and presentation criteria cost no calls.
     ai_graded_criteria: int
     presentation_criteria: int
+    # The role this rubric would have in the check being priced (the override
+    # sent, or the default for its kind). Send it back when starting the check.
+    counts_toward_readiness: bool = True
     predicted_grading_calls: int
+    predicted_grading_calls_worst_case: int = 0
 
 
 class RerunEstimateOut(BaseModel):
@@ -119,9 +140,25 @@ class RerunEstimateOut(BaseModel):
     # integrity checks are not in the number; `manuscripts_with_no_estimate`
     # says how many those are.
     rubrics: list[RubricCallEstimate] = Field(default_factory=list)
+    # Typical: what a check usually costs (measured history where there is
+    # one, otherwise a few calls per grading batch). `predicted_calls` is the
+    # same number under its first name.
+    predicted_calls_typical: int = 0
     predicted_calls: int = 0
+    # Worst case: every grading batch uses every pass, validation retry,
+    # criterion repair, tie-break and support call the grading code allows.
+    # It counts requests the pipeline asks for; a request the provider fails
+    # and the queue retries is not multiplied in.
+    predicted_calls_worst_case: int = 0
+    # False when any priced manuscript is "modelled" (or none is named): the
+    # integrity checks' calls are then missing from the numbers above.
+    integrity_checks_included: bool = False
+    manuscripts_without_integrity_calls: int = 0
     # None when today's remaining calls could not be read. The fit is then
     # unknown, never assumed.
     calls_remaining: int | None = None
     daily_limit: int | None = None
+    # Whether the WORST case fits what is left today; `fits_typical` is the
+    # same question for the typical number.
     fits_remaining_quota: bool | None = None
+    fits_typical: bool | None = None

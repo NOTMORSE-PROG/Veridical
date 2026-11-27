@@ -22,6 +22,7 @@ from app.checks.citations.recency import CitationRecencyFormatSettings, effectiv
 from app.config import Settings, get_settings
 from app.errors import (
     ConflictError,
+    InvalidPassMarkError,
     NotFoundError,
     RubricChangedError,
     RubricLockedError,
@@ -35,7 +36,7 @@ from app.models.group import Program
 from app.models.instructor import Instructor
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckRun, CheckRunRubric
-from app.report.rubric_sections import pass_mark_for
+from app.pipeline.applied_rubrics import effective_pass_mark
 from app.rubric.issues import (
     acknowledge,
     initial_details,
@@ -332,7 +333,7 @@ async def get_rubric(
     )
     rubric.program = await _program_name(session, rubric.program_id)  # type: ignore[attr-defined]
     rubric.citation_recency_settings = _recency_view(rubric.citation_recency)  # type: ignore[attr-defined]
-    rubric.effective_pass_mark = pass_mark_for(rubric, get_settings())  # type: ignore[attr-defined]
+    rubric.effective_pass_mark = float(effective_pass_mark(rubric, get_settings()))  # type: ignore[attr-defined]
     rubric.source_summary = source_summary(rubric)  # type: ignore[attr-defined]
     return rubric
 
@@ -373,6 +374,19 @@ async def _program_name(session: AsyncSession, program_id: int | None) -> str | 
     if program_id is None:
         return None
     return await session.scalar(select(Program.name).where(Program.id == program_id))
+
+
+def _stored_pass_mark(value: Decimal | None) -> Decimal | None:
+    """The pass mark exactly as sent. The column keeps two decimal places; a
+    finer value is refused rather than rounded, because rounding 79.995 to
+    80.00 would quietly move the line a paper has to reach."""
+    if value is None:
+        return None
+    if value != value.quantize(Decimal("0.01")):
+        raise InvalidPassMarkError(
+            "A pass mark can have at most two decimal places. Enter a value such as 80 or 79.5."
+        )
+    return value
 
 
 def _checks_using(rubric_id: int) -> Subquery:
@@ -471,7 +485,7 @@ async def update_criteria(
     if "kind" in body.model_fields_set and body.kind is not None:
         rubric.kind = RubricKind(body.kind)
     if "pass_mark" in body.model_fields_set:
-        rubric.pass_mark = Decimal(str(body.pass_mark)) if body.pass_mark is not None else None
+        rubric.pass_mark = _stored_pass_mark(body.pass_mark)
 
     # BUG-566: the saved levels are traced to the stored source again, so an
     # issue an edit fixed is resolved and one it caused is raised; then the

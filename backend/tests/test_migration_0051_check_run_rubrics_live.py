@@ -7,6 +7,7 @@ convention as `test_migration_0035_dedup_live.py`.
 
 import asyncio
 import os
+from decimal import Decimal
 
 import asyncpg
 import pytest
@@ -107,6 +108,53 @@ def test_0051_upgrade_gives_every_existing_check_its_rubric_at_position_zero(pre
     ]
 
 
+def test_0051_writes_down_the_pass_mark_in_force_for_every_existing_check(
+    pre_0051_url, monkeypatch
+):
+    """No rubric had its own pass mark before this migration, so the mark in
+    force is the configured default at the time it runs. It is stored, not
+    looked up later."""
+    from app.config import get_settings
+
+    asyncio.run(_seed_two_checks(pre_0051_url))
+    monkeypatch.setenv("SCORING_RUBRIC_PASS_MARK_DEFAULT", "72.5")
+    get_settings.cache_clear()
+
+    command.upgrade(_alembic_config(pre_0051_url), "0051")
+
+    rows = asyncio.run(_fetch_all(pre_0051_url, "SELECT pass_mark FROM check_run_rubric"))
+    assert [row["pass_mark"] for row in rows] == [Decimal("72.50")] * 3
+
+
+def test_0051_marks_every_existing_checks_rubric_as_counting_toward_readiness(pre_0051_url):
+    """Each existing check had one rubric and it decided the band."""
+    asyncio.run(_seed_two_checks(pre_0051_url))
+
+    command.upgrade(_alembic_config(pre_0051_url), "0051")
+
+    rows = asyncio.run(
+        _fetch_all(pre_0051_url, "SELECT counts_toward_readiness FROM check_run_rubric")
+    )
+    assert [row["counts_toward_readiness"] for row in rows] == [True, True, True]
+
+
+def test_0051_refuses_two_rubrics_at_the_same_position_of_one_check(pre_0051_url):
+    ids = asyncio.run(_seed_two_checks(pre_0051_url))
+    command.upgrade(_alembic_config(pre_0051_url), "0051")
+
+    with pytest.raises(asyncpg.UniqueViolationError):
+        asyncio.run(
+            _fetch_all(
+                pre_0051_url,
+                "INSERT INTO check_run_rubric"
+                " (check_run_id, rubric_id, position, pass_mark, counts_toward_readiness)"
+                " VALUES ($1, $2, 0, 80, true)",
+                ids["run_1"],
+                ids["rubric_b"],
+            )
+        )
+
+
 def test_0051_refuses_the_same_rubric_twice_on_one_check(pre_0051_url):
     ids = asyncio.run(_seed_two_checks(pre_0051_url))
     command.upgrade(_alembic_config(pre_0051_url), "0051")
@@ -115,8 +163,9 @@ def test_0051_refuses_the_same_rubric_twice_on_one_check(pre_0051_url):
         asyncio.run(
             _fetch_all(
                 pre_0051_url,
-                "INSERT INTO check_run_rubric (check_run_id, rubric_id, position)"
-                " VALUES ($1, $2, 1)",
+                "INSERT INTO check_run_rubric"
+                " (check_run_id, rubric_id, position, pass_mark, counts_toward_readiness)"
+                " VALUES ($1, $2, 1, 80, true)",
                 ids["run_1"],
                 ids["rubric_a"],
             )

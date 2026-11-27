@@ -14,7 +14,14 @@ import pytest
 from sqlalchemy import func, select, text
 
 from app.config import get_settings
-from app.errors import ConflictError, NotFoundError, RubricLockedError, RubricSelectionError
+from app.errors import (
+    ConflictError,
+    InvalidPassMarkError,
+    NotFoundError,
+    RubricLockedError,
+    RubricSelectionError,
+)
+from app.ingest.service import list_manuscripts
 from app.llm.client import GeminiLLMClient
 from app.llm.fake import FakeLLMClient
 from app.llm.pool import ModelSpec
@@ -29,6 +36,7 @@ from app.models.enums import (
     ResultOutcome,
     RubricKind,
 )
+from app.models.group import Group, Program
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion, Rubric
@@ -36,7 +44,16 @@ from app.models.run import CheckResult, CheckRun, CheckRunRubric
 from app.pipeline.machine import run_check_run
 from app.pipeline.service import create_check_run, estimate_rerun_calls
 from app.report.export import build_report_pdf
-from app.report.service import aggregate_and_score, get_report, get_report_export_data
+from app.report.judgment_schemas import JudgmentRecordIn, JudgmentRevisionIn
+from app.report.judgments import record_judgment, revise_judgment
+from app.report.service import (
+    aggregate_and_score,
+    decide_report,
+    get_report,
+    get_report_export_data,
+    list_escalated_for_run,
+    resolve_escalation_for_run,
+)
 from app.rubric.schemas import CriterionIn, UpdateCriteriaRequest
 from app.rubric.service import get_rubric, update_criteria
 from app.share.service import create_share_link, get_shared_report
@@ -536,7 +553,9 @@ def _level_result(run_id: int, criterion: Criterion, ordinal: int) -> CheckResul
     )
 
 
-async def _graded_two_rubric_run(session, *, second_levels=(2,), first_pass_mark=None):
+async def _graded_two_rubric_run(
+    session, *, second_levels=(2,), first_pass_mark=None, both_count=False
+):
     """A finished check on two levelled rubrics with recorded levels: the
     first rubric gets Exemplary and Proficient (7 of 8 points) and has a
     presentation criterion worth 4 points; the second gets `second_levels`."""
@@ -560,8 +579,14 @@ async def _graded_two_rubric_run(session, *, second_levels=(2,), first_pass_mark
         [{"text": f"Outcome {i}", "levels": SCALE} for i in range(len(second_levels))],
         kind=RubricKind.student_outcome,
     )
+    # By default the student outcome rubric is reported only; `both_count`
+    # is the instructor overriding that.
     run = await create_check_run(
-        session, instructor.id, manuscript.id, rubric_ids=[first.id, second.id]
+        session,
+        instructor.id,
+        manuscript.id,
+        rubric_ids=[first.id, second.id],
+        rubric_roles={second.id: "counts"} if both_count else None,
     )
     run.status = CheckRunStatus.done
     session.add_all(
@@ -594,19 +619,38 @@ async def test_report_has_one_section_per_rubric_with_that_rubrics_points(sessio
         assert sections[1].rating_percent == 50.0
 
 
-async def test_report_sections_say_whether_each_rubric_reaches_its_pass_mark(session_factory):
+async def test_automatic_levels_alone_give_suggested_points_and_no_pass_mark_result(
+    session_factory,
+):
     async with session_factory() as session:
         instructor, run, _, _ = await _graded_two_rubric_run(session)
 
         sections = (await get_report(session, run.id, instructor.id)).rubric_sections
 
+        assert [s.rating_basis for s in sections] == ["automatic", "automatic"]
+        assert [s.meets_pass_mark for s in sections] == [None, None]
+        # What the suggestion adds up to, for the instructor only.
+        assert [s.provisional_meets_pass_mark for s in sections] == [True, False]
+        assert sections[0].rating_basis_label.startswith("Suggested points")
+
+
+async def test_recording_the_decision_turns_the_points_into_a_pass_mark_result(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, _ = await _graded_two_rubric_run(session)
+        await decide_report(session, run.id, instructor.id, "returned", None, expected_revision=0)
+
+        sections = (await get_report(session, run.id, instructor.id)).rubric_sections
+
+        assert [s.rating_basis for s in sections] == ["recorded", "recorded"]
         assert sections[0].pass_mark == 80.0 and sections[0].meets_pass_mark is True
         assert sections[1].pass_mark == 80.0 and sections[1].meets_pass_mark is False
+        assert [s.provisional_meets_pass_mark for s in sections] == [None, None]
 
 
 async def test_a_rubrics_own_pass_mark_replaces_the_configured_default(session_factory):
     async with session_factory() as session:
         instructor, run, _, _ = await _graded_two_rubric_run(session, first_pass_mark=90)
+        await decide_report(session, run.id, instructor.id, "returned", None, expected_revision=0)
 
         section = (await get_report(session, run.id, instructor.id)).rubric_sections[0]
 
@@ -648,16 +692,95 @@ async def test_report_keeps_the_flat_results_and_the_primary_rubrics_rating(sess
         )
 
 
-async def test_readiness_counts_each_rubric_equally_and_stays_a_band(session_factory):
+async def test_readiness_counts_each_counting_rubric_equally_and_stays_a_band(session_factory):
     async with session_factory() as session:
         # First rubric: 100 and 75 on equal weights -> 87.5. Second: one
-        # criterion at 50. Each rubric counts once: (87.5 + 50) / 2 = 68.75.
-        instructor, run, _, _ = await _graded_two_rubric_run(session)
+        # criterion at 50. Both count, each once: (87.5 + 50) / 2 = 68.75.
+        instructor, run, _, _ = await _graded_two_rubric_run(session, both_count=True)
 
         report = await get_report(session, run.id, instructor.id)
 
         assert report.composite_score == 68.75
         assert report.status in {"ready", "conditionally_ready", "not_ready", "needs_review"}
+        assert [s.counts_toward_readiness for s in report.rubric_sections] == [True, True]
+
+
+async def test_a_reported_only_rubric_with_low_points_does_not_move_the_composite_or_band(
+    session_factory,
+):
+    async with session_factory() as session:
+        # The outcomes rubric sits at 25 (Beginner). Reported only, it leaves
+        # the composite at the paper rubric's own 87.5.
+        instructor, run, _, _ = await _graded_two_rubric_run(session, second_levels=(1,))
+        report = await get_report(session, run.id, instructor.id)
+
+        # The same paper rubric on its own gives the same number and band.
+        alone = await create_check_run(
+            session, instructor.id, run.manuscript_id, rubric_ids=[run.rubric_id]
+        )
+        alone.status = CheckRunStatus.done
+        paper_rows = (
+            await session.scalars(
+                select(Criterion)
+                .where(Criterion.rubric_id == run.rubric_id)
+                .order_by(Criterion.position)
+            )
+        ).all()
+        session.add_all(
+            [_level_result(alone.id, paper_rows[0], 4), _level_result(alone.id, paper_rows[1], 3)]
+        )
+        await session.commit()
+        await aggregate_and_score(session, alone.id, commit=True)
+        alone_report = await get_report(session, alone.id, instructor.id)
+
+        assert report.composite_score == alone_report.composite_score == 87.5
+        assert report.status == alone_report.status
+        # Still a full section, with its own low rating.
+        outcomes = report.rubric_sections[1]
+        assert outcomes.counts_toward_readiness is False
+        assert (outcomes.achieved_points, outcomes.max_points) == (1.0, 4.0)
+        assert outcomes.rating_percent == 25.0
+
+
+async def test_an_undecided_criterion_of_a_reported_only_rubric_does_not_hold_the_band_back(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        paper, paper_rows = await _rubric(session, instructor, "Paper", [{"text": "Paper item"}])
+        outcomes, outcome_rows = await _rubric(
+            session, instructor, "Outcomes", [{"text": "Outcome"}], kind=RubricKind.student_outcome
+        )
+
+        async def band(roles):
+            run = await create_check_run(
+                session,
+                instructor.id,
+                manuscript.id,
+                rubric_ids=[paper.id, outcomes.id],
+                rubric_roles=roles,
+            )
+            run.status = CheckRunStatus.done
+            session.add_all(
+                [
+                    _pass_fail_result(run.id, paper_rows[0], ResultOutcome.passed),
+                    _pass_fail_result(run.id, outcome_rows[0], ResultOutcome.escalated),
+                ]
+            )
+            await session.commit()
+            await aggregate_and_score(session, run.id, commit=True)
+            return await get_report(session, run.id, instructor.id)
+
+        reported_only = await band(None)
+        counting = await band({outcomes.id: "counts"})
+
+        # Counting, the open item makes the assessment incomplete.
+        assert counting.status == "needs_review"
+        # Reported only, the band comes from the paper rubric alone; the item
+        # is still on the instructor's review list.
+        assert reported_only.status != "needs_review"
+        assert reported_only.pending_review_count == 1
 
 
 async def test_a_one_rubric_check_made_without_join_rows_still_reports_one_section(
@@ -688,17 +811,21 @@ async def test_a_one_rubric_check_made_without_join_rows_still_reports_one_secti
 
 async def test_public_share_payload_carries_the_rubric_sections(session_factory):
     async with session_factory() as session:
-        instructor, run, first, second = await _graded_two_rubric_run(session)
+        instructor, run, _, _ = await _graded_two_rubric_run(session)
+        await decide_report(session, run.id, instructor.id, "returned", None, expected_revision=0)
         link = await create_share_link(session, run.id, instructor.id, None)
 
         shared = await get_shared_report(session, link.token)
 
         sections = shared.report.rubric_sections
-        assert [(s.rubric_id, s.kind) for s in sections] == [
-            (first.id, "general"),
-            (second.id, "student_outcome"),
+        assert [(s.position, s.title, s.kind) for s in sections] == [
+            (0, "Paper rubric", "general"),
+            (1, "Outcomes rubric", "student_outcome"),
         ]
+        # Sections are keyed by position; the internal rubric id stays private.
+        assert not hasattr(sections[0], "rubric_id")
         assert (sections[0].achieved_points, sections[0].max_points) == (7.0, 8.0)
+        assert sections[0].rating_basis == "recorded"
         assert sections[0].meets_pass_mark is True
         assert sections[0].pending_presentation_points == 4.0
         assert [row.text for row in sections[1].criteria] == ["Outcome 0"]
@@ -716,10 +843,12 @@ def _pdf_text(pdf_bytes: bytes) -> str:
 async def test_pdf_export_prints_each_rubrics_points_and_pass_mark(session_factory):
     async with session_factory() as session:
         instructor, run, _, _ = await _graded_two_rubric_run(session)
+        await decide_report(session, run.id, instructor.id, "returned", None, expected_revision=0)
         data = await get_report_export_data(session, run.id, instructor.id)
 
         printed = _pdf_text(build_report_pdf(data))
 
+        assert "Recorded points." in printed
         assert "Rubric formula detail, Paper rubric: 7/8 points = 87.5%" in printed
         assert "Rubric formula detail, Outcomes rubric: 2/4 points = 50.0%" in printed
         assert "Pass mark for this rubric: 80%. The recorded rating reaches it." in printed
@@ -751,7 +880,14 @@ async def test_pdf_export_of_a_one_rubric_check_keeps_its_line_and_adds_the_pass
             "Rubric formula detail: 3/4 points = 75.0% (1 of 1 levelled criteria with "
             "recorded grades). This is the rubric's formula, not the VERIDICAL readiness verdict."
         ) in printed
-        assert "Pass mark for this rubric: 80%. The recorded rating is below it." in printed
+        assert (
+            "Suggested points from automatic grades, not yet confirmed by the instructor."
+            in printed
+        )
+        assert (
+            "Pass mark for this rubric: 80%. No result is stated until the instructor "
+            "confirms these grades or records a decision."
+        ) in printed
         assert "Rubric: Paper rubric" not in printed
 
 
@@ -963,3 +1099,800 @@ async def test_estimate_refuses_a_rubric_listed_twice(session_factory):
             await estimate_rerun_calls(
                 session, instructor.id, [], rubric_ids=[rubric.id, rubric.id]
             )
+
+
+# --- nothing final from automatic grades alone -------------------------------
+
+
+async def test_public_share_of_automatic_points_states_no_pass_mark_result(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, _ = await _graded_two_rubric_run(session)
+        link = await create_share_link(session, run.id, instructor.id, None)
+
+        sections = (await get_shared_report(session, link.token)).report.rubric_sections
+
+        assert [s.rating_basis for s in sections] == ["automatic", "automatic"]
+        assert [s.meets_pass_mark for s in sections] == [None, None]
+        assert sections[0].rating_basis_label == (
+            "Suggested points from automatic grades, not yet confirmed by the instructor"
+        )
+        # Not even the suggested result is published.
+        assert not hasattr(sections[0], "provisional_meets_pass_mark")
+
+
+async def test_pdf_of_automatic_points_never_prints_met_or_not_met(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, _ = await _graded_two_rubric_run(session)
+        data = await get_report_export_data(session, run.id, instructor.id)
+
+        printed = _pdf_text(build_report_pdf(data))
+
+        assert "Suggested points from automatic grades" in printed
+        assert "No result is stated until the instructor confirms these grades" in printed
+        assert "The recorded rating reaches it" not in printed
+        assert "The recorded rating is below it" not in printed
+
+
+# --- the pass mark a check was started with ----------------------------------
+
+
+async def test_check_writes_down_each_rubrics_pass_mark_when_it_starts(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        own, _ = await _rubric(session, instructor, "A", [{"text": "a"}], pass_mark=Decimal("62.5"))
+        default, _ = await _rubric(session, instructor, "B", [{"text": "b"}])
+
+        run = await create_check_run(
+            session, instructor.id, manuscript.id, rubric_ids=[own.id, default.id]
+        )
+
+        recorded = await session.execute(
+            select(CheckRunRubric.rubric_id, CheckRunRubric.pass_mark)
+            .where(CheckRunRubric.check_run_id == run.id)
+            .order_by(CheckRunRubric.position)
+        )
+        assert [tuple(row) for row in recorded] == [
+            (own.id, Decimal("62.50")),
+            (default.id, Decimal("80.00")),
+        ]
+
+
+async def test_changing_the_default_or_the_rubric_later_does_not_rewrite_an_old_report(
+    session_factory, monkeypatch
+):
+    async with session_factory() as session:
+        instructor, run, first, _ = await _graded_two_rubric_run(session)
+        await decide_report(session, run.id, instructor.id, "returned", None, expected_revision=0)
+
+        monkeypatch.setenv("SCORING_RUBRIC_PASS_MARK_DEFAULT", "95")
+        get_settings.cache_clear()
+        first.pass_mark = Decimal("99")
+        await session.commit()
+
+        sections = (await get_report(session, run.id, instructor.id)).rubric_sections
+
+        assert [s.pass_mark for s in sections] == [80.0, 80.0]
+        assert sections[0].meets_pass_mark is True
+
+
+async def test_a_pass_mark_with_more_than_two_decimal_places_is_refused_not_rounded(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        rubric, rows = await _rubric(session, instructor, "Paper", [{"text": "a"}], is_active=False)
+
+        rubric_id, criterion = rubric.id, _criterion_in(rows[0])
+
+        with pytest.raises(InvalidPassMarkError) as refused:
+            await update_criteria(
+                session,
+                rubric_id,
+                UpdateCriteriaRequest(criteria=[criterion], pass_mark=Decimal("79.995")),
+                instructor.id,
+            )
+        await session.rollback()
+
+        assert refused.value.code == "invalid_pass_mark"
+        assert (await session.get(Rubric, rubric_id, populate_existing=True)).pass_mark is None
+
+
+# --- reviewing a criterion of the second rubric ------------------------------
+
+
+def _pass_fail_result(run_id: int, criterion: Criterion, outcome: ResultOutcome) -> CheckResult:
+    decided = outcome in (ResultOutcome.passed, ResultOutcome.failed)
+    return CheckResult(
+        check_run_id=run_id,
+        criterion_id=criterion.id,
+        kind=CheckKind.semantic,
+        outcome=outcome,
+        score=(Decimal("100") if outcome == ResultOutcome.passed else Decimal("0"))
+        if decided
+        else None,
+        detail={
+            "basis": "llm",
+            "agreement": 1.0 if decided else 0.5,
+            "votes": ["pass", "pass"] if decided else ["pass", "fail"],
+            "verdict": "pass",
+            "reasoning": "The passes read the same passage.",
+            "evidence": [{"quote": "A sentence.", "anchor": "page 1"}],
+        },
+    )
+
+
+async def _run_with_second_rubric_result(session, outcome: ResultOutcome):
+    """A finished two-rubric check whose second rubric holds one pass/fail
+    criterion with `outcome`; returns what a review action needs."""
+    instructor = await _instructor(session)
+    manuscript = await _manuscript(session, instructor)
+    first, first_rows = await _rubric(session, instructor, "Paper", [{"text": "First rubric item"}])
+    second, second_rows = await _rubric(
+        session, instructor, "Outcomes", [{"text": "Second rubric item"}]
+    )
+    run = await create_check_run(
+        session, instructor.id, manuscript.id, rubric_ids=[first.id, second.id]
+    )
+    run.status = CheckRunStatus.done
+    result = _pass_fail_result(run.id, second_rows[0], outcome)
+    session.add_all([_pass_fail_result(run.id, first_rows[0], ResultOutcome.passed), result])
+    await session.commit()
+    await aggregate_and_score(session, run.id, commit=True)
+    return instructor, run, second_rows[0], result
+
+
+REASON = "I read the passage myself and it does not address the outcome."
+
+
+async def test_instructor_can_record_a_judgment_on_a_criterion_of_the_second_rubric(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor, run, criterion, _ = await _run_with_second_rubric_result(
+            session, ResultOutcome.passed
+        )
+
+        ack = await record_judgment(
+            session,
+            run.id,
+            criterion.id,
+            instructor.id,
+            JudgmentRecordIn(expected_revision=0, resolution="mark_fail", reason=REASON),
+        )
+
+        row = next(r for r in ack.report.results if r.criterion_id == criterion.id)
+        assert row.outcome == "failed" and row.resolution is not None
+        # First rubric 100, second now 0, each counting once.
+        assert ack.report.composite_score == 50.0
+
+
+async def test_instructor_can_revise_a_judgment_on_a_criterion_of_the_second_rubric(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor, run, criterion, _ = await _run_with_second_rubric_result(
+            session, ResultOutcome.passed
+        )
+        await record_judgment(
+            session,
+            run.id,
+            criterion.id,
+            instructor.id,
+            JudgmentRecordIn(expected_revision=0, resolution="mark_fail", reason=REASON),
+        )
+
+        revised = await revise_judgment(
+            session,
+            run.id,
+            criterion.id,
+            instructor.id,
+            JudgmentRevisionIn(
+                expected_revision=1,
+                expected_judgment_revision=1,
+                resolution="mark_pass",
+                reason="On a second reading the passage does address the outcome.",
+            ),
+        )
+
+        row = next(r for r in revised.report.results if r.criterion_id == criterion.id)
+        assert row.outcome == "passed"
+        assert revised.report.composite_score == 100.0
+
+
+async def test_instructor_can_resolve_an_escalated_criterion_of_the_second_rubric(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor, run, criterion, result = await _run_with_second_rubric_result(
+            session, ResultOutcome.escalated
+        )
+        panel = await list_escalated_for_run(session, run.id, instructor.id)
+        assert [item.criterion_id for item in panel] == [criterion.id]
+
+        out = await resolve_escalation_for_run(
+            session, run.id, result.id, instructor.id, "mark_pass", REASON, expected_revision=0
+        )
+
+        assert out.outcome == "passed"
+        assert await list_escalated_for_run(session, run.id, instructor.id) == []
+
+
+async def test_a_criterion_of_a_rubric_the_check_did_not_apply_cannot_be_judged(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, _ = await _run_with_second_rubric_result(session, ResultOutcome.passed)
+        _, other_rows = await _rubric(session, instructor, "Unrelated", [{"text": "Elsewhere"}])
+
+        with pytest.raises(NotFoundError):
+            await record_judgment(
+                session,
+                run.id,
+                other_rows[0].id,
+                instructor.id,
+                JudgmentRecordIn(expected_revision=0, resolution="mark_fail", reason=REASON),
+            )
+
+
+# --- program match on every rubric -------------------------------------------
+
+
+async def test_a_second_rubric_for_another_program_refuses_the_check(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        cs_id = await session.scalar(select(Program.id).where(Program.name == "CS"))
+        it_id = await session.scalar(select(Program.id).where(Program.name == "IT"))
+        group = Group(
+            instructor_id=instructor.id, name="Team 1", name_normalized="team 1", program_id=cs_id
+        )
+        session.add(group)
+        await session.commit()
+        manuscript = await _manuscript(session, instructor)
+        manuscript.group_id = group.id
+        await session.commit()
+        matching, _ = await _rubric(session, instructor, "CS paper", [{"text": "a"}])
+        matching.program_id = cs_id
+        other, _ = await _rubric(session, instructor, "IT outcomes", [{"text": "b"}])
+        other.program_id = it_id
+        await session.commit()
+
+        with pytest.raises(ConflictError) as refused:
+            await create_check_run(
+                session, instructor.id, manuscript.id, rubric_ids=[matching.id, other.id]
+            )
+        await session.rollback()
+
+        assert "program" in str(refused.value)
+        assert await session.scalar(select(func.count()).select_from(CheckRun)) == 0
+
+
+# --- a rubric with nothing the system can grade ------------------------------
+
+
+async def test_a_check_on_a_rubric_of_only_presentation_criteria_finishes_with_pending_points(
+    session_factory, tmp_path, monkeypatch
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript, settings = await _ingested_manuscript(
+            session, instructor, tmp_path, monkeypatch
+        )
+        rubric, rows = await _rubric(
+            session,
+            instructor,
+            "Oral defense",
+            [
+                {"text": PRESENTATION_TEXT, "levels": SCALE, "scope": CriterionScope.presentation},
+                {
+                    "text": "Slides are readable",
+                    "levels": SCALE,
+                    "scope": CriterionScope.presentation,
+                },
+            ],
+        )
+        run = await create_check_run(session, instructor.id, manuscript.id, rubric_ids=[rubric.id])
+        llm = RecordingLLM()
+
+        await run_check_run(session, run, settings, llm)
+
+        assert run.status == CheckRunStatus.done
+        assert llm.prompts == []
+        graded = await session.scalar(
+            select(func.count())
+            .select_from(CheckResult)
+            .where(CheckResult.check_run_id == run.id, CheckResult.criterion_id.isnot(None))
+        )
+        assert graded == 0
+        report = await get_report(session, run.id, instructor.id)
+        section = report.rubric_sections[0]
+        assert section.rating_percent is None and section.meets_pass_mark is None
+        assert section.pending_presentation_points == 8.0
+        assert section.criteria == [] and report.results == []
+        # Nothing was scored, and the report says so instead of inventing a band.
+        assert report.composite_score is None and report.status == "needs_review"
+
+
+# --- the audit record --------------------------------------------------------
+
+
+async def test_verdict_audit_record_carries_the_rubrics_and_each_ones_own_score(session_factory):
+    async with session_factory() as session:
+        instructor, run, first, second = await _graded_two_rubric_run(session)
+
+        payload = await session.scalar(
+            select(AuditLog.payload)
+            .where(AuditLog.check_run_id == run.id, AuditLog.event_type == "verdict_computed")
+            .order_by(AuditLog.id.desc())
+            .limit(1)
+        )
+
+        assert payload["rubric_weighting"] == "equal_per_rubric"
+        assert payload["rubrics"] == [
+            {
+                "rubric_id": first.id,
+                "rubric_family_id": str(first.rubric_family_id),
+                "version": 1,
+                "position": 0,
+                "role": "counts",
+                "score": 87.5,
+            },
+            {
+                "rubric_id": second.id,
+                "rubric_family_id": str(second.rubric_family_id),
+                "version": 1,
+                "position": 1,
+                "role": "reported_only",
+                "score": 50.0,
+            },
+        ]
+        # The composite follows from the record alone: the counting rubrics'
+        # scores, weighted equally, less the deduction.
+        scores = [e["score"] for e in payload["rubrics"] if e["role"] == "counts"]
+        assert payload["composite_score"] == sum(scores) / len(scores) - payload["flag_deduction"]
+        assert payload["composite_score"] == 87.5
+
+
+async def test_verdict_audit_record_of_two_counting_rubrics_averages_both(session_factory):
+    async with session_factory() as session:
+        _, run, _, _ = await _graded_two_rubric_run(session, both_count=True)
+
+        payload = await session.scalar(
+            select(AuditLog.payload)
+            .where(AuditLog.check_run_id == run.id, AuditLog.event_type == "verdict_computed")
+            .order_by(AuditLog.id.desc())
+            .limit(1)
+        )
+
+        assert [(e["role"], e["score"]) for e in payload["rubrics"]] == [
+            ("counts", 87.5),
+            ("counts", 50.0),
+        ]
+        assert payload["composite_score"] == 68.75
+
+
+async def test_scoring_again_with_nothing_changed_writes_no_second_verdict_record(
+    session_factory,
+):
+    async with session_factory() as session:
+        _, run, _, _ = await _graded_two_rubric_run(session)
+
+        await aggregate_and_score(session, run.id, commit=True)
+
+        records = await session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.check_run_id == run.id, AuditLog.event_type == "verdict_computed")
+        )
+        assert records == 1
+
+
+# --- comparing with an earlier check -----------------------------------------
+
+
+async def _finished_check(session, instructor, manuscript, rubrics_and_rows, ordinal: int):
+    """A finished check on the given rubrics, every criterion at `ordinal`."""
+    run = await create_check_run(
+        session,
+        instructor.id,
+        manuscript.id,
+        rubric_ids=[rubric.id for rubric, _ in rubrics_and_rows],
+    )
+    run.status = CheckRunStatus.done
+    session.add_all(
+        [_level_result(run.id, row, ordinal) for _, rows in rubrics_and_rows for row in rows]
+    )
+    await session.commit()
+    await aggregate_and_score(session, run.id, commit=True)
+    return run
+
+
+async def test_comparison_uses_an_earlier_check_that_applied_the_same_rubric_set(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        paper = await _rubric(session, instructor, "Paper", [{"text": "a", "levels": SCALE}])
+        outcomes = await _rubric(session, instructor, "Outcomes", [{"text": "b", "levels": SCALE}])
+        earlier = await _finished_check(session, instructor, manuscript, [paper, outcomes], 2)
+        later = await _finished_check(session, instructor, manuscript, [outcomes, paper], 4)
+
+        report = await get_report(session, later.id, instructor.id)
+
+        assert earlier.id != later.id
+        assert report.previous_composite_score == 50.0
+        assert report.previous_status is not None
+
+
+async def test_comparison_is_left_out_when_the_earlier_check_applied_other_rubrics(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        paper = await _rubric(session, instructor, "Paper", [{"text": "a", "levels": SCALE}])
+        outcomes = await _rubric(session, instructor, "Outcomes", [{"text": "b", "levels": SCALE}])
+        await _finished_check(session, instructor, manuscript, [paper], 2)
+        later = await _finished_check(session, instructor, manuscript, [paper, outcomes], 4)
+
+        report = await get_report(session, later.id, instructor.id)
+
+        # Same primary rubric, but the earlier check measured less.
+        assert report.previous_status is None
+        assert report.previous_composite_score is None
+
+
+# --- pricing with history from a several-rubric check ------------------------
+
+
+async def _logged_calls(session, run_id: int, count: int) -> None:
+    session.add_all(
+        [AuditLog(event_type="llm_call", check_run_id=run_id, payload={}) for _ in range(count)]
+    )
+    await session.commit()
+
+
+async def test_estimate_does_not_price_again_a_rubric_the_measured_check_already_applied(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        paper = await _rubric(session, instructor, "Paper", [{"text": "a", "levels": SCALE}])
+        outcomes = await _rubric(session, instructor, "Outcomes", [{"text": "b", "levels": SCALE}])
+        extra = await _rubric(session, instructor, "Extra", [{"text": "c", "levels": SCALE}])
+        history = await _finished_check(session, instructor, manuscript, [paper, outcomes], 3)
+        await _logged_calls(session, history.id, 9)
+        per_batch = get_settings().check_run_estimate_calls_per_batch
+
+        same = await estimate_rerun_calls(
+            session, instructor.id, [manuscript.id], rubric_ids=[paper[0].id, outcomes[0].id]
+        )
+        more = await estimate_rerun_calls(
+            session,
+            instructor.id,
+            [manuscript.id],
+            rubric_ids=[paper[0].id, outcomes[0].id, extra[0].id],
+        )
+
+        # The 9 measured calls already cover both rubrics of that check.
+        assert same.predicted_calls_typical == same.predicted_calls == 9
+        assert same.items[0].estimate_basis == "measured"
+        assert same.items[0].integrity_checks_included is True
+        assert same.integrity_checks_included is True
+        # Only the rubric that check did not apply is added.
+        assert more.predicted_calls_typical == 9 + per_batch
+
+
+async def test_estimate_marks_a_manuscript_without_history_as_modelled_without_integrity_calls(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}])
+
+        estimate = await estimate_rerun_calls(
+            session, instructor.id, [manuscript.id], rubric_ids=[rubric.id]
+        )
+
+        assert estimate.items[0].estimate_basis == "modelled"
+        assert estimate.items[0].integrity_checks_included is False
+        assert estimate.integrity_checks_included is False
+        assert estimate.manuscripts_without_integrity_calls == 1
+
+
+async def test_estimate_worst_case_counts_every_call_the_grading_code_allows(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}, {"text": "b"}])
+        settings = get_settings()
+
+        estimate = await estimate_rerun_calls(
+            session, instructor.id, [], rubric_ids=[rubric.id], calls_remaining=5
+        )
+
+        # One batch of two criteria: each pass may spend its validation
+        # attempts and a repair per criterion; then a tie-break per criterion
+        # and the support call.
+        expected = (
+            settings.check_run_estimate_grading_passes
+            * (settings.semantic_batch_validation_attempts + 2)
+            + 2
+            + settings.check_run_estimate_support_calls_per_batch
+        )
+        assert estimate.predicted_calls_worst_case == expected == 11
+        assert estimate.predicted_calls_typical == settings.check_run_estimate_calls_per_batch
+        # Typical fits five calls; the worst case does not, and that decides.
+        assert estimate.fits_typical is True
+        assert estimate.fits_remaining_quota is False
+
+
+# --- the re-run picker -------------------------------------------------------
+
+
+async def test_manuscript_list_carries_every_rubric_of_the_latest_finished_check(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        paper = await _rubric(session, instructor, "Paper", [{"text": "a", "levels": SCALE}])
+        outcomes = await _rubric(session, instructor, "Outcomes", [{"text": "b", "levels": SCALE}])
+        await _finished_check(session, instructor, manuscript, [outcomes, paper], 3)
+
+        page = await list_manuscripts(session, instructor.id)
+
+        row = next(item for item in page.items if item.id == manuscript.id)
+        assert row.latest_done_rubric_ids == [outcomes[0].id, paper[0].id]
+        assert row.latest_done_rubric_family_ids == [
+            str(outcomes[0].rubric_family_id),
+            str(paper[0].rubric_family_id),
+        ]
+        assert row.latest_done_rubric_family_id == str(outcomes[0].rubric_family_id)
+
+
+# --- which rubrics count toward readiness ------------------------------------
+
+
+async def _roles(session, check_run_id: int) -> list[tuple[int, bool]]:
+    rows = await session.execute(
+        select(CheckRunRubric.rubric_id, CheckRunRubric.counts_toward_readiness)
+        .where(CheckRunRubric.check_run_id == check_run_id)
+        .order_by(CheckRunRubric.position)
+    )
+    return [tuple(row) for row in rows]
+
+
+async def _paper_and_outcomes(session):
+    instructor = await _instructor(session)
+    manuscript = await _manuscript(session, instructor)
+    paper, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}])
+    outcomes, _ = await _rubric(
+        session, instructor, "Outcomes", [{"text": "b"}], kind=RubricKind.student_outcome
+    )
+    return instructor, manuscript, paper, outcomes
+
+
+async def test_by_default_a_general_rubric_counts_and_a_student_outcome_rubric_is_reported_only(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor, manuscript, paper, outcomes = await _paper_and_outcomes(session)
+
+        run = await create_check_run(
+            session, instructor.id, manuscript.id, rubric_ids=[paper.id, outcomes.id]
+        )
+
+        assert await _roles(session, run.id) == [(paper.id, True), (outcomes.id, False)]
+
+
+async def test_default_roles_come_from_configuration_not_from_code(session_factory, monkeypatch):
+    monkeypatch.setenv("CHECK_RUN_REPORTED_ONLY_RUBRIC_KINDS", "[]")
+    get_settings.cache_clear()
+    async with session_factory() as session:
+        instructor, manuscript, paper, outcomes = await _paper_and_outcomes(session)
+
+        run = await create_check_run(
+            session, instructor.id, manuscript.id, rubric_ids=[paper.id, outcomes.id]
+        )
+
+        assert await _roles(session, run.id) == [(paper.id, True), (outcomes.id, True)]
+
+
+async def test_instructor_can_make_a_student_outcome_rubric_count(session_factory):
+    async with session_factory() as session:
+        instructor, manuscript, paper, outcomes = await _paper_and_outcomes(session)
+
+        run = await create_check_run(
+            session,
+            instructor.id,
+            manuscript.id,
+            rubric_ids=[paper.id, outcomes.id],
+            rubric_roles={outcomes.id: "counts"},
+        )
+
+        assert await _roles(session, run.id) == [(paper.id, True), (outcomes.id, True)]
+
+
+async def test_instructor_can_make_a_general_rubric_reported_only(session_factory):
+    async with session_factory() as session:
+        instructor, manuscript, paper, outcomes = await _paper_and_outcomes(session)
+
+        run = await create_check_run(
+            session,
+            instructor.id,
+            manuscript.id,
+            rubric_ids=[paper.id, outcomes.id],
+            rubric_roles={paper.id: "reported_only", outcomes.id: "counts"},
+        )
+
+        assert await _roles(session, run.id) == [(paper.id, False), (outcomes.id, True)]
+
+
+async def test_a_selection_in_which_no_rubric_counts_is_refused(session_factory):
+    async with session_factory() as session:
+        instructor, manuscript, paper, outcomes = await _paper_and_outcomes(session)
+
+        with pytest.raises(RubricSelectionError) as refused:
+            await create_check_run(
+                session,
+                instructor.id,
+                manuscript.id,
+                rubric_ids=[paper.id, outcomes.id],
+                rubric_roles={paper.id: "reported_only"},
+            )
+        await session.rollback()
+
+        assert refused.value.details["reason"] == "no_counting_rubric"
+        assert "At least one rubric must count" in str(refused.value)
+        assert await session.scalar(select(func.count()).select_from(CheckRun)) == 0
+
+
+async def test_two_student_outcome_rubrics_with_no_override_are_refused(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        one, _ = await _rubric(
+            session, instructor, "SO a", [{"text": "a"}], kind=RubricKind.student_outcome
+        )
+        two, _ = await _rubric(
+            session, instructor, "SO b", [{"text": "b"}], kind=RubricKind.student_outcome
+        )
+
+        with pytest.raises(RubricSelectionError) as refused:
+            await create_check_run(
+                session, instructor.id, manuscript.id, rubric_ids=[one.id, two.id]
+            )
+
+        assert refused.value.details["reason"] == "no_counting_rubric"
+
+
+async def test_a_student_outcome_rubric_checked_on_its_own_counts(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        only, _ = await _rubric(
+            session, instructor, "SO", [{"text": "a"}], kind=RubricKind.student_outcome
+        )
+
+        run = await create_check_run(session, instructor.id, manuscript.id, only.id)
+
+        assert await _roles(session, run.id) == [(only.id, True)]
+
+
+async def test_a_role_for_a_rubric_outside_the_check_is_refused(session_factory):
+    async with session_factory() as session:
+        instructor, manuscript, paper, outcomes = await _paper_and_outcomes(session)
+
+        with pytest.raises(RubricSelectionError) as refused:
+            await create_check_run(
+                session,
+                instructor.id,
+                manuscript.id,
+                rubric_ids=[paper.id],
+                rubric_roles={outcomes.id: "counts"},
+            )
+
+        assert refused.value.details == {
+            "reason": "role_for_unselected_rubric",
+            "rubric_ids": [outcomes.id],
+        }
+
+
+async def test_the_role_is_fixed_at_the_start_and_not_reread_from_the_rubric(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, second = await _graded_two_rubric_run(session)
+        before = await get_report(session, run.id, instructor.id)
+
+        # The rubric's kind changes after the check; the report does not.
+        second.kind = RubricKind.general
+        await session.commit()
+        await aggregate_and_score(session, run.id, commit=True)
+        after = await get_report(session, run.id, instructor.id)
+
+        assert [s.counts_toward_readiness for s in after.rubric_sections] == [True, False]
+        assert after.composite_score == before.composite_score == 87.5
+
+
+async def test_report_states_which_rubrics_the_readiness_band_is_based_on(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, _ = await _graded_two_rubric_run(session)
+
+        report = await get_report(session, run.id, instructor.id)
+
+        assert report.readiness_basis == (
+            "The readiness band is based on: Paper rubric. "
+            "Reported only, not part of the readiness band: Outcomes rubric."
+        )
+
+
+async def test_share_payload_and_pdf_carry_the_readiness_basis_statement(session_factory):
+    async with session_factory() as session:
+        instructor, run, _, _ = await _graded_two_rubric_run(session)
+        link = await create_share_link(session, run.id, instructor.id, None)
+
+        shared = await get_shared_report(session, link.token)
+        printed = _pdf_text(
+            build_report_pdf(await get_report_export_data(session, run.id, instructor.id))
+        )
+
+        assert shared.report.readiness_basis.startswith("The readiness band is based on: Paper")
+        assert [s.counts_toward_readiness for s in shared.report.rubric_sections] == [True, False]
+        assert "The readiness band is based on: Paper rubric." in printed
+        assert "Reported only, not part of the readiness band: Outcomes rubric." in printed
+
+
+async def test_a_one_rubric_report_has_no_readiness_basis_statement(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        rubric, rows = await _rubric(
+            session, instructor, "Paper rubric", [{"text": "Introduction", "levels": SCALE}]
+        )
+        run = await create_check_run(session, instructor.id, manuscript.id, rubric.id)
+        run.status = CheckRunStatus.done
+        session.add(_level_result(run.id, rows[0], 3))
+        await session.commit()
+        await aggregate_and_score(session, run.id, commit=True)
+
+        report = await get_report(session, run.id, instructor.id)
+
+        assert report.readiness_basis is None
+        assert report.rubric_sections[0].counts_toward_readiness is True
+
+
+async def test_roles_survive_a_re_run_through_the_manuscript_list(session_factory):
+    async with session_factory() as session:
+        instructor, run, first, second = await _graded_two_rubric_run(session, both_count=True)
+        page = await list_manuscripts(session, instructor.id)
+        row = next(item for item in page.items if item.id == run.manuscript_id)
+        assert row.latest_done_rubric_roles == {first.id: "counts", second.id: "counts"}
+
+        # The re-run sends back exactly what the list carried.
+        rerun = await create_check_run(
+            session,
+            instructor.id,
+            run.manuscript_id,
+            rubric_ids=row.latest_done_rubric_ids,
+            rubric_roles=row.latest_done_rubric_roles,
+        )
+
+        assert rerun.id != run.id
+        assert await _roles(session, rerun.id) == await _roles(session, run.id)
+
+
+async def test_estimate_carries_each_rubrics_role_for_the_check_being_priced(session_factory):
+    async with session_factory() as session:
+        instructor, _, paper, outcomes = await _paper_and_outcomes(session)
+
+        default = await estimate_rerun_calls(
+            session, instructor.id, [], rubric_ids=[paper.id, outcomes.id]
+        )
+        overridden = await estimate_rerun_calls(
+            session,
+            instructor.id,
+            [],
+            rubric_ids=[paper.id, outcomes.id],
+            rubric_roles={outcomes.id: "counts"},
+        )
+
+        assert [r.counts_toward_readiness for r in default.rubrics] == [True, False]
+        assert [r.counts_toward_readiness for r in overridden.rubrics] == [True, True]
+        # A reported-only rubric is still graded, so it is still priced.
+        assert default.predicted_calls == overridden.predicted_calls

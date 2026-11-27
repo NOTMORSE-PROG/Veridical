@@ -420,15 +420,29 @@ class RubricSectionOut(BaseModel):
     title: str
     kind: Literal["general", "student_outcome"]
     position: int
+    # False when this rubric is reported only in this check: its section is
+    # complete, and it does not move the readiness band.
+    counts_toward_readiness: bool = True
     # None when the rubric has no levelled paper criteria: it has no points
     # formula to transcribe, and no rating is invented for it.
     achieved_points: float | None = None
     max_points: float | None = None
     rating_percent: float | None = None
+    # "recorded": a person stands behind every counted level (the instructor
+    # set each one, or recorded the report's final decision). "automatic":
+    # the points are a suggestion from automatic grades. None with no rating.
+    # `rating_basis_label` is the wording to show beside the points.
+    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis_label: str | None = None
+    # The pass mark written down when the check started.
     pass_mark: float
-    # None until every levelled paper criterion has a recorded level. A
-    # partial sum is never called met or not met.
+    # Stated only for recorded points, and only once every levelled paper
+    # criterion has a level. Null for automatic points, whatever they add
+    # up to, and for a partial sum.
     meets_pass_mark: bool | None = None
+    # What the automatic points would give, for the instructor to see before
+    # confirming. Null once the points are recorded. Never a final result.
+    provisional_meets_pass_mark: bool | None = None
     n_decided: int = 0
     n_levelled: int = 0
     # Points of the presentation criteria, which people grade at the
@@ -535,6 +549,9 @@ class ReportOut(BaseModel):
     # above still lists every criterion row, and `levelled_rating` and the
     # `rubric_*` fields still describe the first (primary) rubric.
     rubric_sections: list[RubricSectionOut] = Field(default_factory=list)
+    # Which rubrics the readiness band is based on and which are reported
+    # only, as one sentence. None for a one-rubric check.
+    readiness_basis: str | None = None
 
 
 class PublicCriterionResultOut(BaseModel):
@@ -600,20 +617,25 @@ class PublicCriterionResultOut(BaseModel):
 
 class PublicRubricSectionOut(BaseModel):
     """`RubricSectionOut` for the public share link: the same numbers, with
-    the public criterion rows (no instructor-private reasoning)."""
+    the public criterion rows (no instructor-private reasoning). Keyed by
+    `position`; the internal rubric id is not published."""
 
-    rubric_id: int
     title: str
     kind: Literal["general", "student_outcome"]
     position: int
+    # False when this rubric is reported only in this check: its section is
+    # complete, and it does not move the readiness band.
+    counts_toward_readiness: bool = True
     # None when the rubric has no levelled paper criteria: it has no points
     # formula to transcribe, and no rating is invented for it.
     achieved_points: float | None = None
     max_points: float | None = None
     rating_percent: float | None = None
+    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis_label: str | None = None
     pass_mark: float
-    # None until every levelled paper criterion has a recorded level. A
-    # partial sum is never called met or not met.
+    # Stated only for recorded points. The suggested result of automatic
+    # points is not published at all.
     meets_pass_mark: bool | None = None
     n_decided: int = 0
     n_levelled: int = 0
@@ -667,6 +689,7 @@ class PublicReportOut(BaseModel):
     # V-099: published like `levelled_rating`: a rubric's points and pass
     # mark are what was graded, not private reasoning.
     rubric_sections: list[PublicRubricSectionOut] = Field(default_factory=list)
+    readiness_basis: str | None = None
     # V-077: published deliberately (unlike `integrity_check_status`): it
     # identifies no one, and without it an adviser could read "no reuse
     # found" over an empty Library as a clean result.
