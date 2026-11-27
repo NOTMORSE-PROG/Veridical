@@ -1,6 +1,10 @@
 """Dashboard KPI contract (screen 4e)."""
 
+from enum import StrEnum
+
 from pydantic import BaseModel
+
+from app.library.schemas import LibraryRecordRefOut
 
 
 class DashboardStats(BaseModel):
@@ -40,3 +44,139 @@ class DashboardStats(BaseModel):
     needs_attention_count: int
     checking_count: int
     not_checked_count: int
+
+
+class OriginalityBand(StrEnum):
+    """How many of a manuscript's passages match a Library record, as a band.
+    The cut-offs are settings; the response carries them beside each band."""
+
+    none = "none"
+    low = "low"
+    medium = "medium"
+    high = "high"
+
+
+class OriginalitySort(StrEnum):
+    most_matched = "most_matched"
+    fewest_matched = "fewest_matched"
+    most_open = "most_open"
+    group_asc = "group_asc"
+    newest = "newest"
+
+
+class ReasonCount(BaseModel):
+    reason: str
+    label: str
+    count: int
+
+
+class ReasonCounts(BaseModel):
+    total: int
+    reasons: list[ReasonCount]
+
+
+class ReuseFindingCounts(BaseModel):
+    total: int
+    open: int
+    confirmed: int
+    # Dismissed by the instructor. Never counted as open.
+    set_aside: int
+
+
+class ReuseLevelRef(BaseModel):
+    level: str
+    label: str
+
+
+class ReuseLevelCounts(ReuseLevelRef, ReuseFindingCounts):
+    pass
+
+
+class OriginalityLibraryScope(BaseModel):
+    # Active Library records right now, which can differ from what an earlier
+    # check was compared against.
+    records_now: int
+    # Smallest and largest number of records a counted check was compared
+    # against, as saved when each check ran. None when no comparison ran.
+    compared_against_min: int | None
+    compared_against_max: int | None
+
+
+class OriginalitySummary(BaseModel):
+    # Manuscripts whose latest completed check has an originality result.
+    manuscripts_checked: int
+    # Of those, compared against at least one Library record.
+    compared: int
+    # Compared, but some of the text or some records were left out.
+    partly_compared: ReasonCounts
+    # Not compared at all: an empty Library, or no text that could be used.
+    # Zero findings here is not evidence of originality.
+    nothing_to_compare: ReasonCounts
+    manuscripts_with_open_findings: int
+    findings: ReuseFindingCounts
+    findings_by_level: list[ReuseLevelCounts]
+    library: OriginalityLibraryScope
+
+
+class OriginalityBandCount(BaseModel):
+    band: OriginalityBand
+    label: str
+    # Matched passages that put a manuscript in this band; no upper bound on
+    # the last band.
+    min_passages: int
+    max_passages: int | None
+    manuscripts: int
+
+
+class OriginalityProgramCount(BaseModel):
+    # None for manuscripts whose group has no program set.
+    program: str | None
+    manuscripts_checked: int
+    manuscripts_with_open_findings: int
+
+
+class MatchedRecordCount(BaseModel):
+    record: LibraryRecordRefOut
+    # Findings that name this record and were not set aside.
+    findings: int
+
+
+class TopMatchedRecord(MatchedRecordCount):
+    # How many of the instructor's manuscripts have such a finding.
+    manuscripts: int
+
+
+class OriginalityManuscriptRow(BaseModel):
+    manuscript_id: int
+    check_run_id: int
+    group_label: str
+    title: str | None
+    original_filename: str | None
+    program: str | None
+    band: OriginalityBand
+    band_label: str
+    # Passage-level findings that were not set aside.
+    matched_passage_count: int
+    open_reuse_findings: int
+    confirmed_reuse_findings: int
+    set_aside_reuse_findings: int
+    # Strongest kind of finding not set aside; None when there is none.
+    highest_level: ReuseLevelRef | None
+    top_matched_records: list[MatchedRecordCount]
+
+
+class PaginatedOriginalityManuscripts(BaseModel):
+    items: list[OriginalityManuscriptRow]
+    total: int
+    page: int
+    page_size: int
+
+
+class OriginalityOverview(BaseModel):
+    summary: OriginalitySummary
+    # The instructor's check uploads left out of every figure above, by why.
+    not_included: ReasonCounts
+    distribution: list[OriginalityBandCount]
+    by_program: list[OriginalityProgramCount]
+    top_matched_records: list[TopMatchedRecord]
+    manuscripts: PaginatedOriginalityManuscripts

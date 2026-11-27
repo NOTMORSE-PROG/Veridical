@@ -81,6 +81,7 @@ from app.library.schemas import (
     LibraryEntryUpdate,
     LibraryExcerptOut,
     LibraryItemOut,
+    LibraryRecordRefOut,
     LibrarySubmissionIn,
     LibrarySubmissionOut,
     LibrarySubmissionOutcome,
@@ -161,6 +162,46 @@ def _own_label(entry: LibraryEntry, manuscript: Manuscript) -> str:
         or manuscript.original_filename
         or _record_label(manuscript.id)
     )
+
+
+async def library_record_refs(
+    session: AsyncSession, instructor_id: int, manuscript_ids: set[int]
+) -> dict[int, LibraryRecordRefOut]:
+    """How each of these records may be named to this instructor, in one query.
+
+    The same boundary as the Library list (BUG-147): the requester's own
+    active entry is named by its own label, every other record by its number
+    only. A record that is no longer an active entry gets the number too, so
+    nothing about a removed or another account's manuscript is disclosed here
+    that the Library itself would not show."""
+    refs = {
+        manuscript_id: LibraryRecordRefOut(
+            manuscript_id=manuscript_id,
+            label=_record_label(manuscript_id),
+            is_own=False,
+            in_library=False,
+        )
+        for manuscript_id in manuscript_ids
+    }
+    if not manuscript_ids:
+        return refs
+    rows = await session.execute(
+        select(LibraryEntry, Manuscript)
+        .join(Manuscript, Manuscript.id == LibraryEntry.manuscript_id)
+        .where(
+            Manuscript.id.in_(manuscript_ids),
+            LibraryEntry.status == LibraryEntryStatus.active,
+        )
+    )
+    for entry, manuscript in rows:
+        is_own = manuscript.instructor_id == instructor_id
+        refs[manuscript.id] = LibraryRecordRefOut(
+            manuscript_id=manuscript.id,
+            label=_own_label(entry, manuscript) if is_own else _record_label(manuscript.id),
+            is_own=is_own,
+            in_library=True,
+        )
+    return refs
 
 
 def _duplicate_ref(entry: LibraryEntry, manuscript: Manuscript) -> LibraryDuplicateRefOut:

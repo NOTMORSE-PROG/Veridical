@@ -62,6 +62,19 @@ class LibraryItemOut(BaseModel):
     stalled: bool = False
 
 
+class LibraryRecordRefOut(BaseModel):
+    """A Library record named outside the Library page, such as the record a
+    reuse finding matched. The requester's own active entry carries its own
+    label; any other record carries only "Library record #<id>"."""
+
+    manuscript_id: int
+    label: str
+    is_own: bool
+    # False once the record has left the Library (removed, purged) or was
+    # never an entry; the number then still identifies what a finding matched.
+    in_library: bool
+
+
 class PaginatedLibrary(BaseModel):
     items: list[LibraryItemOut]
     total: int

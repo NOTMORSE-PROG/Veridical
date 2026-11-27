@@ -119,3 +119,64 @@ def test_manuscripts_list_preserves_existing_page_size_200_contract(logged_in):
     assert accepted.status_code == 200
     assert accepted.json()["page_size"] == 200
     assert logged_in.get("/manuscripts?page_size=201").status_code == 422
+
+
+def test_originality_overview_requires_auth(client):
+    assert client.get("/stats/originality").status_code == 401
+
+
+def _keys(value) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {key for item in value.values() for key in _keys(item)}
+    if isinstance(value, list):
+        return {key for item in value for key in _keys(item)}
+    return set()
+
+
+def test_originality_overview_is_zeros_and_bands_for_a_fresh_instructor(logged_in):
+    resp = logged_in.get("/stats/originality")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body) == {
+        "summary",
+        "not_included",
+        "distribution",
+        "by_program",
+        "top_matched_records",
+        "manuscripts",
+    }
+    assert body["summary"]["manuscripts_checked"] == 0
+    assert body["summary"]["nothing_to_compare"] == {"total": 0, "reasons": []}
+    assert body["summary"]["findings"] == {"total": 0, "open": 0, "confirmed": 0, "set_aside": 0}
+    assert body["not_included"] == {"total": 0, "reasons": []}
+    assert [band["band"] for band in body["distribution"]] == ["none", "low", "medium", "high"]
+    assert [band["label"] for band in body["distribution"]] == ["None", "Low", "Medium", "High"]
+    settings = get_settings()
+    assert body["distribution"][3]["min_passages"] == (
+        settings.originality_overview_high_min_passages
+    )
+    assert body["manuscripts"] == {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "page_size": settings.originality_overview_default_page_size,
+    }
+    # Overlap is reported as bands and counts, never as a share or a score.
+    assert not [
+        key
+        for key in _keys(body)
+        if any(word in key for word in ("percent", "similarity", "score", "ratio", "share"))
+    ]
+
+
+def test_originality_overview_validates_paging_and_filters(logged_in):
+    max_size = get_settings().originality_overview_max_page_size
+    accepted = logged_in.get(f"/stats/originality?page=2&page_size={max_size}&band=high")
+    assert accepted.status_code == 200
+    assert accepted.json()["manuscripts"]["page"] == 2
+    assert logged_in.get(f"/stats/originality?page_size={max_size + 1}").status_code == 422
+    assert logged_in.get("/stats/originality?page=0").status_code == 422
+    assert logged_in.get("/stats/originality?band=severe").status_code == 422
+    assert logged_in.get("/stats/originality?sort=by_percentage").status_code == 422
+    unset = logged_in.get("/stats/originality?program=__unset__&sort=group_asc")
+    assert unset.status_code == 200
