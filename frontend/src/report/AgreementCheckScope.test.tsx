@@ -113,7 +113,7 @@ it("lists the objectives set aside first, by place, with the found count matchin
   expect(screen.getByRole("heading", { name: "Objective 1 of 4, Chapter 2: Review of Related Literature" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Objective 4 of 4, appendices" })).toBeInTheDocument();
   expect(screen.getByText("Showing 4 of 4 objectives set aside.")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open location, p. 80, set-aside objective 4 of 4" }).getAttribute("href")).toContain("anchor=p.%2080");
+  expect(screen.getByRole("link", { name: "Open location, PDF p. 80, set-aside objective 4 of 4" }).getAttribute("href")).toContain("anchor=p.%2080");
 });
 
 it("gives the adviser the objective counts without the statements", () => {
