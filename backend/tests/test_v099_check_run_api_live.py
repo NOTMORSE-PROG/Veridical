@@ -60,6 +60,7 @@ def api_scratch_url():
 @pytest.fixture()
 def client(api_scratch_url, tmp_path, monkeypatch):
     import app.db as db
+    import app.llm as llm
     import app.ratelimit as ratelimit
 
     monkeypatch.setenv("DATABASE_URL", api_scratch_url)
@@ -71,12 +72,19 @@ def client(api_scratch_url, tmp_path, monkeypatch):
     db._engine = None
     auth_service._rate_limiter = None
     ratelimit._limiters.clear()
+    # A model client cached by an earlier test is tied to that test's event
+    # loop, so a machine with a model key configured would read the quota
+    # through a closed loop and get no answer.
+    llm._real_client = None
+    llm._instructor_clients.clear()
     from app.main import app
 
     with TestClient(app) as c:
         yield c
     db._engine = None
     auth_service._rate_limiter = None
+    llm._real_client = None
+    llm._instructor_clients.clear()
 
 
 @pytest.fixture()
