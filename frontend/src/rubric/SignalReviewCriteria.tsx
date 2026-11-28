@@ -13,7 +13,7 @@ import { FormatReviewWorkbench } from "./FormatReviewWorkbench";
 import { equalWeights, readableWeights } from "./weights";
 import { CriterionLevels, ReviewItemNavigator, RubricReviewStatus, SourceReadingSummary } from "./RubricReviewParts";
 import {
-  formatReviewState, levelAnchorId, levelIssueCopy, openIssues, orderedIssues, tidy, type OpenedAgain, type PendingAcknowledgement,
+  formatReviewState, hasParsedLevels, levelAnchorId, levelIssueCopy, openIssues, orderedIssues, tidy, type OpenedAgain, type PendingAcknowledgement,
 } from "./rubricReview";
 import { PageHeader } from "../ui/PageHeader";
 import { useAllOutcomeSets, useSaveOutcomeTags } from "../outcomes/useOutcomes";
@@ -384,7 +384,7 @@ function CriterionCard({
         {levels}
         {levelsEditor && (levelsEditor.open ? (
           <LevelsEditor criterionKey={row.key} criterionLabel={`criterion ${index + 1}`} levels={row.levels ?? []}
-            showErrors={showErrors || (row.levels?.length ?? 0) > 0} canCopy={levelsEditor.canCopy}
+            showErrors={showErrors} canCopy={levelsEditor.canCopy}
             onChange={(next) => onChange({ levels: next })} onCopyToAll={levelsEditor.onCopyToAll}
             onDone={() => levelsEditor.onOpen(false)} />
         ) : (
@@ -667,7 +667,9 @@ function CriteriaEditor({ id }: { id: number }) {
   const reopenedItems = blocked ? pageIssues.filter((issue) => blocked.reopened.includes(issue.id)) : [];
   const formatIssues = pageIssues.filter((issue) => issue.criterion_id === null);
   const issuesFor = (row: CriterionRow) => row.id === null ? [] : pageIssues.filter((issue) => issue.criterion_id === row.id);
-  const legacy = details === null && currentRows.some((row) => row.levels?.length)
+  // Hand-written levels are the instructor's own: only levels read from the
+  // document can be "prepared before VERIDICAL compared level descriptions".
+  const legacy = details === null && hasParsedLevels(currentRows)
     && currentRows.every((row) => !row.levels?.some((level) => level.source));
   const checked = details !== null || currentRows.some((row) => row.levels?.some((level) => level.source));
   const average = currentRows.length

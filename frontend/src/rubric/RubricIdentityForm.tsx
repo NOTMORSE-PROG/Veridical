@@ -47,6 +47,18 @@ function lockReason(rubric: Rubric): string | null {
   return null;
 }
 
+/** "= 9 of 12 points", beside the input as it is typed, so the unit "out of
+ * 100" is never read without the rubric's own points it stands for. Null
+ * while the value is not a pass mark, or the rubric has no points scale. */
+function passMarkPointsBeside(rubric: Pick<Rubric, "criteria" | "pass_mark" | "effective_pass_mark">, raw: string, invalid: boolean): string | null {
+  const possible = paperPointsPossible(rubric.criteria);
+  if (invalid || possible <= 0) return null;
+  const typed = raw.trim();
+  const value = typed === "" ? (rubric.pass_mark == null ? rubric.effective_pass_mark : undefined) : Number(typed);
+  if (value === undefined || !Number.isFinite(value)) return null;
+  return `= ${formatPoints(Math.round(possible * value) / 100)} of ${formatPoints(possible)} points`;
+}
+
 function passMarkHelp(rubric: Rubric, raw: string, invalid: boolean): string {
   const typed = raw.trim();
   if (invalid) return "Whole numbers or up to two decimals, from 1 to 100.";
@@ -133,6 +145,10 @@ function IdentityFields({ rubric, onSaved, onEdit }: { rubric: Rubric; onSaved: 
             aria-describedby={`${base}-pass-help${attempted && error ? ` ${base}-pass-error` : ""}`}
             onChange={(event) => setPassMark(event.target.value)} />
           <span>out of 100</span>
+          {/* The help line below says the same in full for screen readers. */}
+          {passMarkPointsBeside(rubric, passMark, Boolean(error)) && (
+            <span className="signal-rubric-identity__pass-points" aria-hidden="true">{passMarkPointsBeside(rubric, passMark, Boolean(error))}</span>
+          )}
         </div>
         <p id={`${base}-pass-help`} className="signal-field-hint">{passMarkHelp(rubric, passMark, Boolean(error))}</p>
         {attempted && error && <p id={`${base}-pass-error`} role="alert" className="signal-field__error">{error}</p>}

@@ -13,7 +13,7 @@ import { Dialog } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { MeterBar } from "../ui/MeterBar";
 import { Panel } from "../ui/Panel";
-import { formatPoints, outOf100 } from "../rubric/rubricFacts";
+import { formatPoints, wholeOutOf100 } from "../rubric/rubricFacts";
 import { useRefreshOutcomeTags } from "../outcomes/useOutcomes";
 
 function groupBySet(rows: readonly OutcomeRollupRow[]): { id: number; title: string; rows: OutcomeRollupRow[] }[] {
@@ -26,11 +26,15 @@ function groupBySet(rows: readonly OutcomeRollupRow[]): { id: number; title: str
   return [...groups.values()];
 }
 
-// "4 tagged, 3 with levels, 2 graded": what the tag count covers, in words.
+// "4 criteria tagged, 3 with levels: 1 confirmed, 1 proposed": what the tag
+// count covers, in the words the readiness line uses. Confirmed is a level a
+// person stands behind; proposed is one the system suggested.
 function criteriaCell(row: OutcomeRollupRow): string {
   const tagged = `${row.n_criteria} ${row.n_criteria === 1 ? "criterion" : "criteria"} tagged`;
   if (row.n_levelled === 0) return `${tagged}, none with levels`;
-  return `${tagged}, ${row.n_levelled} with levels, ${row.n_decided} of those graded`;
+  if (row.n_confirmed === undefined) return `${tagged}, ${row.n_levelled} with levels, ${row.n_decided} of those with a level`;
+  const proposed = Math.max(row.n_decided - row.n_confirmed, 0);
+  return `${tagged}, ${row.n_levelled} with levels: ${row.n_confirmed} confirmed, ${proposed} proposed`;
 }
 
 function OutcomeTable({ title, rows, showCaption }: { title: string; rows: OutcomeRollupRow[]; showCaption: boolean }) {
@@ -64,7 +68,7 @@ function OutcomeTable({ title, rows, showCaption }: { title: string; rows: Outco
                     <MeterBar value={row.achieved_points!} max={row.max_points!} slim />
                   </> : "No points scale"}
                 </td>
-                <td>{row.rating_percent !== null ? outOf100(row.rating_percent) : "Not shown"}</td>
+                <td>{row.rating_percent !== null ? wholeOutOf100(row.rating_percent) : "Not shown"}</td>
                 <td>{row.rating_basis_label ?? "No grades yet"}</td>
                 <td>{criteriaCell(row)}</td>
                 <td>
@@ -167,7 +171,7 @@ export function OutcomeRollup({ report, canRefresh = true }: { report: ReportOut
             {reportedOnly.map((note) => <li key={note}>{note}</li>)}
             {presentation.map((row) => (
               <li key={`presentation-${row.so_set_id}-${row.code}`}>
-                {row.code}: {formatPoints(row.pending_presentation_points)} presentation points are scored by the panel at the defense and are not part of this share.
+                {row.code} ({row.so_set_title}): {formatPoints(row.pending_presentation_points)} presentation points are scored by the panel at the defense and are not part of this share.
               </li>
             ))}
             {untagged > 0 && <li>{untagged} {untagged === 1 ? "criterion has" : "criteria have"} no outcome tag and {untagged === 1 ? "is" : "are"} not counted here.</li>}

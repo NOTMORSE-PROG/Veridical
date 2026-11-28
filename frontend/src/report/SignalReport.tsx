@@ -6,7 +6,7 @@ import { ReviewDeskReturnLink } from "../routing/ReviewDeskReturnLink";
 import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { ApiError } from "../api/client";
-import { manuscriptIdentity } from "../domain/manuscriptLabel";
+import { groupDisplayName, manuscriptIdentity } from "../domain/manuscriptLabel";
 import { DECISION_LABEL } from "../domain/decisionTone";
 import { pendingRouteReturnElement, rememberRouteReturnFocus, useRouteFocus } from "../routing/useRouteFocus";
 import { auditDestination, validAuditReviewOrigin } from "../routing/auditReturn";
@@ -43,6 +43,7 @@ import { Tabs } from "../ui/Tabs";
 import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
+import { PanelScoresPanel } from "./PanelScoresPanel";
 import { RubricPointsPanel, RubricSectionList } from "./RubricSections";
 import { OutcomeRollup } from "./OutcomeRollup";
 import { appliedRubricsText, rubricNameByCriterion } from "../rubric/rubricFacts";
@@ -164,7 +165,7 @@ export function SignalReportPage() {
         headingId="readiness-report-heading"
         breadcrumb={[
           <ReviewDeskReturnLink key="parent">Manuscripts</ReviewDeskReturnLink>,
-          report?.manuscript_group_label || "Readiness report",
+          report?.manuscript_group_label ? groupDisplayName(report.manuscript_group_label) : "Readiness report",
         ]}
         meta={report ? <>
           <span><strong>{report.subject?.basis === "confirmed_assignment_at_check" ? report.subject.title ?? report.manuscript_original_filename ?? identity?.primary : report.manuscript_original_filename ?? identity?.primary}</strong> · checked against {appliedRubricsText((report.rubric_sections ?? []).map((section) => section.title), report.rubric_title)}</span>
@@ -174,7 +175,7 @@ export function SignalReportPage() {
           ? <ActionLink to={reviewPath} variant="brand">Continue review</ActionLink>
           : <ActionLink to={reviewPath} variant="secondary">Open review</ActionLink>) : undefined}
         purpose={report ? <>
-          {report.subject?.basis !== "confirmed_assignment_at_check" && report.manuscript_group_label && <p className="signal-field-hint">Group: {report.manuscript_group_label}</p>}
+          {report.subject?.basis !== "confirmed_assignment_at_check" && report.manuscript_group_label && <p className="signal-field-hint">Group: {groupDisplayName(report.manuscript_group_label)}</p>}
           {report.subject?.basis === "confirmed_assignment_at_check" && <p className="signal-field-hint">Group members: {report.subject.member_names.join(", ") || "Not recorded"}. Recorded when this check began.</p>}
         </> : undefined}
       />
@@ -234,6 +235,8 @@ export function SignalReportPage() {
           </section>
           {/* A rubric's own points sit in their own panel, never in the band's (D-038). */}
           <RubricPointsPanel sections={report.rubric_sections ?? []} />
+          {/* The panel's scores: apart from the band and from the instructor's points. */}
+          <PanelScoresPanel summary={report.panel_summary} checkRunId={id} />
 
             <div className="signal-attached-flow signal-report-tools">
               <div className="signal-report-actions signal-control-cluster">

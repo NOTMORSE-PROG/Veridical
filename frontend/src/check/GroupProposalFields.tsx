@@ -14,6 +14,8 @@ import type { GroupProposalInput } from "../api/groupAssignmentOutcome";
 import { fieldRefusal, formRefusal, isValidationRefusal, REFUSAL_NOTHING_CHANGED } from "../api/fieldRefusal";
 import { GROUP_REQUEST_REFUSED } from "./groupRefusalCopy";
 import { memberIdentity, normalizeName, type GroupDraft } from "./groupDraft";
+import { instructorAnchor } from "../domain/sourceAnchor";
+import { GROUP_TITLE_MAX_CHARS } from "../config/ui";
 
 export interface GroupProposalController {
   // Fields are locked. Not the same as a request being sent: a refusal can
@@ -107,6 +109,11 @@ export function GroupProposalFields({
   const sending = confirm.sending ?? confirm.isPending;
 
   const [groupName, setGroupName] = useState(draft?.group_name ?? currentGroup?.name ?? proposal.short_name?.value ?? "");
+  // The title page is read automatically and can be wrong (a chapter heading
+  // taken for the title), so the instructor can correct it before saving.
+  const [title, setTitle] = useState(draft?.title ?? proposal.title?.value ?? "");
+  const [titleEdited, setTitleEdited] = useState(Boolean(draft?.title));
+  const titleId = useId();
   const [groupNameEdited, setGroupNameEdited] = useState(draft !== undefined || currentGroup !== undefined || proposal.short_name === null);
   // BUG-551: the members that were sent, in order, and which refused fields
   // have been changed since.
@@ -248,6 +255,8 @@ export function GroupProposalFields({
     setMembers([]);
     setProgramId(null);
     setProgramEdited(true);
+    setTitle("");
+    setTitleEdited(true);
     groupNameRef.current?.focus();
   }
 
@@ -273,10 +282,9 @@ export function GroupProposalFields({
       group_name: trimmedName,
       member_names: memberNames,
       program_id: programId,
-      // V-066: read-only in this form (not an editable field here), so
-      // whatever VERIDICAL extracted is exactly what's sent -- null when
-      // nothing was found, same as every other unfound proposal field.
-      title: currentGroup ? currentGroup.title : proposal.title?.value ?? null,
+      // The title as the instructor left it; an existing group keeps its
+      // saved title, which the server never overwrites.
+      title: currentGroup ? currentGroup.title : title.trim() || null,
       expected_group_id: expectedGroupId,
     });
   }
@@ -370,11 +378,23 @@ export function GroupProposalFields({
         Matching an existing group keeps its saved program and title unchanged.
       </p>
 
-      {(currentGroup?.title || (!currentGroup && proposal.title)) && (
+      {currentGroup ? currentGroup.title && (
         <p className="signal-text-help signal-wrap">
-          {currentGroup ? "Saved title" : "Extracted title"}: <span className="signal-text-body">{currentGroup ? currentGroup.title : proposal.title?.value}</span>{" "}
-          {!currentGroup && proposal.title && <StatusChip tone="neutral" icon="location">{proposal.title.anchor}</StatusChip>}
+          Saved title: <span className="signal-text-body">{currentGroup.title}</span>
         </p>
+      ) : (
+        <div className="signal-group-proposal__field">
+          <label htmlFor={titleId} className="signal-text-label">Capstone title</label>
+          <input id={titleId} type="text" value={title} maxLength={GROUP_TITLE_MAX_CHARS} disabled={confirm.isPending}
+            onChange={(event) => { setTitle(event.target.value); setTitleEdited(true); }} className="signal-input" />
+          {!titleEdited && proposal.title ? (
+            <span className="signal-text-help">Read from the title page ({instructorAnchor(proposal.title.anchor)}). Correct it if it is wrong.</span>
+          ) : titleEdited && proposal.title ? (
+            <span className="signal-text-help">Edited.</span>
+          ) : (
+            <span className="signal-text-help">Not found on the title page. Enter it if you know it.</span>
+          )}
+        </div>
       )}
 
       <div className="signal-group-proposal__identity" data-has-program={Boolean(programs?.length)}>
@@ -401,7 +421,7 @@ export function GroupProposalFields({
             data-invalid={invalid || groupNameRefusal ? "true" : undefined}
           />
           {currentGroup ? null : !groupNameEdited && proposal.short_name ? (
-            <StatusChip tone="neutral" icon="location">{proposal.short_name.anchor}</StatusChip>
+            <StatusChip tone="neutral" icon="location">{instructorAnchor(proposal.short_name.anchor)}</StatusChip>
           ) : groupNameEdited && proposal.short_name ? (
             <span className="signal-text-help">Edited.</span>
           ) : !proposal.short_name ? (
@@ -447,7 +467,7 @@ export function GroupProposalFields({
                 you've set up. Choose one, or leave as Not set.
               </p>
             ) : (
-              <StatusChip tone="neutral" icon="location">{proposal.program.anchor}</StatusChip>
+              <StatusChip tone="neutral" icon="location">{instructorAnchor(proposal.program.anchor)}</StatusChip>
             )}
           </div>
         )}
@@ -475,7 +495,7 @@ export function GroupProposalFields({
             {memberRefusals.has(m.id) && <p id={`${groupNameErrId}-member-${m.id}`} className="signal-field-error signal-group-proposal__member-error">{memberRefusals.get(m.id)} {REFUSAL_NOTHING_CHANGED}</p>}
             <span className="signal-group-proposal__member-note">
               {!m.edited && m.anchor ? (
-                <StatusChip tone="neutral" icon="location">{m.anchor}</StatusChip>
+                <StatusChip tone="neutral" icon="location">{instructorAnchor(m.anchor)}</StatusChip>
               ) : (
                 <span className="signal-text-help signal-nowrap">
                   {m.anchor ? "Edited" : "Added manually"}
@@ -510,7 +530,7 @@ export function GroupProposalFields({
 
       {!currentGroup && proposal.adviser && (
         <p className="signal-text-help">
-          Adviser: {proposal.adviser.value} <StatusChip tone="neutral" icon="location">{proposal.adviser.anchor}</StatusChip>
+          Adviser: {proposal.adviser.value} <StatusChip tone="neutral" icon="location">{instructorAnchor(proposal.adviser.anchor)}</StatusChip>
         </p>
       )}
 

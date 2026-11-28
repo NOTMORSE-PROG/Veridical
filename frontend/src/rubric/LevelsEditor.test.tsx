@@ -94,6 +94,19 @@ describe("levels editor on the criteria screen", () => {
     expect(body.criteria[1].levels).toBeNull();
   });
 
+  it("says a level needs a name or description only after that field was left empty, or on save", async () => {
+    stub();
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Add levels with points, criterion 1" }));
+    expect(screen.queryByText("Every level needs a name.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Every level needs a description.")).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByRole("textbox", { name: "Name, level 1, criterion 1" }));
+    expect(await screen.findByText("Every level needs a name.")).toBeInTheDocument();
+    expect(screen.queryByText("Every level needs a description.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Every level needs a description.")).toBeInTheDocument();
+  });
+
   it("refuses to save a scale the server would refuse, and says why at the criterion", async () => {
     const fetcher = stub();
     renderPage();

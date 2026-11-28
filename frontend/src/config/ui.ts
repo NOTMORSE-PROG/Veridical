@@ -219,3 +219,6 @@ export const RUBRIC_TITLE_MAX_CHARS = 200;
 // finished checks (one request each), so a group's older checks with sheets
 // stay visible without reading the whole history.
 export const PANEL_CHECK_SCAN_LIMIT = 30;
+// The group's capstone title column holds this many characters (backend
+// `Group.title`, String(500)).
+export const GROUP_TITLE_MAX_CHARS = 500;

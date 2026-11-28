@@ -70,6 +70,7 @@ import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { CommentsRail } from "../panel/comments/CommentsRail";
 import { useCommentWorkspace } from "../panel/comments/useCommentWorkspace";
 import { SignalDecisionPanel } from "../report/SignalDecisionPanel";
+import { PanelScoresPanel } from "../report/PanelScoresPanel";
 import { RubricPointsPanel } from "../report/RubricSections";
 import { appliedRubricsText, rubricNameByCriterion } from "../rubric/rubricFacts";
 import { useSelectedSourceReveal } from "./useSelectedSourceReveal";
@@ -509,6 +510,7 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
         </Panel>
         {/* Each rubric's own points: a separate panel from the band (D-038). */}
         <RubricPointsPanel sections={report.rubric_sections ?? []} />
+        <PanelScoresPanel summary={report.panel_summary} checkRunId={report.check_run_id} />
         <Panel title="Before you decide" headingId="decision-summary-heading" headingLevel={2} flow="copy">
           <dl className="signal-decision-summary-facts">
             <div><dt>Criteria that need you</dt><dd>{report.pending_review_count}</dd><dd><Button variant="quiet" onClick={() => onSelectStep("criteria")}>Open Criteria</Button></dd></div>

@@ -49,8 +49,12 @@ describe("GroupProposalFields", () => {
     expect(screen.getByLabelText("Group name")).toHaveValue("VERIDICAL");
     expect(screen.getByDisplayValue("Juan Dela Cruz")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Maria Santos")).toBeInTheDocument();
-    // p. 1 anchors: title, group name, both members, adviser.
-    expect(screen.getAllByText("p. 1").length).toBeGreaterThanOrEqual(4);
+    // Anchors read as places in the file: group name, both members, adviser.
+    expect(screen.getAllByText("PDF p. 1").length).toBeGreaterThanOrEqual(4);
+    expect(screen.queryByText(/¶/)).not.toBeInTheDocument();
+    // The title is a field the instructor can correct, seeded from the title page.
+    expect(screen.getByLabelText("Capstone title")).toHaveValue(FULL_PROPOSAL.title!.value);
+    expect(screen.getByText(/Read from the title page \(PDF p\. 1\)/)).toBeInTheDocument();
   });
 
   it("V-063 edited-value rule: changing a field away from its extracted value replaces the anchor with an 'Edited' tag", () => {

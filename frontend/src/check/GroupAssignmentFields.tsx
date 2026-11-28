@@ -10,6 +10,7 @@ import { useGroupAssignment } from "./useGroupAssignment";
 import { formRefusal, isValidationRefusal } from "../api/fieldRefusal";
 import { GROUP_REQUEST_REFUSED } from "./groupRefusalCopy";
 import { readGroupDraft } from "./groupDraft";
+import { isNoGroupName, NO_GROUP_LABEL } from "../domain/manuscriptLabel";
 
 const EMPTY: TitlePageProposal = { title: null, short_name: null, members: [], program: null, adviser: null, extraction_failed: false };
 function hasSourceFields(proposal: TitlePageProposal) {
@@ -139,7 +140,7 @@ export function GroupAssignmentFields({ manuscriptId, initialProposal, actionsTa
       {ready && <ProposalActions target={actionsTarget}><button type="button" disabled={state.checking} onClick={() => onDone(null)} className={groupSecondary}>Close form</button></ProposalActions>}
     </section>}
     <div hidden={state.kind === "unknown"} inert={state.kind === "unknown"} className={state.kind === "unknown" ? "hidden" : "signal-copy-flow"}>
-      {baseline ? <p className="signal-text-help">Current assignment: {baseline.group ? <><b className="signal-wrap">{baseline.group.name}</b> · Group #{baseline.group.id}</> : "No group assigned"}.</p>
+      {baseline ? <p className="signal-text-help">Current assignment: {baseline.group && !isNoGroupName(baseline.group.name) ? <b className="signal-wrap">{baseline.group.name}</b> : NO_GROUP_LABEL}.</p>
         : <p role="status" className="signal-text-help">Loading the saved assignment.</p>}
       {(current.isError || readError) && <div role="alert" className="signal-text-error signal-attached-flow"><p>{readError ?? "Could not load the saved assignment."}</p><button type="button" disabled={refreshing} className="signal-link-button" onClick={() => { void refreshCurrent(); }}>Try loading saved assignment again</button></div>}
       {state.kind === "rejected" && <div className="signal-text-error signal-attached-flow" role="alert"><h3 ref={heading} tabIndex={-1} className="signal-text-strong">Assignment was not saved</h3><p>{namesRefused(state.error) ? GROUP_NAMES_REFUSED : formRefusal(state.error, [], GROUP_REQUEST_REFUSED) ?? state.message}</p>{state.recovery === "current_assignment" && <button type="button" disabled={refreshing} className="signal-link-button" onClick={() => { void refreshCurrent(); }}>Check current assignment</button>}</div>}
@@ -160,7 +161,7 @@ export function GroupAssignmentFields({ manuscriptId, initialProposal, actionsTa
         {useSource && <button type="button" disabled={locked} onClick={() => setUseSource(false)} className="signal-link-button">Return to entered details</button>}
       </div>}
       {baseline && <>
-        {initialProposal === undefined && <GroupProposalFields manuscriptId={manuscriptId} proposal={EMPTY} draft={draft} currentGroup={changing ? baseline.group ?? undefined : undefined} manualEntry expectedGroupId={baseline.group?.id ?? null} confirm={confirm} cancelLabel={cancelLabel} active={ready && intent === "proposal" && !useSource && state.kind !== "unknown"} onUseSaved={() => setIntent("saved")} onDone={onDone} actionsTarget={actionsTarget} />}
+        {initialProposal === undefined && <GroupProposalFields manuscriptId={manuscriptId} proposal={EMPTY} draft={draft} currentGroup={changing && baseline.group && !isNoGroupName(baseline.group.name) ? baseline.group : undefined} manualEntry expectedGroupId={baseline.group?.id ?? null} confirm={confirm} cancelLabel={cancelLabel} active={ready && intent === "proposal" && !useSource && state.kind !== "unknown"} onUseSaved={() => setIntent("saved")} onDone={onDone} actionsTarget={actionsTarget} />}
         {source && <GroupProposalFields manuscriptId={manuscriptId} proposal={source} draft={initialProposal !== undefined ? draft : undefined} manualEntry={!hasSourceFields(source)} expectedGroupId={baseline.group?.id ?? null} confirm={confirm} cancelLabel={cancelLabel} active={ready && intent === "proposal" && useSource && state.kind !== "unknown"} onUseSaved={() => setIntent("saved")} onDone={onDone} actionsTarget={actionsTarget} />}
       </>}
       {ready && intent === null && state.kind !== "unknown" && <ProposalActions target={actionsTarget}><button type="button" disabled={working} onClick={() => onDone(null)} className={groupSecondary}>{cancelLabel}</button></ProposalActions>}

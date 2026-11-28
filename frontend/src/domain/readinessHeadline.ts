@@ -3,7 +3,7 @@
 import type { ReportOut } from "../api/types";
 import { originalityCoverageNote } from "../report/originalityCoverage";
 
-type HeadlineReport = Pick<ReportOut, "status" | "results" | "integrity_modules" | "integrity_check_status" | "pending_review_count" | "originality_scope">;
+type HeadlineReport = Pick<ReportOut, "status" | "results" | "integrity_modules" | "integrity_check_status" | "pending_review_count" | "originality_scope" | "n_criteria_confirmed" | "n_criteria_proposed">;
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -28,7 +28,13 @@ export function needsReviewReason(report: HeadlineReport): string | null {
   }
   if (comparedNothing) parts.push(`${plural(comparedNothing, "check", "checks")} could not compare any text`);
   const total = report.results.length;
-  if (total > 0) {
+  if (total > 0 && report.n_criteria_confirmed !== undefined) {
+    // "Confirmed" and "proposed" are the report's words everywhere: a grade a
+    // person stands behind, and one the system suggested that nobody has
+    // confirmed yet (the source of any "Suggested" points).
+    parts.push(`${report.n_criteria_confirmed} of ${plural(total, "criterion", "criteria")} confirmed`);
+    if ((report.n_criteria_proposed ?? 0) > 0) parts.push(`${report.n_criteria_proposed} with a proposed grade`);
+  } else if (total > 0) {
     const graded = report.results.filter((row) => row.outcome === "passed" || row.outcome === "failed").length;
     parts.push(`${graded} of ${plural(total, "criterion", "criteria")} graded`);
   }

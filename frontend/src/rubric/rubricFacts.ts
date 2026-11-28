@@ -24,6 +24,13 @@ export function outOf100(value: number): string {
   return `${Number.isInteger(value) ? value : Math.round(value * 10) / 10} out of 100`;
 }
 
+/** A share of possible points as a whole number on the scale of 100
+ * ("43 out of 100", never 42.9). For the Student Outcome roll-up, which
+ * carries no pass mark that a rounded figure could seem to contradict. */
+export function wholeOutOf100(value: number): string {
+  return `${Math.round(value)} out of 100`;
+}
+
 /** Points possible on the paper criteria that carry levels, as the report
  * counts them; presentation criteria are scored apart. */
 export function paperPointsPossible(criteria: readonly Criterion[]): number {

@@ -518,6 +518,8 @@ describe("rubric kind and pass mark (V-108)", () => {
     expect(await screen.findByText("Enter a pass mark from 1 to 100, with at most two decimals.")).toBeVisible();
     expect(bodies).toHaveLength(0);
     fireEvent.change(pass, { target: { value: "75" } });
+    // The rubric's own points sit right beside the "out of 100" input as it is typed.
+    expect(screen.getByText("= 3 of 4 points")).toBeVisible();
     fireEvent.click(within(kind).getByRole("radio", { name: "Student outcome" }));
     fireEvent.click(save);
     await waitFor(() => expect(bodies).toHaveLength(1));

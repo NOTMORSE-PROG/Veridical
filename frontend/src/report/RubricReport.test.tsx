@@ -143,10 +143,10 @@ describe("AI level explanation (V-102 payload)", () => {
 
 const OUTCOME: OutcomeRollupRow = {
   so_set_id: 3, so_set_title: "BSIT outcomes", outcome_id: 7, code: "SO1", title: "Apply computing knowledge",
-  achieved_points: 21, max_points: 28, rating_percent: 75, rating_percent_label: "Share of possible points",
+  achieved_points: 21, max_points: 28, rating_percent: 74.6, rating_percent_label: "Share of possible points",
   rating_basis: "automatic", rating_basis_label: "Suggested points from automatic grades", n_criteria: 4, n_shared_criteria: 1,
-  n_decided: 3, n_levelled: 3, contributing_rubrics: [{ position: 0, title: "Capstone Format", counts_toward_readiness: true }, { position: 1, title: "SO Research", counts_toward_readiness: false }],
-  reported_only_note: "SO1 includes points from a rubric that is reported only in this check and does not count toward the readiness band: SO Research.",
+  n_decided: 3, n_confirmed: 1, n_levelled: 3, contributing_rubrics: [{ position: 0, title: "Capstone Format", counts_toward_readiness: true }, { position: 1, title: "SO Research", counts_toward_readiness: false }],
+  reported_only_note: "SO1 (BSIT outcomes) includes points from a rubric that is reported only in this check and does not count toward the readiness band: SO Research.",
   pending_presentation_points: 5,
 };
 
@@ -170,12 +170,13 @@ describe("Student Outcomes roll-up", () => {
     const table = screen.getByRole("table", { name: "BSIT outcomes" });
     expect(within(table).getByRole("columnheader", { name: "Share of possible points" })).toBeVisible();
     expect(within(table).getByText("Suggested 21 of 28")).toBeVisible();
+    // A whole number, like the rubric's own rating, never 74.6.
     expect(within(table).getByText("75 out of 100")).toBeVisible();
-    expect(within(table).getByText("4 criteria tagged, 3 with levels, 3 of those graded")).toBeVisible();
+    expect(within(table).getByText("4 criteria tagged, 3 with levels: 1 confirmed, 2 proposed")).toBeVisible();
     expect(within(table).getByText("Suggested points from automatic grades")).toBeVisible();
     expect(within(table).getByText("SO Research (reported only)")).toBeVisible();
     expect(screen.getByText(OUTCOME.reported_only_note!)).toBeVisible();
-    expect(screen.getByText(/SO1: 5 presentation points are scored by the panel/)).toBeVisible();
+    expect(screen.getByText(/SO1 \(BSIT outcomes\): 5 presentation points are scored by the panel/)).toBeVisible();
     expect(screen.getByText("2 criteria have no outcome tag and are not counted here.")).toBeVisible();
     expect(screen.getByText(/counts toward each of them/)).toBeVisible();
     expect(screen.getByText(/refreshed on Nov 28, after the final decision/)).toBeVisible();

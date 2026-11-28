@@ -17,7 +17,7 @@ function mount(proposal: TitlePageProposal | null = empty) {
   const get = vi.spyOn(api, "get").mockImplementation(async (path) => {
     if (path === "/auth/session") return { instructor: { id: 4 } } as never;
     if (path === "/manuscripts/9/group") return structuredClone(initial) as never;
-    if (path === "/groups") return [saved, other].map(({ id, name, program }) => ({ id, name, program })) as never;
+    if (path === "/groups") return [{ id: 3, name: "Ungrouped", program: null }, saved, other].map(({ id, name, program }) => ({ id, name, program })) as never;
     if (path === "/groups/7") return structuredClone(saved) as never;
     if (path === "/groups/8") return structuredClone(other) as never;
     if (path === "/programs") return [{ id: 1, name: "IT" }] as never;
@@ -37,7 +37,7 @@ function mount(proposal: TitlePageProposal | null = empty) {
 async function chooseSaved() {
   const intent = await screen.findByRole("radio", { name: "Use a saved group" });
   await waitFor(() => expect(intent).toBeEnabled()); fireEvent.click(intent);
-  const radio = await screen.findByRole("radio", { name: /Practice team IT · Group #7/ });
+  const radio = await screen.findByRole("radio", { name: /^Practice team IT$/ });
   fireEvent.click(radio);
   await screen.findByText("Saved title", { selector: "dd" });
 }
@@ -53,7 +53,19 @@ describe("explicit group assignment", () => {
     expect(screen.queryByRole("button", { name: "Confirm assignment" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Assign to selected group" })).not.toBeInTheDocument();
   });
-  it("shows duplicate names with program and ID, requires explicit choice and retains selection across search", async () => {
+  it("calls the default record \"No group\", never offers it, and shows no internal group number", async () => {
+    mount();
+    expect(await screen.findByText(/Current assignment:/)).toHaveTextContent("Current assignment: No group.");
+    const intent = await screen.findByRole("radio", { name: "Use a saved group" });
+    await waitFor(() => expect(intent).toBeEnabled()); fireEvent.click(intent);
+    await screen.findByRole("radio", { name: /^Practice team IT$/ });
+    expect(screen.queryByRole("radio", { name: /Ungrouped/ })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Group #\d/);
+    // Entering details starts empty, not from the "Ungrouped" record's name.
+    fireEvent.click(screen.getByRole("radio", { name: "Review or enter group details" }));
+    expect(await screen.findByLabelText("Group name")).toHaveValue("");
+  });
+  it("shows duplicate names with program, requires explicit choice and retains selection across search", async () => {
     const control = mount();
     await chooseSaved();
     const summary = screen.getByRole("region", { name: "Selected saved group" });

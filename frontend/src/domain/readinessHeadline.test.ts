@@ -24,6 +24,13 @@ describe("the Needs Review headline reason", () => {
       results: [row("passed"), row("escalated"), row("escalated")] } as ReportOut))
       .toBe("1 check ran only in part · 1 of 3 criteria graded · 2 waiting for you");
   });
+  it("says confirmed and proposed, the words the rest of the report uses", () => {
+    expect(needsReviewReason({ ...base, pending_review_count: 7, integrity_check_status: [], integrity_modules: [],
+      results: Array.from({ length: 7 }, () => row("escalated")), n_criteria_confirmed: 0, n_criteria_proposed: 5 } as ReportOut))
+      .toBe("0 of 7 criteria confirmed · 5 with a proposed grade · 7 waiting for you");
+    expect(needsReviewReason({ ...base, integrity_check_status: [], integrity_modules: [],
+      n_criteria_confirmed: 9, n_criteria_proposed: 0 } as ReportOut)).toBe("9 of 9 criteria confirmed");
+  });
   it("says nothing for other bands", () => {
     expect(needsReviewReason({ ...base, status: "ready" } as ReportOut)).toBeNull();
   });

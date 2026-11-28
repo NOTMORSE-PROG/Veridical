@@ -684,9 +684,12 @@ function DiscardReviewDraft({ checkRunId, id }: { checkRunId: number; id: number
 export type CriterionSourceTarget = (anchor: string, actionId: string) => string;
 export type CriterionSourceOpen = (anchor: string, actionId: string) => void;
 
-function SignalResolutionCard({ item, checkRunId, sharedReasonId, sourceTarget, onOpenSource, onOpenEvidenceSource, currentItems }: {
+function SignalResolutionCard({ item, checkRunId, sharedReasonId, sourceTarget, onOpenSource, onOpenEvidenceSource, currentItems, rubricName }: {
   item: EscalatedItemOut;
   checkRunId: number;
+  // The criterion's rubric, when the check applied several: two rubrics can
+  // carry the same criterion text.
+  rubricName?: string;
   sharedReasonId?: string;
   sourceTarget?: CriterionSourceTarget;
   onOpenSource?: CriterionSourceOpen;
@@ -847,6 +850,7 @@ function SignalResolutionCard({ item, checkRunId, sharedReasonId, sourceTarget, 
   return (
     <article className="signal-resolution-card signal-review-item">
       <div className="signal-item-head">
+        {rubricName && <p className="signal-result-card__rubric">{rubricName}</p>}
         <h3 id={`signal-resolution-heading-${item.check_result_id}`} ref={criterionHeadingRef} tabIndex={-1} className="signal-item-head__title">{item.criterion_text}</h3>
         <div className="signal-item-head__chips"><span id={reviewStateId} className="signal-outcome signal-outcome--review">{CRITERION_REVIEW_COPY.judgmentNeeded}</span></div>
         <p>{item.evidence?.length ? CRITERION_REVIEW_COPY.reviewSavedPassages : CRITERION_REVIEW_COPY.reviewManuscript}</p>
@@ -1110,7 +1114,7 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
       {awaitingList && !isError && <Alert title="Your judgment is saved" tone="info">Refresh the review list to confirm whether other criteria still need attention. <Button variant="quiet" onClick={() => { void refetch(); }}>Refresh review items</Button></Alert>}
       {!selectedView && sharedReason && <Alert title="Shared review reason" tone="warning"><p id={sharedReasonId}>{sharedReason}</p></Alert>}
       {selectedView ? selectedItem && !accessUnavailable
-        ? <SignalResolutionCard key={`${checkRunId}-${selectedItem.check_result_id}`} item={selectedItem} checkRunId={checkRunId} sourceTarget={sourceTarget} onOpenSource={onOpenSource} onOpenEvidenceSource={onOpenEvidenceSource} currentItems={!isPending && !isError && fetchStatus === "idle"} />
+        ? <SignalResolutionCard key={`${checkRunId}-${selectedItem.check_result_id}`} item={selectedItem} checkRunId={checkRunId} sourceTarget={sourceTarget} onOpenSource={onOpenSource} onOpenEvidenceSource={onOpenEvidenceSource} currentItems={!isPending && !isError && fetchStatus === "idle"} rubricName={listRubricNames.get(selectedItem.criterion_id)} />
         // Right after a save, the receipt above already says what was saved and
         // offers the way on; the same criterion is not described a second time.
         : completion?.result.criterion_id === selectedId ? null

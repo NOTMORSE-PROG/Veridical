@@ -1,7 +1,7 @@
 // Screen 4d (V-108): the levels of one criterion, written or corrected by
 // hand. A rubric parsed without a scale has no points, no pass mark and
 // nothing for the panel to score; this is where the instructor gives it one.
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RubricLevel } from "../api/types";
 import { RUBRIC_LEVEL_LIMITS } from "../config/ui";
 import { Button } from "../ui/Button";
@@ -22,6 +22,16 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
 }) {
   const base = useId();
   const problems = levelProblems(levels);
+  // A blank name or description is only reported once the instructor has
+  // left that field, or tried to save: an empty level they just added is
+  // not yet a mistake. Rules about the scale as a whole show straight away.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
+  const touch = (key: string) => setTouched((current) => current.has(key) ? current : new Set(current).add(key));
+  const shown = showErrors ? problems : levelProblems(levels.map((level, index) => ({
+    ...level,
+    name: level.name.trim() || touched.has(`name-${index}`) ? level.name : `\u0000${index}`,
+    descriptor: level.descriptor.trim() || touched.has(`descriptor-${index}`) ? level.descriptor : "\u0000",
+  })));
   // A level just added takes focus once it is on the page.
   const focusIndex = useRef<number | null>(null);
   useEffect(() => {
@@ -36,6 +46,8 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
     onChange(levels.map((level, at) => at === index ? { ...level, ...patch } : level));
   }
   function restructure(next: RubricLevel[]) {
+    // Positions shift, so what was touched no longer lines up with a level.
+    setTouched(new Set());
     onChange(next.length ? renumber(next, true) : null);
   }
   function move(index: number, delta: -1 | 1) {
@@ -65,7 +77,8 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
                   <label className="signal-form-field">
                     <span>Name</span>
                     <input id={`${base}-name-${index}`} className="signal-input" value={level.name} maxLength={RUBRIC_LEVEL_LIMITS.nameMaxChars}
-                      aria-label={`Name, ${label}`} onChange={(event) => edit(index, { name: event.target.value })} />
+                      aria-label={`Name, ${label}`} onChange={(event) => edit(index, { name: event.target.value })}
+                      onBlur={() => touch(`name-${index}`)} />
                   </label>
                   <label className="signal-form-field signal-levels-editor__points">
                     <span>Points</span>
@@ -79,7 +92,8 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
                   <label className="signal-form-field signal-levels-editor__descriptor">
                     <span>Description</span>
                     <textarea className="signal-input" rows={2} value={level.descriptor} maxLength={RUBRIC_LEVEL_LIMITS.descriptorMaxChars}
-                      aria-label={`Description, ${label}`} onChange={(event) => edit(index, { descriptor: event.target.value })} />
+                      aria-label={`Description, ${label}`} onChange={(event) => edit(index, { descriptor: event.target.value })}
+                      onBlur={() => touch(`descriptor-${index}`)} />
                   </label>
                 </div>
                 <div className="signal-control-cluster">
@@ -92,9 +106,9 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
           })}
         </ol>
       )}
-      {showErrors && problems.length > 0 && (
+      {shown.length > 0 && (
         <ul className="signal-levels-editor__errors" role="alert">
-          {problems.map((problem) => <li key={problem} className="signal-field-error">{problem}</li>)}
+          {shown.map((problem) => <li key={problem} className="signal-field-error">{problem}</li>)}
         </ul>
       )}
       <div className="signal-control-cluster">

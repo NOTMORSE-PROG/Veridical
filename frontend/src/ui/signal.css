@@ -11426,6 +11426,10 @@
   .signal-rubric-identity__pass-input {
     inline-size: var(--signal-criterion-weight-width);
   }
+  .signal-rubric-identity__pass-points {
+    font-weight: var(--signal-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
   .signal-rubric-identity__facts {
     display: grid;
     gap: var(--signal-space-2);

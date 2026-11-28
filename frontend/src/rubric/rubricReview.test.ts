@@ -39,6 +39,9 @@ describe("rubric review state (labelling contract)", () => {
     const criterion = { id: 1, type: "semantic" as const, text: "Purpose", evidence: null, weight: 1, position: 0 };
     expect(formatReviewState({ is_active: false, parse_status: "parsed", parse_issue_details: null, criteria: [{ ...criterion, levels: [traced] }] })).toEqual({ kind: "all_match" });
     expect(formatReviewState({ is_active: false, parse_status: "parsed", parse_issue_details: null, criteria: [{ ...criterion, levels: [{ ...traced, source: undefined }] }] })).toEqual({ kind: "legacy" });
+    // Levels the instructor wrote by hand are their own, never "not checked".
+    const handWritten = [{ ...traced, source: undefined, origin: "instructor" as const }, { ...traced, level: 2, name: "Proficient", source: undefined, origin: "instructor" as const }];
+    expect(formatReviewState({ is_active: false, parse_status: "parsed", parse_issue_details: null, criteria: [{ ...criterion, levels: handWritten }] })).toEqual({ kind: "all_match" });
   });
 });
 

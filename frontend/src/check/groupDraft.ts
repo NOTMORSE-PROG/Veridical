@@ -5,6 +5,8 @@ export interface GroupDraft {
   group_name: string;
   member_names: string[];
   program_id: number | null;
+  // The capstone title as typed; absent in drafts kept before it could be edited.
+  title?: string | null;
   // The server definitely refused the save (so nothing was saved), as
   // opposed to a result that could not be confirmed.
   refused: boolean;
@@ -21,7 +23,10 @@ export function readGroupDraft(actorId: number | undefined, manuscriptId: number
     if (typeof draft.group_name !== "string" || !Array.isArray(draft.member_names)
       || !draft.member_names.every((name) => typeof name === "string")
       || !(draft.program_id === null || Number.isSafeInteger(draft.program_id))) return null;
-    return { group_name: draft.group_name, member_names: draft.member_names, program_id: draft.program_id ?? null, refused: draft.refused === true };
+    return {
+      group_name: draft.group_name, member_names: draft.member_names, program_id: draft.program_id ?? null,
+      title: typeof draft.title === "string" ? draft.title : null, refused: draft.refused === true,
+    };
   } catch {
     return null;
   }

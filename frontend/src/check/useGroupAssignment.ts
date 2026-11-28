@@ -67,8 +67,8 @@ export function useGroupAssignment(manuscriptId: number) {
     } catch (error) {
       if (!attempt.isCurrent() || error instanceof StaleUploadContextError) return;
       if (sent.kind === "proposal") {
-        const { group_name, member_names, program_id } = sent.body;
-        keepGroupDraft(attempt.actorId, manuscriptId, { group_name, member_names, program_id, refused: !dispatched || isKnownAssignmentRejection(error) });
+        const { group_name, member_names, program_id, title } = sent.body;
+        keepGroupDraft(attempt.actorId, manuscriptId, { group_name, member_names, program_id, title: title ?? null, refused: !dispatched || isKnownAssignmentRejection(error) });
       }
       if (error instanceof ApiError && error.status === 401 && error.code === "unauthenticated") {
         attempt.rejectActor();

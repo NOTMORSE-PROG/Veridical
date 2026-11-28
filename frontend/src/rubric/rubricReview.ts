@@ -176,6 +176,12 @@ export function columnLevelName(level: RubricLevel, levels: readonly RubricLevel
   return match?.name ?? (tidy(heading) || null);
 }
 
+/** Whether any criterion carries levels read from the document, as opposed
+ * to levels the instructor wrote by hand (`origin: "instructor"`). */
+export function hasParsedLevels(criteria: readonly { levels?: readonly RubricLevel[] | null }[] | undefined): boolean {
+  return criteria?.some((criterion) => criterion.levels?.some((level) => level.origin !== "instructor")) ?? false;
+}
+
 export type FormatReviewState =
   | { kind: "legacy" }
   | { kind: "to_check"; open: number }
@@ -194,7 +200,11 @@ export function formatReviewState(
   const details = rubric.parse_issue_details;
   if (details === null || details === undefined) {
     const traced = rubric.criteria?.some((criterion) => criterion.levels?.some((level) => level.source)) ?? false;
-    return traced ? { kind: "all_match" } : { kind: "legacy" };
+    // Levels the instructor wrote are their own, not something read from a
+    // document, so they never make a version look prepared before checking.
+    const handWritten = rubric.criteria !== undefined
+      && rubric.criteria.some((criterion) => criterion.levels?.length) && !hasParsedLevels(rubric.criteria);
+    return traced || handWritten ? { kind: "all_match" } : { kind: "legacy" };
   }
   const open = details.filter((issue) => issue.status === "open").length;
   if (open) return rubric.is_active ? { kind: "active_with_items", open } : { kind: "to_check", open };
