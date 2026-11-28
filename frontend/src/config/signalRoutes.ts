@@ -122,6 +122,17 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
     matches: (path) => path.startsWith("/rubric"),
   },
   {
+    id: "outcomes",
+    label: "Student Outcomes",
+    shortLabel: "Outcomes",
+    description: "Outcome sets that rubric criteria are tagged with",
+    to: "/outcomes",
+    icon: "outcomes",
+    section: "setup",
+    roles: ["instructor"],
+    matches: (path) => path === "/outcomes",
+  },
+  {
     id: "library",
     label: "Library",
     shortLabel: "Library",

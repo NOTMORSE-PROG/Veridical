@@ -1,8 +1,8 @@
 // Rubric data layer (F2.1/F2.3/F2.4): upload, fetch, the criteria-review
 // save/confirm mutation, and versioning (screens 4c/4d/4m).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { CitationRecencySettingsIn, CitationRecencySettingsOut, CriterionType, Rubric, RubricAcknowledgementReason, RubricListItem, RubricLevel } from "../api/types";
+import type { CitationRecencySettingsIn, CitationRecencySettingsOut, CriterionScope, CriterionType, Rubric, RubricAcknowledgementReason, RubricKind, RubricListItem, RubricLevel } from "../api/types";
 import { verifyUploadFailure, type UploadAttemptScope } from "../auth/useUploadScope";
 import { StaleUploadContextError, UnconfirmedUploadError, validateRubricReceipt } from "../api/uploadOutcome";
 
@@ -14,6 +14,17 @@ export function useRubric(id: number) {
   return useQuery({
     queryKey: rubricQueryKey(id),
     queryFn: () => api.get<Rubric>(`/rubrics/${id}`),
+  });
+}
+
+/** Several rubrics at once (V-108): the picker and the library need each
+ * one's kind, pass mark and criteria, which the family list does not carry. */
+export function useRubricDetails(ids: readonly number[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: rubricQueryKey(id),
+      queryFn: () => api.get<Rubric>(`/rubrics/${id}`),
+    })),
   });
 }
 
@@ -79,6 +90,10 @@ export interface CriterionEdit {
   text: string;
   evidence: string | null;
   weight: number;
+  // V-108: omitted keeps the stored value, so a save that does not know a
+  // criterion's scope or tags never resets them.
+  scope?: CriterionScope;
+  so_outcome_ids?: number[];
   // V-069: round-tripped as-is, never hand-edited on this screen in this
   // ticket -- omitting this field on save would silently strip a
   // decomposed scale back down to prose, since Save/Confirm REPLACES the
@@ -94,6 +109,9 @@ export interface SaveCriteriaBody {
   // instructor chose to keep as written.
   expected_revision?: number | null;
   acknowledgements?: RubricAcknowledgement[];
+  // V-108: each changes only when sent; pass_mark null returns to the default.
+  kind?: RubricKind;
+  pass_mark?: number | null;
 }
 
 export interface RubricAcknowledgement {
@@ -109,6 +127,9 @@ export function useSaveCriteria(rubricId: number) {
       api.put<Rubric>(`/rubrics/${rubricId}/criteria`, body),
     onSuccess: (rubric) => {
       queryClient.setQueryData(rubricQueryKey(rubricId), rubric);
+      // Kind, pass mark and criteria counts show in the library list too.
+      void queryClient.invalidateQueries({ queryKey: ["rubric-families"] });
+      void queryClient.invalidateQueries({ queryKey: ["rubric-versions"] });
     },
   });
 }

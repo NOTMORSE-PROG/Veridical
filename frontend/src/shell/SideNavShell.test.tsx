@@ -47,6 +47,7 @@ describe("navigation data", () => {
     expect(SIGNAL_NAVIGATION.map((item) => [item.label, item.to])).toEqual([
       ["Manuscripts", "/dashboard"],
       ["Rubrics", "/rubric"],
+      ["Student Outcomes", "/outcomes"],
       ["Library", "/library"],
       ["History", "/audit"],
       ["Settings", "/settings"],

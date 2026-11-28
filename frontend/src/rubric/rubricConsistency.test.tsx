@@ -11,7 +11,7 @@
 // pins that the two screens' own numbers actually reconcile against one
 // shared fixture, not just that each screen's OWN test passes in
 // isolation.
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RubricListItem } from "../api/types";
 import { NewCheckModal } from "../check/NewCheck";
@@ -72,7 +72,8 @@ describe("Manage.tsx / NewCheck.tsx rubric-count consistency (BUG-067)", () => {
       }),
     );
     const manage = renderWithProviders(<ManageRubricPage />);
-    expect(await screen.findByText(/2 rubric families are available/)).toBeInTheDocument();
+    const list = await screen.findByRole("region", { name: "Your rubrics" });
+    expect(within(list).getAllByRole("link")).toHaveLength(2);
     manage.unmount();
     vi.unstubAllGlobals();
 

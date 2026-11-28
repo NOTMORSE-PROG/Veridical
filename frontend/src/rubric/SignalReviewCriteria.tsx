@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useBlocker, useParams } from "react-router";
 import { ApiError } from "../api/client";
-import type { CriterionType, RubricAcknowledgementReason, RubricIssueDetail, RubricLevel } from "../api/types";
+import type { CriterionOutcomeTag, CriterionScope, CriterionType, RubricAcknowledgementReason, RubricIssueDetail, RubricLevel, TagCarryReport } from "../api/types";
 import { RUBRIC_CRITERION_NAME_MAX_CHARS, WEIGHT_IMPORTANCE_PREVIEW } from "../config/ui";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { Alert } from "../ui/Alert";
@@ -16,6 +16,8 @@ import {
   formatReviewState, levelAnchorId, levelIssueCopy, openIssues, orderedIssues, tidy, type OpenedAgain, type PendingAcknowledgement,
 } from "./rubricReview";
 import { PageHeader } from "../ui/PageHeader";
+import { useAllOutcomeSets, useSaveOutcomeTags } from "../outcomes/useOutcomes";
+import { OutcomeTagField, type OutcomeSetsState } from "./OutcomeTagField";
 
 interface CriterionRow {
   key: string;
@@ -25,6 +27,9 @@ interface CriterionRow {
   evidence: string;
   weight: number;
   levels: RubricLevel[] | null;
+  // V-108: who scores it, and the Student Outcomes it counts toward.
+  scope: CriterionScope;
+  outcomeIds: number[];
 }
 
 const TYPE_LABELS: Record<CriterionType, string> = {
@@ -118,7 +123,40 @@ function toEdits(rows: CriterionRow[]): CriterionEdit[] {
     evidence: row.evidence.trim() ? row.evidence : null,
     weight: row.weight,
     levels: row.levels,
+    scope: row.scope,
+    so_outcome_ids: row.outcomeIds,
   }));
+}
+
+const SCOPE_LABELS: Record<CriterionScope, string> = { paper: "Paper", presentation: "Presentation" };
+const SCOPE_HELP = "Presentation criteria are scored by the panel at the defense, never by the system.";
+
+const CARRY_REASONS: Record<string, string> = {
+  no_match: "no criterion in this version has the same text",
+  ambiguous: "the same text appears more than once, so the match is not certain",
+  outcome_not_allowed: "some of its outcomes are no longer yours or belong to another program; the others were copied",
+};
+
+// After a new version is uploaded: which criteria of the version before kept
+// their outcome tags, and which did not and why. Nothing is guessed.
+function TagCarryNotice({ report }: { report: TagCarryReport }) {
+  if (report.carried_count === 0 && report.not_carried_count === 0) return null;
+  return (
+    <Alert title={report.not_carried_count ? "Some outcome tags were not copied to this version" : "Outcome tags were copied to this version"}
+      tone={report.not_carried_count ? "warning" : "info"}>
+      <p>
+        From version {report.from_version}: {report.carried_count} {report.carried_count === 1 ? "criterion kept its" : "criteria kept their"} outcome
+        tags{report.not_carried_count ? `, ${report.not_carried_count} did not` : ""}. Only criteria with exactly the same text keep their tags.
+      </p>
+      {report.not_carried.length > 0 && (
+        <ul className="signal-carry-list">
+          {report.not_carried.map((item) => (
+            <li key={item.criterion_id}><strong>{tidy(item.text)}</strong>: {CARRY_REASONS[item.reason] ?? "it could not be matched"}.</li>
+          ))}
+        </ul>
+      )}
+    </Alert>
+  );
 }
 
 function CriteriaHeader({ headingRef, title, count, readOnly = false, familyId, version, instruction }: {
@@ -160,7 +198,7 @@ interface LevelReview {
   openAgain: ReadonlyMap<number, OpenedAgain>;
 }
 
-const EDIT_FIELD_LABEL = { text: "criterion text", type: "type", evidence: "evidence expected", weight: "relative weight" } as const;
+const EDIT_FIELD_LABEL = { text: "criterion text", type: "type", evidence: "evidence expected", weight: "relative weight", scope: "scope" } as const;
 
 function shortName(text: string, fallback: string): string {
   const name = tidy(text);
@@ -177,8 +215,9 @@ function describeEdits(submitted: readonly CriterionRow[], saved: readonly Crite
     const name = shortName(row.text, `Criterion ${index + 1}`);
     const before = row.id === null ? undefined : saved.find((item) => item.id === row.id);
     if (!before) { out.push(`${name}: added`); return; }
-    const changed = (Object.keys(EDIT_FIELD_LABEL) as (keyof typeof EDIT_FIELD_LABEL)[])
+    const changed: string[] = (Object.keys(EDIT_FIELD_LABEL) as (keyof typeof EDIT_FIELD_LABEL)[])
       .filter((field) => before[field] !== row[field]).map((field) => EDIT_FIELD_LABEL[field]);
+    if (before.outcomeIds.join(",") !== row.outcomeIds.join(",")) changed.push("outcome tags");
     if (changed.length) out.push(`${shortName(before.text, name)}: ${changed.join(", ")} changed`);
   });
   saved.forEach((row, index) => {
@@ -198,6 +237,8 @@ function CriterionCard({
   onRemove,
   serverErrors,
   review,
+  outcomeSets,
+  knownTags,
 }: {
   row: CriterionRow;
   index: number;
@@ -210,7 +251,13 @@ function CriterionCard({
   onRemove: () => void;
   serverErrors?: Partial<Record<ServerField, string>>;
   review: LevelReview;
+  outcomeSets: OutcomeSetsState;
+  knownTags: readonly CriterionOutcomeTag[];
 }) {
+  // Tags stay editable on a locked version (they are saved on their own);
+  // every other field follows the version's lock.
+  const tags = <OutcomeTagField criterionLabel={`criterion ${index + 1}`} value={row.outcomeIds} known={knownTags} sets={outcomeSets}
+    onChange={(next) => onChange({ outcomeIds: next })} />;
   const levels = (review.levels.length || review.issues.length) ? <CriterionLevels criterionKey={row.key} criterionName={review.name}
     levels={review.levels} issues={review.issues} pending={review.pending} readOnly={readOnly}
     onKeep={review.onKeep} onUndoKeep={review.onUndoKeep} onPageShown={review.onPageShown} nextAfter={review.nextAfter} onGo={review.onGo}
@@ -225,6 +272,8 @@ function CriterionCard({
         <div className="signal-criterion-card__heading"><h3>Criterion {index + 1}</h3></div>
         <p>{row.text}</p>
         <p><strong>Type: </strong>{TYPE_LABELS[row.type]}</p>
+        <p><strong>Scope: </strong>{SCOPE_LABELS[row.scope]}{row.scope === "presentation" && ". Scored by the panel at the defense."}</p>
+        {tags}
         <p><strong>Evidence expected: </strong>{row.evidence || "Not specified in this version."}</p>
         <p><strong>Relative weight: </strong>{allEqual !== null
           ? `the same for all ${allEqual} criteria`
@@ -262,13 +311,14 @@ function CriterionCard({
             <select
               id={`criterion-type-${row.key}`}
               value={row.type}
-              disabled={readOnly}
+              disabled={readOnly || row.scope === "presentation"}
               aria-label={`Type, criterion ${index + 1}`}
-              aria-describedby="criterion-type-guidance"
+              aria-describedby={row.scope === "presentation" ? `criterion-type-reason-${row.key}` : "criterion-type-guidance"}
               onChange={(event) => onChange({ type: event.target.value as CriterionType })}
             >
               {Object.entries(TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
+            {row.scope === "presentation" && <small id={`criterion-type-reason-${row.key}`} className="signal-field-hint">Not used for presentation criteria.</small>}
           </label>
           <label className="signal-criterion-field signal-criterion-field--grow">
             <span>Evidence expected</span>
@@ -306,6 +356,25 @@ function CriterionCard({
             {weightError && <small id={`criterion-weight-error-${row.key}`} className="signal-field-error">Weight must be greater than zero.</small>}
           </label>
         </div>
+        <div className="signal-criterion-card__outcomes">
+          <fieldset className="signal-scope-choice" aria-describedby={`criterion-scope-help-${row.key}`}>
+            <legend>Scope</legend>
+            <div className="signal-scope-choice__options">
+              {(["paper", "presentation"] as const).map((scope) => (
+                <label key={scope}>
+                  <input type="radio" name={`criterion-scope-${row.key}`} value={scope} checked={row.scope === scope}
+                    aria-label={`${SCOPE_LABELS[scope]}, criterion ${index + 1}`} onChange={() => onChange({ scope })} />
+                  <span>{SCOPE_LABELS[scope]}</span>
+                </label>
+              ))}
+            </div>
+            <p id={`criterion-scope-help-${row.key}`} className="signal-field-hint">{SCOPE_HELP}</p>
+            {row.scope === "presentation" && (
+              <p className="signal-scope-choice__note">Presentation criteria are scored by the panel at the defense. The AI does not suggest a level for them.</p>
+            )}
+          </fieldset>
+          {tags}
+        </div>
         {levels}
         {serverErrors?.levels && <small id={`criterion-levels-server-${row.key}`} className="signal-field-error">Levels: {serverErrors.levels}</small>}
       </div>
@@ -322,6 +391,15 @@ function CriteriaEditor({ id }: { id: number }) {
   const { data: rubric, isPending, isError, error, refetch } = useRubric(id);
   const [uploadOpen, setUploadOpen] = useState(false);
   const save = useSaveCriteria(id);
+  const saveTags = useSaveOutcomeTags(id);
+  // Read once the rubric is here: a missing rubric needs no outcome list.
+  const allOutcomeSets = useAllOutcomeSets({ enabled: Boolean(rubric) });
+  // A set tied to a program tags only that program's rubrics (and rubrics
+  // with no program), so only those sets are offered.
+  const outcomeSets: OutcomeSetsState = {
+    ...allOutcomeSets,
+    data: allOutcomeSets.data?.filter((set) => !set.program || !rubric?.program || set.program === rubric.program),
+  };
   const submittedKeys = useRef<string[]>([]);
   const saveErrorRef = useRef<HTMLDivElement>(null);
   // A refused save's summary sits at the bottom of a long editor; bring it into view.
@@ -409,6 +487,8 @@ function CriteriaEditor({ id }: { id: number }) {
       evidence: criterion.evidence ?? "",
       weight: weights[index],
       levels: criterion.levels ?? null,
+      scope: criterion.scope ?? "paper",
+      outcomeIds: (criterion.student_outcomes ?? []).map((tag) => tag.id),
     }));
     setRows(next);
     setSavedRows(next);
@@ -418,6 +498,16 @@ function CriteriaEditor({ id }: { id: number }) {
   const readOnly = rubric ? !rubric.is_latest_version || rubric.can_edit_criteria === false : true;
   const rowsChanged = rows !== undefined && savedRows !== undefined && JSON.stringify(rows) !== JSON.stringify(savedRows);
   const dirty = !readOnly && rows !== undefined && savedRows !== undefined && (rowsChanged || pending.size > 0);
+  // On a locked version only the outcome tags can change, and they are saved
+  // on their own.
+  const tagChanges = readOnly && rows && savedRows
+    ? rows.flatMap((row) => {
+      const before = savedRows.find((item) => item.key === row.key);
+      return row.id !== null && before && before.outcomeIds.join(",") !== row.outcomeIds.join(",")
+        ? [{ criterion_id: row.id, so_outcome_ids: row.outcomeIds }] : [];
+    })
+    : [];
+  const tagsDirty = tagChanges.length > 0;
   // The leave dialog names what would be lost.
   const onlyKeepsUnsaved = !rowsChanged && pending.size > 0;
 
@@ -444,18 +534,18 @@ function CriteriaEditor({ id }: { id: number }) {
     headingRef.current?.focus();
   }, [rows]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    dirty && currentLocation.pathname !== nextLocation.pathname,
+    (dirty || tagsDirty) && currentLocation.pathname !== nextLocation.pathname,
   );
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !tagsDirty) return;
     function beforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = "";
     }
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [dirty]);
+  }, [dirty, tagsDirty]);
 
   // Activation refused for items still to check: take the instructor to the
   // list of them once it is on the page.
@@ -763,7 +853,7 @@ function CriteriaEditor({ id }: { id: number }) {
   }
 
   function addCriterion() {
-    const next: CriterionRow = { key: `new-${++localCriterionId}`, id: null, type: "structural", text: "", evidence: "", weight: 0, levels: null };
+    const next: CriterionRow = { key: `new-${++localCriterionId}`, id: null, type: "structural", text: "", evidence: "", weight: 0, levels: null, scope: "paper", outcomeIds: [] };
     setRows((current) => [...(current ?? []), next]);
     announce(`Criterion added. ${currentRows.length + 1} criteria total.`);
   }
@@ -798,6 +888,18 @@ function CriteriaEditor({ id }: { id: number }) {
     // Weights are relative: equal weights are 1 each, never 100 split n ways.
     setRows((current) => current?.map((row) => ({ ...row, weight: 1 })));
     announce("Relative weights set equally across all criteria.");
+  }
+
+  function saveOutcomeTags(onDone?: () => void) {
+    if (saveTags.isPending || !tagChanges.length) return;
+    const submitted = rows;
+    saveTags.mutate(tagChanges, {
+      onSuccess: () => {
+        setSavedRows(submitted);
+        announce(`Outcome tags saved for ${tagChanges.length} ${tagChanges.length === 1 ? "criterion" : "criteria"}. New checks use them; finished reports keep their own copy.`);
+        onDone?.();
+      },
+    });
   }
 
   function attemptSave(confirm: boolean) {
@@ -928,9 +1030,11 @@ function CriteriaEditor({ id }: { id: number }) {
                 ? "A check already uses this version. Its criteria are locked so saved results do not change."
                 : "A newer version exists. Reports remain pinned to this history version for traceability."}</p>
               <p>Upload a new version to make corrections. Existing reports keep their original criteria.</p>
+              <p>Student Outcome tags can still be changed here. Finished reports keep the tags they were checked with.</p>
               <Button variant="secondary" onClick={() => setUploadOpen(true)}>Upload new version</Button>
             </Alert>
           : null}
+        {rubric.tag_carry_report && <TagCarryNotice report={rubric.tag_carry_report} />}
         <details className="signal-copy-flow">
           <summary>How criterion types work</summary>
           <p id="criterion-type-guidance">Choose Structural for checks based on document structure or presence, Semantic for checks that require interpreting the content, and Not from the document for requirements that need other evidence, such as a presentation or printed copy.</p>
@@ -1010,6 +1114,8 @@ function CriteriaEditor({ id }: { id: number }) {
               onRemove={() => removeCriterion(row.key)}
               serverErrors={unchangedRefusals(fieldErrors.get(row.key), row.key, editedSinceRefusal)}
               review={levelReview(row, index)}
+              outcomeSets={outcomeSets}
+              knownTags={rubric.criteria.find((criterion) => criterion.id === row.id)?.student_outcomes ?? []}
             />
           ))}
         </ol>
@@ -1055,6 +1161,17 @@ function CriteriaEditor({ id }: { id: number }) {
             </div>
           </div>
         )}
+        {readOnly && (
+          <div className="signal-tag-save">
+            <Button variant="primary" busy={saveTags.isPending} disabled={!tagsDirty} onClick={() => saveOutcomeTags()}>Save outcome tags</Button>
+            <p className="signal-field-hint">{tagsDirty
+              ? `${tagChanges.length} ${tagChanges.length === 1 ? "criterion has" : "criteria have"} unsaved tag changes.`
+              : "No unsaved tag changes."}</p>
+            {saveTags.isError && <Alert title="The outcome tags could not be saved" tone="error" role="alert">
+              {saveTags.error instanceof ApiError ? saveTags.error.message : "Nothing was saved. Try again."}
+            </Alert>}
+          </div>
+        )}
         {save.isPending && <p role="status">Saving criteria…</p>}
         {saveError && <div ref={saveErrorRef} tabIndex={-1}><Alert title="Could not save these criteria" tone="error" role="alert">{saveError}{refusedList}</Alert></div>}
         <div ref={conflictRef} tabIndex={-1}>
@@ -1071,7 +1188,17 @@ function CriteriaEditor({ id }: { id: number }) {
         {rubric.is_active && <div ref={activeStatusRef} tabIndex={-1}><Alert title="This rubric is active" tone="success">New checks use this version.</Alert></div>}
       </div>
       </FormatReviewWorkbench>
-      {blocker.state === "blocked" && (
+      {blocker.state === "blocked" && readOnly && (
+        <Dialog
+          title="Leave without saving the outcome tags?"
+          onClose={() => resolveBlocker("keep")}
+          actions={<><Button variant="secondary" disabled={saveTags.isPending} onClick={() => resolveBlocker("keep")}>Keep editing</Button><Button variant="danger" disabled={saveTags.isPending} onClick={() => resolveBlocker("leave")}>Leave without saving</Button><Button variant="primary" busy={saveTags.isPending} onClick={() => saveOutcomeTags(() => resolveBlocker("leave"))}>Save tags and leave</Button></>}
+        >
+          <div className="signal-dialog-copy"><p>Your outcome tag changes are not saved yet, and will be lost if you leave now.</p>
+            {saveTags.isError && <Alert title="Could not save" tone="error" role="alert">{saveTags.error instanceof ApiError ? saveTags.error.message : "Try again."}</Alert>}</div>
+        </Dialog>
+      )}
+      {blocker.state === "blocked" && !readOnly && (
         <Dialog
           title="Leave without saving your changes?"
           onClose={() => resolveBlocker("keep")}
