@@ -51,6 +51,7 @@ const SIGNAL_ROUTE_FILES = new Set([
   "overview/Overview.tsx",
   "overview/OverviewCards.tsx",
   "overview/OriginalitySection.tsx",
+  "flags/StatCorrection.tsx",
 ]);
 const SIGNAL_SELF_BOUNDARY_FILES = new Set(["pages/Landing.tsx", "pages/SignIn.tsx"]);
 const SIGNAL_PAGE_FLOW_FILES = new Set([

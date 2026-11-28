@@ -28,6 +28,7 @@ import { StatisticalCheckScope } from "../report/StatisticalCheckScope";
 import { OriginalityScope } from "../report/OriginalityScope";
 import { useFlag } from "../flags/useFlag";
 import { PValueComparison } from "../flags/PValueComparison";
+import { StatCorrectionSection } from "../flags/StatCorrection";
 import { AgreementComparison, type AgreementStatementRole } from "../flags/AgreementComparison";
 import { CitationComparison } from "../flags/CitationComparison";
 import { CitationSourceLinks } from "../flags/CitationSourceLinks";
@@ -449,6 +450,7 @@ function SelectedFindingEvidence({ comparisonHost, comparisonVisible, finding, f
         <div><dt>Check method</dt><dd>{findingMethodLabel(flag)}</dd></div>
         <div><dt>Evidence type</dt><dd>{citationMetadata ? flag.citation_metadata_comparison ? "Recorded registry metadata comparison" : "Registry comparison without saved provider metadata" : flag.check_kind === "internal_agreement" ? agreementEvidenceType(flag) : comparative ? flag.passage_pair ? "Recorded passage comparison" : "Comparison without a stored pair" : "Single-location check"}</dd></div>
       </dl></details>}
+      <StatCorrectionSection flag={flag} />
       <FlagReviewActions key={`${flag.check_run_id}:${flag.id}`} flag={flag} />
   </>;
 }

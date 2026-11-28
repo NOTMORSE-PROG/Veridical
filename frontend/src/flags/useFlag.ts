@@ -1,7 +1,7 @@
 // Flag evidence/annotation/override data layer (F8.2/F8.4, screen 4i).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { ConfirmCitationSourceOut, FlagOut, OverrideFlagOut, ReportOut } from "../api/types";
+import type { ConfirmCitationSourceOut, CorrectStatValuesIn, CorrectStatValuesOut, FlagOut, OverrideFlagOut, ReportOut } from "../api/types";
 import { ME_QUERY_KEY } from "../auth/useAuth";
 import { isAssessmentRevision, keepNewerAssessment } from "../report/assessmentRevision";
 
@@ -118,6 +118,33 @@ export function useConfirmCitationSource(flagId: number) {
         || out.assessment_revision !== body.expected_revision + 1 || out.report?.check_run_id !== out.check_run_id
         || out.report.assessment_revision !== out.assessment_revision) {
         throw new ApiError(502, "invalid_response", "The response did not confirm this source judgment. Review the current finding before trying again.");
+      }
+      return out;
+    },
+    onSuccess: (out, _input, owner) => {
+      if (!owner?.accepts(out) || out.report?.check_run_id !== out.check_run_id) return;
+      queryClient.setQueryData<FlagOut>(["flag", flagId], current => keepNewerAssessment(current, out));
+      queryClient.setQueryData<ReportOut>(["report", out.report.check_run_id], current => keepNewerAssessment(current, out.report));
+      queryClient.invalidateQueries({ queryKey: ["report", out.report.check_run_id, "flags"] });
+      queryClient.invalidateQueries({ queryKey: ["report", out.report.check_run_id, "escalated"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+// V-105/V-110: the instructor enters a statistic as the manuscript prints it
+// and the check runs again on those values. The server may set the finding
+// aside (or reopen one an earlier correction set aside), so the report is
+// refreshed the same way as after an override.
+export function useCorrectStatValues(flagId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    onMutate: () => flagMutationOwner(queryClient, flagId),
+    mutationFn: async (body: CorrectStatValuesIn) => {
+      if (!isAssessmentRevision(body.expected_revision)) throw new ApiError(409, "conflict", "Reload this finding before rechecking its values.");
+      const out = await api.post<CorrectStatValuesOut>(`/flags/${flagId}/correct-values`, body);
+      if (!out || typeof out !== "object" || out.id !== flagId || out.report?.check_run_id !== out.check_run_id) {
+        throw new ApiError(502, "invalid_response", "The response did not confirm this recheck. Your corrections are kept.");
       }
       return out;
     },
