@@ -198,3 +198,6 @@ export const COMMENT_DRAG_THRESHOLD_PX = 4;
 // button rests this long before it can be pressed again. The server's own
 // window (INVITE_RATE_LIMIT_WINDOW_SECONDS) still decides.
 export const INVITE_RATE_LIMIT_PAUSE_MS = 60_000;
+// Titles left out of a panelist's initials on the comparison's dot strip, so
+// "Prof. Ana Cruz" reads "AC". Compared without case and without the period.
+export const NAME_HONORIFICS: readonly string[] = ["prof", "dr", "engr", "mr", "ms", "mrs", "sir", "maam"];

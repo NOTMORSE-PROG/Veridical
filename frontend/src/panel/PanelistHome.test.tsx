@@ -16,15 +16,19 @@ const HOME = {
 describe("panelist home (V-109, 4.13)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("lists sheets to score with the right action, and the submitted ones on their own tab", async () => {
+  it("shows each manuscript's latest check to score and keeps earlier checks folded under it", async () => {
     vi.stubGlobal("fetch", routeFetch({ "/panel/home": HOME }).fetcher);
     renderWithProviders(<PanelistHomePage />, { route: "/my-sheets" });
     expect(await screen.findByRole("link", { name: "Open score sheet, Group Alpha, check 12" })).toHaveAttribute("href", "/my-sheets/12");
+    expect(screen.getByText(/Each manuscript shows its latest check\. That is the one the instructor compares/)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /To score/ })).toHaveTextContent("1");
+    expect(screen.queryByRole("link", { name: /check 11/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Earlier checks of Group Alpha (2)" }));
     expect(screen.getByRole("link", { name: "Continue score sheet, Group Alpha, check 11" })).toBeInTheDocument();
     expect(screen.getByText("Reopened by the instructor")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /View sheet/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View sheet, Group Alpha, check 10" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /Submitted/ }));
-    expect(await screen.findByRole("link", { name: "View sheet, Group Alpha, check 10" })).toBeInTheDocument();
+    expect(await screen.findByText("No submitted score sheets")).toBeInTheDocument();
   });
 
   it("explains an empty home without offering anything to do", async () => {

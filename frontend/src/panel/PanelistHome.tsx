@@ -4,12 +4,13 @@
 // instructor's decision or any other panelist.
 import { useRef } from "react";
 import { useSearchParams } from "react-router";
-import type { HomeCheckOut, HomeGroupOut } from "../api/types";
+import type { HomeCheckOut } from "../api/types";
 import { formatDate } from "../domain/localDate";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
+import { Disclosure } from "../ui/Disclosure";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
@@ -18,27 +19,40 @@ import { StatTile } from "../ui/StatTile";
 import { StatusChip } from "../ui/StatusChip";
 import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
+import { latestRows, type HomeRow as Row } from "./homeRows";
 import { usePanelHome } from "./usePanel";
 
 type HomeTab = "to_score" | "submitted";
 const TABS_ID = "my-sheets-tabs";
 
-interface Row {
-  group: HomeGroupOut;
-  check: HomeCheckOut;
+function EarlierChecks({ row }: { row: Row }) {
+  if (!row.earlier?.length) return null;
+  return (
+    <Disclosure summary={`Earlier checks (${row.earlier.length})`} summaryLabel={`Earlier checks of ${row.group.group_name} (${row.earlier.length})`}>
+      <ul className="signal-panel-home__earlier">
+        {row.earlier.map((check) => (
+          <li key={check.check_run_id}>
+            <span>Check {check.check_run_id}{check.finished_at ? `, ${formatDate(check.finished_at)}` : ""}</span>
+            {stateCell(check)}
+            {rowAction({ group: row.group, check }, "quiet")}
+          </li>
+        ))}
+      </ul>
+    </Disclosure>
+  );
 }
 
-function rowAction(row: Row) {
+function rowAction(row: Row, quiet?: "quiet") {
   const label = `${row.group.group_name}, check ${row.check.check_run_id}`;
   const to = `/my-sheets/${row.check.check_run_id}`;
   switch (row.check.sheet_state) {
     case "not_started":
-      return <ActionLink to={to} variant="primary" aria-label={`Open score sheet, ${label}`}>Open score sheet</ActionLink>;
+      return <ActionLink to={to} variant={quiet ?? "primary"} aria-label={`Open score sheet, ${label}`}>Open score sheet</ActionLink>;
     case "draft":
     case "reopened":
-      return <ActionLink to={to} variant="primary" aria-label={`Continue score sheet, ${label}`}>Continue</ActionLink>;
+      return <ActionLink to={to} variant={quiet ?? "primary"} aria-label={`Continue score sheet, ${label}`}>Continue</ActionLink>;
     case "submitted":
-      return <ActionLink to={to} variant="secondary" aria-label={`View sheet, ${label}`}>View sheet</ActionLink>;
+      return <ActionLink to={to} variant={quiet ?? "secondary"} aria-label={`View sheet, ${label}`}>View sheet</ActionLink>;
   }
 }
 
@@ -75,8 +89,11 @@ export function PanelistHomePage() {
     );
   }
 
-  const rows: Row[] = home.data.items.flatMap((group) => group.checks.map((check) => ({ group, check })));
+  const rows = latestRows(home.data.items);
   const shown = rows.filter((row) => (tab === "submitted") === (row.check.sheet_state === "submitted"));
+  // Counted over the latest checks, the ones the instructor compares.
+  const toScore = rows.filter((row) => row.check.sheet_state !== "submitted").length;
+  const submittedCount = rows.length - toScore;
 
   function selectTab(next: HomeTab) {
     const nextParams = new URLSearchParams(params);
@@ -88,16 +105,17 @@ export function PanelistHomePage() {
     <div className="signal-route signal-page-flow">
       {header}
       <div className="signal-panel-home__tiles">
-        <StatTile label="To score" value={home.data.to_score} unit={home.data.to_score === 1 ? "score sheet" : "score sheets"} />
-        <StatTile label="Submitted" value={home.data.submitted} unit={home.data.submitted === 1 ? "score sheet" : "score sheets"} />
+        <StatTile label="To score" value={toScore} unit={toScore === 1 ? "score sheet" : "score sheets"} />
+        <StatTile label="Submitted" value={submittedCount} unit={submittedCount === 1 ? "score sheet" : "score sheets"} />
       </div>
       <Tabs
-        tabs={[{ id: "to_score", label: "To score", count: home.data.to_score }, { id: "submitted", label: "Submitted", count: home.data.submitted }]}
+        tabs={[{ id: "to_score", label: "To score", count: toScore }, { id: "submitted", label: "Submitted", count: submittedCount }]}
         value={tab}
         onChange={selectTab}
         label="Score sheets"
         idPrefix={TABS_ID}
       />
+      <p className="signal-field-hint">Each manuscript shows its latest check. That is the one the instructor compares; earlier checks are listed under it.</p>
       <div {...tabPanelProps(TABS_ID, tab)}>
         {shown.length === 0 ? (
           <Panel flow="none">
@@ -124,6 +142,7 @@ export function PanelistHomePage() {
                       <th scope="row">
                         <span className="signal-panel-table__primary">{row.group.group_name}</span>
                         <span className="signal-panel-table__detail">{row.check.manuscript_original_filename ?? row.group.group_title ?? "Manuscript"} · Check {row.check.check_run_id}</span>
+                        <EarlierChecks row={row} />
                       </th>
                       <td>{stateCell(row.check)}</td>
                       <td className="signal-panel-table__wide-only">{row.check.finished_at ? formatDate(row.check.finished_at) : "Not recorded"}</td>

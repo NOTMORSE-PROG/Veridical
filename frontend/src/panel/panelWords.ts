@@ -1,6 +1,7 @@
 // Words and chips the panel screens share (V-109, copy deck 7.11). A state is
 // always an icon and a word, never a colour alone.
 import type { PanelistOut, SheetState } from "../api/types";
+import { NAME_HONORIFICS } from "../config/ui";
 import { formatDate } from "../domain/localDate";
 import type { SignalIconName } from "../ui/icons";
 import type { StatusChipTone } from "../ui/StatusChip";
@@ -45,8 +46,24 @@ export function inviteLook(panelist: PanelistOut): InviteLook {
   }
 }
 
+/** Initials of a name, leaving out titles such as "Prof." or "Dr." */
 export function initialsOf(name: string): string {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const isTitle = (word: string) => NAME_HONORIFICS.includes(word.replace(/[.,]/g, "").toLowerCase());
+  const kept = words.filter((word, index) => !(isTitle(word) && words.slice(index + 1).some((rest) => !isTitle(rest))));
+  return kept.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+}
+
+/** Initials for several people at once, made unique: a second "AC" becomes
+ * "AC2", so two dots on one strip are never mistaken for one person. */
+export function uniqueInitials(names: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const base = initialsOf(name) || "?";
+    const times = (seen.get(base) ?? 0) + 1;
+    seen.set(base, times);
+    return times === 1 ? base : `${base}${times}`;
+  });
 }
 
 /** Points print as the rubric writes them: whole numbers stay whole. */
