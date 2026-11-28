@@ -3,48 +3,116 @@ sits at the level it was given, what the next level asks for, and a few
 concrete changes that would close the gap.
 
 The suggestion is advice shown to the instructor, never evidence and never
-part of the grade. Two rules follow from that:
+part of the grade. Three rules follow from that:
 
 * It must not fail a verdict. A bad suggestion is dropped, never retried,
   because a retry is a real model call and quota is scarce. So every check
   here returns a smaller suggestion (or none) instead of raising.
 * It must not look like evidence. Only `evidence_quotes` are checked against
-  the manuscript, so a suggestion that quotes the manuscript is dropped
+  the manuscript, so a field that quotes or copies the manuscript is dropped
   rather than shown as though it had been verified.
+* It must not state a judgment as a number (scores, percentages), which the
+  report never does (bands only).
+
+Fields are dropped whole, never cut: a sentence with words removed can say
+something the model did not. The patterns live in
+`app/report/data/ai_suggestion_filters.json`, beside the label wording.
 """
 
+import json
 import re
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from app.checks.injection import detect_injection_signal
 from app.checks.levels import is_levelled, match_level, max_points
 from app.config import get_settings
 
-# Straight and curly double quotes, guillemets, and curly single quotes. A
-# straight single quote is left out: it is also the apostrophe.
-_QUOTED_SPAN = (
-    r'"([^"]{{{n},}})"',
-    r"“([^”]{{{n},}})”",
-    r"«([^»]{{{n},}})»",
-    r"‘([^’]{{{n},}})’",
+_DEFAULT_FILTERS = (
+    Path(__file__).resolve().parents[1] / "report" / "data" / "ai_suggestion_filters.json"
 )
 _WHITESPACE = re.compile(r"\s+")
+_WORD = re.compile(r"\w+")
 
 
-def _quotes_manuscript(text: str, min_chars: int) -> bool:
-    return any(re.search(pattern.format(n=min_chars), text) for pattern in _QUOTED_SPAN)
+@dataclass(frozen=True)
+class _Filters:
+    quote_spans: tuple[re.Pattern[str], ...]
+    drop_patterns: tuple[re.Pattern[str], ...]
+
+
+@lru_cache
+def _load_filters(path: Path) -> _Filters:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    # A delimiter only opens and closes a quotation at a word boundary, so the
+    # apostrophe in "the study's results" never reads as a straight quote.
+    spans = tuple(
+        re.compile(rf"(?<!\w){re.escape(open_)}([^{re.escape(close)}]+){re.escape(close)}(?!\w)")
+        for open_, close in raw.get("quote_delimiters") or []
+    )
+    drops = tuple(
+        re.compile(entry["regex"], re.IGNORECASE) for entry in raw.get("drop_patterns") or []
+    )
+    return _Filters(spans, drops)
+
+
+def _filters() -> _Filters:
+    return _load_filters(get_settings().semantic_suggestion_filters_file or _DEFAULT_FILTERS)
+
+
+def _words(text: str) -> list[str]:
+    """Word tokens folded the way PDF text and a model's transcription of
+    it can both be compared (ligatures, case), punctuation ignored."""
+    return _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
+
+
+@dataclass(frozen=True)
+class SuggestionSource:
+    """The batch's manuscript text, as word runs per contiguous scope, for
+    telling copied or quoted manuscript text in a suggestion. Runs never
+    join two scopes, the same rule quotation checking follows."""
+
+    scopes: tuple[str, ...]
+    shingles: frozenset[tuple[str, ...]]
+    run_words: int
+
+    @classmethod
+    def from_texts(cls, texts: Iterable[str], run_words: int) -> "SuggestionSource":
+        scopes: list[str] = []
+        shingles: set[tuple[str, ...]] = set()
+        for text in texts:
+            words = _words(text)
+            scopes.append(f" {' '.join(words)} ")
+            shingles.update(
+                tuple(words[i : i + run_words]) for i in range(len(words) - run_words + 1)
+            )
+        return cls(tuple(scopes), frozenset(shingles), run_words)
+
+    def contains(self, phrase: str) -> bool:
+        words = _words(phrase)
+        needle = f" {' '.join(words)} "
+        return bool(words) and any(needle in scope for scope in self.scopes)
+
+    def copies(self, text: str) -> bool:
+        words = _words(text)
+        n = self.run_words
+        return any(tuple(words[i : i + n]) in self.shingles for i in range(len(words) - n + 1))
 
 
 def clean_text(value: Any, max_chars: int) -> str | None:
-    """One sentence-level field: plain text within bounds, or None. Overlong
-    text is dropped rather than cut, since a cut sentence can say something
-    the model did not."""
+    """One sentence-level field: plain text within bounds, or None. Checks
+    that need no manuscript (length, block-quote markers, scores,
+    percentages, dashes) run here, at parse time."""
     if not isinstance(value, str):
+        return None
+    if any(pattern.search(value) for pattern in _filters().drop_patterns):
         return None
     text = _WHITESPACE.sub(" ", value).strip()
     if not text or len(text) > max_chars:
-        return None
-    if _quotes_manuscript(text, get_settings().semantic_suggestion_quote_min_chars):
         return None
     return text
 
@@ -74,6 +142,29 @@ def looks_injected(*texts: str | None, actions: list[str] | None = None) -> bool
     return bool(joined) and detect_injection_signal(joined).suspected
 
 
+def _quotes_manuscript(text: str, source: SuggestionSource) -> bool:
+    """A quoted span reads as a quotation of the manuscript unless it is
+    very short, or is a short phrase the manuscript does not contain (a
+    rubric section title such as a quoted "Scope and Limitations")."""
+    settings = get_settings()
+    for pattern in _filters().quote_spans:
+        for match in pattern.finditer(text):
+            span = match.group(1).strip()
+            if len(span) < settings.semantic_suggestion_quote_min_chars:
+                continue
+            short = len(_words(span)) <= settings.semantic_suggestion_quoted_name_max_words
+            if short and not source.contains(span):
+                continue
+            return True
+    return False
+
+
+def _shown(text: str | None, source: SuggestionSource) -> str | None:
+    if text is None or _quotes_manuscript(text, source) or source.copies(text):
+        return None
+    return text
+
+
 def is_top_level(criterion: Any, verdict: str) -> bool:
     """The highest rung of the criterion's own scale, or "pass" for a
     criterion without levels. Nothing raises a grade that is already there."""
@@ -87,6 +178,7 @@ def stored_suggestion(
     criterion: Any,
     verdict: str | None,
     suggestion: dict[str, Any] | None,
+    source: SuggestionSource,
 ) -> dict[str, Any] | None:
     """What `check_result.detail["ai_suggestion"]` stores for one decided
     verdict, or None. `for_level` names the level the suggestion explains:
@@ -94,7 +186,8 @@ def stored_suggestion(
 
     A verdict outside the criterion's scale gets no suggestion: it would
     explain a level the rubric does not have. At the top level the gap and
-    the actions are cleared whatever the model wrote."""
+    the actions are cleared whatever the model wrote. A field or action that
+    quotes or copies the batch's manuscript text (`source`) is dropped."""
     if not suggestion or not verdict:
         return None
     if is_levelled(criterion):
@@ -106,9 +199,9 @@ def stored_suggestion(
         for_level = verdict
     else:
         return None
-    rationale = suggestion.get("level_rationale")
-    gap = suggestion.get("next_level_gap")
-    actions = list(suggestion.get("raise_actions") or [])
+    rationale = _shown(suggestion.get("level_rationale"), source)
+    gap = _shown(suggestion.get("next_level_gap"), source)
+    actions = [a for a in suggestion.get("raise_actions") or [] if _shown(a, source)]
     if is_top_level(criterion, verdict):
         gap, actions = None, []
     if not rationale and not gap and not actions:

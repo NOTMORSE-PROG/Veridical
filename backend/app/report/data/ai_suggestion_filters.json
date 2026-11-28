@@ -1,0 +1,23 @@
+{
+  "_readme": [
+    "What drops a field or an action from the grading call's suggestion for the student (V-102). Dropping, never cutting: a sentence with words removed can say something the model did not.",
+    "quote_delimiters: [open, close] pairs. A span inside one is a quotation unless it is shorter than SEMANTIC_SUGGESTION_QUOTE_MIN_CHARS, or has at most SEMANTIC_SUGGESTION_QUOTED_NAME_MAX_WORDS words and does not occur in the manuscript (a section title, a model name).",
+    "drop_patterns: regular expressions, case-insensitive, matched against the field. Block-quote markers mark copied text; scores, percentages and N out of M express a judgment as a number (ground rule 8: bands, never percentages); em and en dashes are not used in user-facing text."
+  ],
+  "quote_delimiters": [
+    ["\"", "\""],
+    ["“", "”"],
+    ["«", "»"],
+    ["‘", "’"],
+    ["'", "'"],
+    ["`", "`"]
+  ],
+  "drop_patterns": [
+    {"id": "block_quote", "regex": "(?:^|\\n)[ \\t]*>"},
+    {"id": "percentage", "regex": "\\d+(?:[.,]\\d+)?\\s*(?:%|percent\\b|per\\s+cent\\b)"},
+    {"id": "score_of", "regex": "\\bscores?\\s+of\\b"},
+    {"id": "out_of", "regex": "\\b\\d+(?:\\.\\d+)?\\s+out\\s+of\\s+\\d+"},
+    {"id": "fraction", "regex": "\\b\\d+(?:\\.\\d+)?\\s*/\\s*\\d+\\b"},
+    {"id": "dash", "regex": "[–—]"}
+  ]
+}

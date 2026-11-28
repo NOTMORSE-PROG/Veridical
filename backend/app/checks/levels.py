@@ -47,6 +47,12 @@ class LevelMatch:
         }
 
 
+def verdict_for_score(score: float | None) -> str | None:
+    """The pass/partial/fail verdict a recorded score stands for on a
+    criterion without levels, or None for a score none of them gives."""
+    return next((v for v, value in _SCORE_BY_VERDICT.items() if value == score), None)
+
+
 def is_levelled(criterion: Any) -> bool:
     return bool(getattr(criterion, "levels", None))
 

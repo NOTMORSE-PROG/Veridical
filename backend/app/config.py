@@ -416,6 +416,15 @@ class Settings(BaseSettings):
     # the manuscript; a suggestion carrying one is dropped, because only
     # evidence_quotes are checked against the source.
     semantic_suggestion_quote_min_chars: int = Field(default=12, ge=1)
+    # A quoted phrase of at most this many words that does not occur in the
+    # manuscript is a name (a section title, a model), not a quotation.
+    semantic_suggestion_quoted_name_max_words: int = Field(default=4, ge=0)
+    # This many consecutive words of the manuscript inside a suggestion is
+    # copied text even without quotation marks, and the field is dropped.
+    semantic_suggestion_copied_words_min: int = Field(default=8, ge=2)
+    # Patterns that drop a suggestion field: quotation delimiters, block-quote
+    # markers, scores, percentages and dashes. Empty = packaged default.
+    semantic_suggestion_filters_file: Path | None = None
 
     # --- Structural check engine (V-016, F3.2) -------------------------------
     # Override the packaged criterion-matching keyword lists / bound-phrase
@@ -1590,6 +1599,7 @@ class Settings(BaseSettings):
         "forensics_prose_mean_policy_file",
         "forensics_stat_correction_policy_file",
         "reuse_quotation_policy_file",
+        "semantic_suggestion_filters_file",
         mode="before",
     )
     @classmethod

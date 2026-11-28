@@ -27,7 +27,7 @@ from app.checks.rules.sections import find_section_node, identify_target_section
 from app.checks.schemas import GradeVerdict
 from app.checks.signals import compute_shadow_signals, shadow_signals_as_detail
 from app.checks.source_quality import source_limitation_detail
-from app.checks.suggestion import stored_suggestion
+from app.checks.suggestion import SuggestionSource, stored_suggestion
 from app.checks.support import (
     adverse_rating,
     apply_support,
@@ -330,6 +330,16 @@ def _normalized_layout(
         spans.append((cursor, cursor + len(norm), block))
         cursor += len(norm) + 1  # +1 for the join separator below
     return " ".join(parts), spans
+
+
+def suggestion_source(batch: SemanticBatch) -> SuggestionSource:
+    """The batch's manuscript text in the same normalized, per-scope form
+    quote verification searches, for telling when a suggestion copies it."""
+    scopes = batch.source_scopes if batch.source_scopes is not None else (tuple(batch.blocks),)
+    return SuggestionSource.from_texts(
+        (_normalized_layout(list(scope))[0] for scope in scopes),
+        get_settings().semantic_suggestion_copied_words_min,
+    )
 
 
 def _anchor_at_position(
@@ -1089,6 +1099,7 @@ async def _grade_batch(
     # A manuscript that addresses the grader may have steered the advice too,
     # so its suggestions are not stored (the voting path does the same).
     injection = detect_injection_signal(batch.context_text)
+    source = suggestion_source(batch)
     candidates = []
     for criterion in batch_criteria:
         g = graded[criterion.id]
@@ -1177,7 +1188,9 @@ async def _grade_batch(
         if level is not None:
             detail["level"] = level.as_detail()
         suggestion = (
-            None if injection.suspected else stored_suggestion(criterion, g.verdict, g.suggestion)
+            None
+            if injection.suspected
+            else stored_suggestion(criterion, g.verdict, g.suggestion, source)
         )
         if suggestion is not None:
             detail["ai_suggestion"] = suggestion

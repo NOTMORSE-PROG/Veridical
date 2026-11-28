@@ -14,7 +14,13 @@ import fitz
 
 from app.checks.consistency import run_semantic_checks_with_consistency, vote_batch
 from app.checks.schemas import GradeVerdict
-from app.checks.semantic import _build_prompt, build_semantic_batches, prompt_file_for
+from app.checks.semantic import (
+    _build_prompt,
+    build_semantic_batches,
+    prompt_file_for,
+    suggestion_source,
+)
+from app.checks.suggestion import SuggestionSource, stored_suggestion
 from app.config import get_settings
 from app.ingest.schemas import ExtractionResult, SectionTree, TextBlock
 from app.llm.fake import FIXTURES_DIR, FakeLLMClient
@@ -75,10 +81,15 @@ class CountingLLM:
 
     def __init__(self, fixtures_dir=FIXTURES_DIR) -> None:
         self._inner = FakeLLMClient(fixtures_dir)
-        self.calls: list[tuple[str, str | None]] = []
+        self.calls: list[tuple[str, str | None, str | None]] = []
+        self.versions: set[str] = set()
 
     async def complete(self, prompt_type, prompt, **context):
-        self.calls.append((prompt_type, context.get("consistency_pass")))
+        self.calls.append(
+            (prompt_type, context.get("consistency_pass"), context.get("recovery_phase"))
+        )
+        if prompt_type == "semantic_grading":
+            self.versions.add(context["prompt_version"])
         return await self._inner.complete(prompt_type, prompt, **context)
 
 
@@ -195,25 +206,131 @@ def test_the_v7_prompt_states_the_configured_action_limit(monkeypatch):
     assert "raise_actions" not in _build_prompt(batches[0][0], batches[0][1], prompt_version="v6")
 
 
-def test_a_quotation_inside_a_suggestion_is_stripped():
+MANUSCRIPT = (
+    SOURCE,
+    "The study used a survey design with forty respondents from two campuses.",
+    "Chapter 1 ends with the Scope and Limitations of the study.",
+)
+PARTIAL = FakeCriterion(1, "The paper states its scope")
+
+
+def _source(*texts: str) -> SuggestionSource:
+    return SuggestionSource.from_texts(
+        texts or MANUSCRIPT, get_settings().semantic_suggestion_copied_words_min
+    )
+
+
+def _stored(**fields) -> dict | None:
+    """The stored suggestion for a "partial" verdict on MANUSCRIPT."""
+    suggestion = GradeVerdict.model_validate(_entry("partial", **fields)).suggestion()
+    return stored_suggestion(PARTIAL, "partial", suggestion, _source())
+
+
+def test_a_quotation_inside_a_suggestion_is_dropped(monkeypatch):
+    monkeypatch.setenv("SEMANTIC_SUGGESTION_MAX_RAISE_ACTIONS", "4")
+    get_settings.cache_clear()
+    stored = _stored(
+        level_rationale='The chapter says "the methodology is described in detail" here.',
+        next_level_gap="The next level asks for a “preview of every chapter in order”.",
+        raise_actions=[
+            "Add a chapter outline.",
+            "Quote less: ‘the study used a survey design’ is repeated.",
+            "Rewrite 'the study used a survey design' in your own words.",
+            "Avoid `survey design with forty respondents` as a heading.",
+        ],
+    )
+    assert stored["level_rationale"] is None
+    assert stored["next_level_gap"] is None
+    assert stored["raise_actions"] == ["Add a chapter outline."]
+
+
+def test_short_quoted_names_and_apostrophes_are_kept():
+    stored = _stored(
+        level_rationale="The study's results chapter names its method.",
+        raise_actions=['Name the "IPO" model explicitly.'],
+    )
+    assert stored["level_rationale"] == "The study's results chapter names its method."
+    assert stored["raise_actions"] == ['Name the "IPO" model explicitly.']
+
+
+def test_a_short_quoted_phrase_is_kept_only_when_the_manuscript_lacks_it():
+    action = 'Add a section titled "Scope and Limitations" to Chapter 1.'
+    suggestion = GradeVerdict.model_validate(_entry("fail", raise_actions=[action])).suggestion()
+    absent = stored_suggestion(PARTIAL, "fail", suggestion, _source(SOURCE))
+    assert absent["raise_actions"] == [action]
+    # The manuscript has that phrase, so the quotation marks present its text.
+    assert stored_suggestion(PARTIAL, "fail", suggestion, _source()) is None
+
+
+def test_a_block_quote_marker_drops_the_field():
     verdict = GradeVerdict.model_validate(
         _entry(
             "partial",
-            level_rationale='The chapter says "the methodology is described in detail" here.',
-            next_level_gap="The next level asks for a “preview of every chapter in order”.",
-            raise_actions=[
-                "Quote less: ‘the study used a survey design’ is repeated.",
-                "Add a chapter outline.",
-                'Name the "IPO" model explicitly.',
-            ],
+            level_rationale="> The methodology is described in detail.",
+            next_level_gap="The next level asks for:\n  > a preview of each chapter",
+            raise_actions=["Compare x > y in the results table."],
         )
     )
+    assert verdict.level_rationale is None and verdict.next_level_gap is None
+    # A ">" inside a sentence is not a block quote.
+    assert verdict.raise_actions == ["Compare x > y in the results table."]
+
+
+def test_unquoted_copied_manuscript_text_drops_the_field():
+    copied = "It notes that the methodology is described in detail across the chapter."
+    seven = "It notes that the methodology is described in detail, briefly."
+    stored = _stored(level_rationale=copied, next_level_gap=seven)
+    # Eight words in a row from the manuscript (case and punctuation ignored).
+    assert stored["level_rationale"] is None
+    assert stored["next_level_gap"] == seven
+
+
+def test_the_copied_run_length_comes_from_configuration(monkeypatch):
+    monkeypatch.setenv("SEMANTIC_SUGGESTION_COPIED_WORDS_MIN", "4")
+    get_settings.cache_clear()
+    stored = _stored(level_rationale="It uses forty respondents from two sites.")
+    assert stored is None
+
+
+def test_copied_text_is_matched_inside_one_scope_only():
+    # Words that run across two separate scopes never formed a passage.
+    source = SuggestionSource.from_texts(["one two three four", "five six seven eight"], 8)
+    assert not source.copies("one two three four five six seven eight")
+    assert SuggestionSource.from_texts(["one two three four five six seven eight"], 8).copies(
+        "One, two, three, four, five, six, seven, eight."
+    )
+
+
+def test_scores_percentages_and_dashes_drop_the_field():
+    for text in (
+        "The chapter meets about 75% of the descriptor.",
+        "It covers 80 percent of the required parts.",
+        "It earns a score of Proficient.",
+        "It shows 3 out of 4 required elements.",
+        "It shows 3/4 required elements.",
+        "It states the topic — and little else.",
+        "It states the topic – and little else.",
+    ):
+        verdict = GradeVerdict.model_validate(
+            _entry("partial", level_rationale=text, raise_actions=[text, "Add an outline."])
+        )
+        assert verdict.level_rationale is None, text
+        assert verdict.raise_actions == ["Add an outline."], text
+
+
+def test_the_drop_patterns_are_data(tmp_path, monkeypatch):
+    rules = tmp_path / "filters.json"
+    rules.write_text(
+        json.dumps({"quote_delimiters": [], "drop_patterns": [{"id": "x", "regex": "forbidden"}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SEMANTIC_SUGGESTION_FILTERS_FILE", str(rules))
+    get_settings.cache_clear()
+    verdict = GradeVerdict.model_validate(
+        _entry("partial", level_rationale="A forbidden word.", next_level_gap="About 75% done.")
+    )
     assert verdict.level_rationale is None
-    assert verdict.next_level_gap is None
-    # A short quoted term (a model or level name) is not a manuscript quote.
-    assert verdict.raise_actions == ["Add a chapter outline.", 'Name the "IPO" model explicitly.']
-    # Evidence quotes are untouched: they are verified against the source.
-    assert verdict.evidence_quotes == [SOURCE]
+    assert verdict.next_level_gap == "About 75% done."
 
 
 def test_a_grader_directed_suggestion_is_dropped_entirely():
@@ -279,6 +396,25 @@ async def test_a_pass_fail_criterion_keeps_its_gap_below_pass():
     assert results[0].detail["ai_suggestion"] == {**SUGGESTION, "for_level": "fail"}
 
 
+async def test_voting_drops_a_field_that_copies_the_batch_manuscript():
+    criterion = FakeCriterion(1, "The paper states its scope")
+    copied = f"It says: {SOURCE}"
+    response = {"verdicts": [_entry("fail", **{**SUGGESTION, "level_rationale": copied})]}
+    results = await run_semantic_checks_with_consistency(
+        FakeSession(), 1, [criterion], _extraction(SOURCE), ScriptedLLM([response, response])
+    )
+    stored = results[0].detail["ai_suggestion"]
+    assert stored["level_rationale"] is None
+    assert stored["next_level_gap"] == SUGGESTION["next_level_gap"]
+
+
+def test_the_batch_source_reads_the_same_scopes_quote_checking_reads():
+    batches, _ = build_semantic_batches([FakeCriterion(1, "Criterion")], _extraction(*MANUSCRIPT))
+    source = suggestion_source(batches[0][0])
+    assert source.contains("Scope and Limitations")
+    assert source.copies("the study used a survey design with forty respondents")
+
+
 async def test_no_suggestion_is_stored_for_a_level_outside_the_scale():
     criterion = FakeCriterion(1, "Introduction", levels=SCALE)
     response = {"verdicts": [_entry("Good", **SUGGESTION)]}
@@ -303,10 +439,11 @@ async def test_a_manuscript_addressing_the_grader_stores_no_suggestion():
     assert "ai_suggestion" not in results[0].detail
 
 
-async def test_the_new_fields_do_not_change_the_number_of_calls(tmp_path):
-    """The suggestion rides in the same grading response. Fake mode with the
-    old fixture (no suggestion fields) and the new one makes the same calls
-    for the same batch, and only the new one stores suggestions."""
+async def test_prompt_v7_makes_the_same_calls_as_v6(tmp_path):
+    """The suggestion rides in the same grading response. The same batch
+    graded in fake mode under prompt v6 (with the old fixture, no suggestion
+    fields, and with the new one) and under v7 makes the same calls, pass by
+    pass and phase by phase; only v7 with the new fixture stores suggestions."""
     old_dir = tmp_path / "fixtures"
     shutil.copytree(FIXTURES_DIR, old_dir)
     grading = json.loads((FIXTURES_DIR / "semantic_grading.json").read_text(encoding="utf-8"))
@@ -327,11 +464,15 @@ async def test_the_new_fields_do_not_change_the_number_of_calls(tmp_path):
     batches, _ = build_semantic_batches(criteria, _extraction(*lines))
     batch, batch_criteria = batches[0]
 
-    before, after = CountingLLM(old_dir), CountingLLM()
-    old = await vote_batch(batch, batch_criteria, before, get_settings(), "page")
-    new = await vote_batch(batch, batch_criteria, after, get_settings(), "page")
+    v6_old, v6_new, v7 = CountingLLM(old_dir), CountingLLM(), CountingLLM()
+    settings = get_settings()
+    old = await vote_batch(batch, batch_criteria, v6_old, settings, "page", prompt_version="v6")
+    await vote_batch(batch, batch_criteria, v6_new, settings, "page", prompt_version="v6")
+    new = await vote_batch(batch, batch_criteria, v7, settings, "page", prompt_version="v7")
 
-    assert before.calls == after.calls
+    assert (v6_old.versions, v6_new.versions, v7.versions) == ({"v6"}, {"v6"}, {"v7"})
+    assert v6_old.calls == v6_new.calls == v7.calls
+    assert v7.calls, "the batch was graded"
     assert [v.outcome for v in old] == [v.outcome for v in new]
     assert not any("ai_suggestion" in v.detail for v in old)
     stored = [v.detail.get("ai_suggestion") for v in new]
@@ -389,9 +530,72 @@ def test_the_report_row_carries_the_suggestion_for_the_decided_level():
     assert row.ai_suggestion.model_dump() == {
         **SUGGESTION,
         "for_level": "Proficient",
-        "label": "Suggestion from automatic grading. Not part of the grade.",
+        "label": DECIDED_LABEL,
         "proposed_only": False,
     }
+
+
+DECIDED_LABEL = (
+    "Suggestion from automatic grading. Not checked against the manuscript and not part of "
+    "the grade."
+)
+PROPOSED_LABEL = (
+    "Suggestion from automatic grading for the level it proposed, not for the recorded grade. "
+    "Not checked against the manuscript and not part of the grade."
+)
+ESCALATED = {
+    **{k: v for k, v in DECIDED.items() if k != "level"},
+    "votes": ["Proficient", "Exemplary", "Proficient"],
+    "agreement": 0.667,
+    "reason": "The grading passes did not all agree.",
+}
+
+
+def _resolved(criterion, detail: dict, resolution: str, level: int | None = None):
+    """An escalated row after an instructor decision, built the way
+    `resolve_escalation` builds it (same `select_resolution`)."""
+    from app.checks.escalation import select_resolution
+
+    choice = select_resolution(criterion, detail, resolution, level=level)
+    detail = dict(detail)
+    if choice.level is not None:
+        detail["level"] = choice.level
+    detail["resolution"] = {
+        "type": resolution,
+        "reason": "Checked against the manuscript.",
+        "ai_majority_verdict": detail.get("verdict"),
+    }
+    result = _result(detail, choice.outcome)
+    result.score = choice.score
+    return _to_criterion_result(result, criterion, importance="med").ai_suggestion
+
+
+def test_accepting_the_ai_level_keeps_the_plain_label():
+    suggestion = _resolved(_criterion(), ESCALATED, "accept_majority")
+    assert (suggestion.proposed_only, suggestion.label) == (False, DECIDED_LABEL)
+
+
+def test_marking_the_same_level_keeps_the_plain_label():
+    suggestion = _resolved(_criterion(), ESCALATED, "mark_level", level=2)
+    assert (suggestion.proposed_only, suggestion.label) == (False, DECIDED_LABEL)
+
+
+def test_marking_a_different_level_labels_the_proposed_level():
+    suggestion = _resolved(_criterion(), ESCALATED, "mark_level", level=3)
+    assert (suggestion.proposed_only, suggestion.label) == (True, PROPOSED_LABEL)
+    assert suggestion.for_level == "Proficient"
+
+
+def test_pass_fail_resolutions_compare_the_recorded_grade():
+    criterion = _criterion(levels=None)
+    partial = {
+        **ESCALATED,
+        "verdict": "partial",
+        "ai_suggestion": {**SUGGESTION, "for_level": "partial"},
+    }
+    assert _resolved(criterion, partial, "accept_majority").proposed_only is False
+    assert _resolved(criterion, partial, "mark_pass").proposed_only is True
+    assert _resolved(criterion, partial, "needs_document").proposed_only is True
 
 
 def test_a_v6_result_renders_with_no_suggestion():
@@ -402,16 +606,12 @@ def test_a_v6_result_renders_with_no_suggestion():
 
 
 def test_an_escalated_row_labels_the_suggestion_for_the_proposed_level():
-    detail = {**DECIDED, "reason": "The grading passes did not all agree."}
     row = _to_criterion_result(
-        _result(detail, ResultOutcome.escalated), _criterion(), importance="med"
+        _result(ESCALATED, ResultOutcome.escalated), _criterion(), importance="med"
     )
     assert row.ai_suggestion.proposed_only is True
     assert row.ai_suggestion.for_level == "Proficient"
-    assert row.ai_suggestion.label == (
-        "Suggestion from automatic grading for the level it proposed, not for the final "
-        "grade. Not part of the grade."
-    )
+    assert row.ai_suggestion.label == PROPOSED_LABEL
 
 
 def test_an_instructor_decided_row_labels_the_suggestion_for_the_proposed_level():

@@ -73,9 +73,9 @@ class AiSuggestionOut(BaseModel):
     """V-102: the grading call's suggestion for the student. Instructor
     report only: it is not on the public share link or in the PDF export.
     `for_level` is the level the suggestion explains, which is the AI's own
-    proposal; `proposed_only` is true when that is not the final grade (an
-    instructor decided, or the row is waiting for review), and `label` then
-    says so in words from the wording data."""
+    proposal; `proposed_only` is true when the recorded grade is a different
+    level or the row is still undecided, and `label` then says so in words
+    from the wording data."""
 
     level_rationale: str | None
     next_level_gap: str | None

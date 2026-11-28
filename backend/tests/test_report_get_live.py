@@ -277,6 +277,7 @@ async def test_a_stored_grading_suggestion_reaches_the_instructor_row_only(sessi
     async with session_factory() as session:
         result = await session.scalar(select(CheckResult).where(CheckResult.check_run_id == run_id))
         result.kind = CheckKind.semantic
+        result.score = 50.0  # what "partial" records
         result.detail = {
             "basis": "llm",
             "verdict": "partial",
@@ -291,7 +292,10 @@ async def test_a_stored_grading_suggestion_reaches_the_instructor_row_only(sessi
         assert row.ai_suggestion is not None
         assert row.ai_suggestion.model_dump() == {
             **suggestion,
-            "label": "Suggestion from automatic grading. Not part of the grade.",
+            "label": (
+                "Suggestion from automatic grading. Not checked against the manuscript "
+                "and not part of the grade."
+            ),
             "proposed_only": False,
         }
         public = _to_public_report(report).model_dump_json()
