@@ -16,7 +16,7 @@ import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { OriginalitySection } from "./OriginalitySection";
-import { NotAvailableCard, QueueTiles, QuotaCard, ReadinessCard } from "./OverviewCards";
+import { NotAvailableCard, PanelCompletionCard, QueueTiles, QuotaCard, ReadinessCard } from "./OverviewCards";
 import { OVERVIEW_COPY } from "./overviewData";
 
 type SetupState = "loading" | "no_rubric" | "no_manuscript" | "working";
@@ -104,7 +104,7 @@ export function OverviewPage() {
         </div>
         <OriginalitySection />
         <div className="signal-overview__grid signal-overview__grid--pairs">
-          <NotAvailableCard title={OVERVIEW_COPY.panelTitle} body={OVERVIEW_COPY.panelUnavailable} />
+          <PanelCompletionCard />
           <QuotaCard />
         </div>
       </>}

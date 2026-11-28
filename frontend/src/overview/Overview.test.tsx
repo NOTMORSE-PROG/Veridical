@@ -94,6 +94,7 @@ function stub(overrides: Record<string, Handler> = {}) {
     "/stats/originality": (url: URL) => (url.searchParams.get("band") === "high" ? HIGH_LIST : ORIGINALITY),
     "/quota": LIVE_QUOTA,
     "/programs": [{ id: 1, name: "BSCS" }],
+    "/panel-overview": { items: [], total: 0, page: 1, page_size: 200 },
     ...overrides,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -142,7 +143,7 @@ describe("Overview blocks", () => {
   it("draws the readiness donut with a takeaway, band counts and a table", async () => {
     stub();
     renderOverview();
-    const card = (await screen.findByText("17 checked. Most are Ready.")).closest("section")!;
+    const card = (await screen.findByText("17 manuscripts checked; most are ready.")).closest("section")!;
     expect(within(card).getByRole("heading", { name: "Readiness of checked manuscripts" })).toBeInTheDocument();
     expect(within(card).getByText("1 manuscript has not been checked yet.")).toBeInTheDocument();
     const legend = card.querySelector<HTMLElement>(".signal-chart-donut__legend")!;
@@ -159,7 +160,7 @@ describe("Overview blocks", () => {
   it("says no band holds most when none has more than half", async () => {
     stub({ "/stats": { ...STATS, ready_count: 6, conditionally_ready_count: 5, not_ready_count: 4, needs_review_count: 2 } });
     renderOverview();
-    expect(await screen.findByText("17 checked. No band holds most of them.")).toBeInTheDocument();
+    expect(await screen.findByText("17 manuscripts checked; no single band holds most of them.")).toBeInTheDocument();
   });
 
   it("shows the originality cards from GET /stats/originality as bands and counts", async () => {
@@ -216,14 +217,32 @@ describe("Overview blocks", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Manuscripts in band Many" })).not.toBeInTheDocument());
   });
 
-  it("names blocks whose data no endpoint provides as not available yet", async () => {
+  it("names the rubric pass mark block as not available yet and says what it will show", async () => {
     stub();
     renderOverview();
     const rubric = (await screen.findByRole("heading", { name: "Rubric pass marks" })).closest("section")!;
     expect(within(rubric).getByText("Not available yet")).toBeInTheDocument();
+    expect(within(rubric).getByText(/how many checked manuscripts met its pass mark and how many fell below it/)).toBeInTheDocument();
     expect(within(rubric).queryByRole("button", { name: "View as table" })).not.toBeInTheDocument();
-    const panel = screen.getByRole("heading", { name: "Panel score sheets" }).closest("section")!;
-    expect(within(panel).getByText("Not available yet")).toBeInTheDocument();
+  });
+
+  it("counts panel score sheets on each group's latest finished check", async () => {
+    stub({ "/panel-overview": { total: 2, page: 1, page_size: 200, items: [
+      { group_id: 1, group_name: "Alpha", latest_check: { check_run_id: 9, finished_at: null, sheets: [
+        { panelist_id: 1, state: "submitted" }, { panelist_id: 2, state: "draft" }, { panelist_id: 3, state: "not_started" }] },
+        panelists: [1, 2, 3].map((id) => ({ panelist_id: id, display_name: `P${id}`, deactivated_at: null })) },
+      { group_id: 2, group_name: "Beta", latest_check: null, panelists: [{ panelist_id: 4, display_name: "P4", deactivated_at: null }] },
+    ] } });
+    renderOverview();
+    const panel = (await screen.findByText("1 of 3 sheets submitted on the latest checks of 1 group.")).closest("section")!;
+    expect(within(panel).getByRole("heading", { name: "Panel score sheets" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Open Panel" })).toHaveAttribute("href", "/panel");
+  });
+
+  it("says when no panel has a finished check to score", async () => {
+    stub();
+    renderOverview();
+    expect(await screen.findByText("No panelists are assigned to a group with a finished check yet.")).toBeInTheDocument();
   });
 
   it("shows the AI request meter with the shell's numbers and a link to the budget", async () => {
