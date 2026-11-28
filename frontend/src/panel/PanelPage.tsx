@@ -24,7 +24,7 @@ import { tabPanelProps } from "../ui/tabIds";
 import { InviteLinkDialog, type IssuedLink } from "./InviteLinkDialog";
 import { EmailText } from "./EmailText";
 import { InviteChip } from "./InviteChip";
-import { inviteLook, plural, SHEET_STATE_WORD, sheetStateLine } from "./panelWords";
+import { inviteLinkForThisSite, inviteLook, plural, SHEET_STATE_WORD, sheetStateLine } from "./panelWords";
 import {
   type CheckSheetCounts, useCreatePanelist, useGroupCheckSheets, usePanelists, usePanelOverview, useReissueInvite, useRevokeInvite, useSetGroupPanel, useSetPanelistActive,
 } from "./usePanel";
@@ -48,7 +48,7 @@ function isNoGroup(group: OverviewGroupOut): boolean {
 }
 
 function issued(out: PanelistInviteOut, reissued: boolean): IssuedLink {
-  return { name: out.panelist.display_name, url: out.invite_url, expiresAt: out.invite_expires_at, reissued };
+  return { name: out.panelist.display_name, url: inviteLinkForThisSite(out.invite_url), expiresAt: out.invite_expires_at, reissued };
 }
 
 function errorMessage(error: unknown): string | null {

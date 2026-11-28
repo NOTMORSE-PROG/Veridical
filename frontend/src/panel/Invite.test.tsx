@@ -229,7 +229,8 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "cruz@example.edu" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create invite" }));
     const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Prof. Ana Cruz" });
-    expect(within(linkDialog).getByRole("textbox", { name: "One-time invite link" })).toHaveValue(link.url);
+    // The link uses the address the instructor is on, not the server's configured host.
+    expect(within(linkDialog).getByRole("textbox", { name: "One-time invite link" })).toHaveValue(`${window.location.origin}/invite/${TOKEN}`);
     expect(requests.find((request) => request.method === "POST")?.body).toEqual({ display_name: "Prof. Ana Cruz", email: "cruz@example.edu" });
     expect(window.location.href).not.toContain(TOKEN);
     fireEvent.click(within(linkDialog).getByRole("button", { name: "Done" }));

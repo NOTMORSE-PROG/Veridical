@@ -80,3 +80,18 @@ export function pointsNeeded(passMark: number, maxPoints: number): number {
 export function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
+
+/** The invite link as this site serves it. The server builds the link from a
+ * configured address that can fall back to a development host, while the
+ * production site proxies the API under its own origin; only the path and
+ * token are the server's to decide, so the origin comes from this page. */
+export function inviteLinkForThisSite(serverUrl: string, origin: string = window.location.origin): string {
+  let path: string;
+  try {
+    const parsed = new URL(serverUrl);
+    path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    path = serverUrl.startsWith("/") ? serverUrl : `/${serverUrl}`;
+  }
+  return `${origin}${path}`;
+}
