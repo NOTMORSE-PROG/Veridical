@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
 import { useMe } from "../auth/useAuth";
-import { SIGNED_IN_HOME } from "../config/signalRoutes";
+import { accountRole, SIGNAL_NAVIGATION_HOME } from "../config/signalRoutes";
 import { UI_TIMING } from "../config/ui";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
@@ -109,7 +109,7 @@ export function LandingRoute() {
 
   if (isError) return <ServiceUnavailable retry={() => void refetch()} />;
   if (isPending) return <LandingPending />;
-  if (me) return <Navigate to={SIGNED_IN_HOME} replace />;
+  if (me) return <Navigate to={SIGNAL_NAVIGATION_HOME[accountRole(me)].to} replace />;
   return <LandingPage />;
 }
 

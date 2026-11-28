@@ -8,6 +8,7 @@ import {
   useState,
   useLayoutEffect,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from "react";
 import * as pdfjsLib from "pdfjs-dist";
@@ -25,6 +26,7 @@ import type { EvidencePlacement } from "../report/evidenceTypes";
 import { evidenceOverlayRects } from "./evidenceOverlay";
 import { ApiError } from "../api/client";
 import { revealRecordedPdfEvidence } from "./revealRecordedPdfEvidence";
+import { COMMENT_ROOT_ATTRIBUTE, type SourceCommentLayer } from "./sourceCommentLayer";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -83,6 +85,7 @@ function ContinuousPdfPage({
   documentNoun,
   recordedEvidence,
   onRecordedEvidenceReady,
+  overlay,
 }: {
   pdf: PDFDocumentProxy;
   metric: PageMetric;
@@ -100,6 +103,9 @@ function ContinuousPdfPage({
   documentNoun: string;
   recordedEvidence?: EvidencePlacement;
   onRecordedEvidenceReady?: (page: number, element: HTMLElement, referenceId: string) => void;
+  // Comment marks for this page. Their places are fractions of the page, so
+  // they are drawn whether or not the page itself has rendered yet.
+  overlay?: ReactNode;
 }) {
   const pageRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -346,6 +352,7 @@ function ContinuousPdfPage({
           )}
         </>
       ) : <span className="signal-document-page-placeholder" aria-hidden="true" />}
+      {overlay}
       <span className="signal-document-page-number" aria-hidden="true">{metric.pageNumber}</span>
     </section>
   );
@@ -370,6 +377,7 @@ export function PdfPane({
   recordedEvidence,
   canPlaceRequestedPage,
   onRetryLoad,
+  commentLayer,
 }: {
   fileUrl: string;
   regions: FlagRegionOut[];
@@ -389,6 +397,7 @@ export function PdfPane({
   recordedEvidence?: EvidencePlacement;
   canPlaceRequestedPage?: () => boolean;
   onRetryLoad?: (action: HTMLElement) => void;
+  commentLayer?: SourceCommentLayer;
 }) {
   const formatDocument = documentKind === "required_format";
   const documentLabel = formatDocument ? "Original rubric" : "Full manuscript";
@@ -609,11 +618,16 @@ export function PdfPane({
           <button type="button" aria-label="Go to entered page" onClick={commitPageInput} disabled={!pdf || !pageInput.trim()}>Go</button>
           <output aria-live="polite">{pdf ? `Page ${currentPage} of ${pdf.numPages}` : loadError ? "Page navigation unavailable" : "Loading page navigation"}</output>
           </div>
+          {commentLayer && <div className="signal-document-toolbar__group" role="group" aria-label="Comments">
+            {commentLayer.toolbar(pdf ? currentPage : null)}
+          </div>}
         </div>
       </div>
+      {commentLayer?.statusStrip}
       {pdf && requestedPage !== null && (!Number.isSafeInteger(requestedPage) || requestedPage < 1 || requestedPage > pdf.numPages) && <p role="alert" className="signal-document-reconstruction-note">The recorded page is not available in this PDF. Inspect the manuscript manually; no replacement page was selected.</p>}
 
-      <div ref={scrollRef} role="region" tabIndex={0} aria-label={`${documentLabel}, scrollable`} className="signal-document-scroll signal-document-scroll--pdf" style={{ overflowAnchor: "none" }}>
+      <div ref={scrollRef} role="region" tabIndex={0} aria-label={`${documentLabel}, scrollable`} className="signal-document-scroll signal-document-scroll--pdf" style={{ overflowAnchor: "none" }}
+        {...(commentLayer ? { [COMMENT_ROOT_ATTRIBUTE]: "" } : {})}>
         <SourceViewDetails id={detailsId} open={detailsOpen} format="pdf" comparisonMarkers={comparisonMarkers} freshFormatView={formatDocument} />
         {loadError ? (
           <section className="signal-document-paper-state" role="alert">
@@ -648,6 +662,7 @@ export function PdfPane({
                 documentNoun={formatDocument ? "rubric" : "manuscript"}
                 recordedEvidence={loadFile ? recordedEvidence : undefined}
                 onRecordedEvidenceReady={revealRequestedEvidence}
+                overlay={commentLayer?.pageOverlay?.(metric.pageNumber)}
               />
             ))}
           </div>

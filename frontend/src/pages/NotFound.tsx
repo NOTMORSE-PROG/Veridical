@@ -7,6 +7,7 @@
 // isn't the screen you expected."
 import { useRef } from "react";
 import { useMe } from "../auth/useAuth";
+import { accountRole } from "../config/signalRoutes";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { SignalMark } from "../ui/SignalMark";
@@ -28,9 +29,9 @@ export function NotFoundPage() {
           been changed or lost.
         </p>
         <div>
-          <ActionLink to={me ? "/dashboard" : "/signin"} variant="primary">
-            {me ? "Go to Manuscripts" : "Go to sign in"}
-          </ActionLink>
+          {!me ? <ActionLink to="/signin" variant="primary">Go to sign in</ActionLink>
+            : accountRole(me) === "panelist" ? <ActionLink to="/my-sheets" variant="primary">Go to my score sheets</ActionLink>
+              : <ActionLink to="/dashboard" variant="primary">Go to Manuscripts</ActionLink>}
         </div>
       </main>
     </div>

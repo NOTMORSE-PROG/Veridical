@@ -1,0 +1,188 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PanelSheetOut, SheetEntryOut } from "../api/types";
+import { renderWithProviders } from "../test/renderWithProviders";
+import { apiError, routeFetch } from "../test/routeFetch";
+import { ScoreSheetPage } from "./ScoreSheetPage";
+
+vi.mock("../document/PdfPane", () => ({ PdfPane: () => <div>PDF source</div> }));
+import { blockingReason, rowState, sheetProgress, submitSummary } from "./sheetLogic";
+
+const LEVELS = [
+  { level: 4, name: "Exemplary", descriptor: "Complete.", points: 4 },
+  { level: 3, name: "Proficient", descriptor: "Minor gaps.", points: 3 },
+  { level: 2, name: "Developing", descriptor: "Parts missing.", points: 2 },
+  { level: 1, name: "Beginning", descriptor: "Not yet.", points: 1 },
+];
+
+function entry(id: number, over: Partial<SheetEntryOut> = {}): SheetEntryOut {
+  return {
+    criterion_id: id, text: `Criterion text ${id}`, scope: "paper", levels: LEVELS, max_points: 4,
+    ai_level_name: "Proficient", ai_points: 3,
+    ai_snapshot: {
+      reasoning: "Compares three findings with cited work.",
+      evidence: [{ quote: "As Reyes (2021) found", anchor: "page 4" }],
+      level: { name: "Proficient", ordinal: 3, points: 3, descriptor: "Minor gaps." },
+      ai_suggestion: { level_rationale: "x", next_level_gap: "No comparison with studies that disagree.", raise_actions: ["Compare with a study that disagrees."], for_level: "Proficient" },
+    },
+    level_name: "Proficient", points: 3, override_reason: null, confirmed: false, confirmed_at: null,
+    overrides_suggestion: false, updated_at: "2026-11-28T07:00:00Z", ...over,
+  };
+}
+
+function sheet(entries: SheetEntryOut[], over: Partial<PanelSheetOut> = {}): PanelSheetOut {
+  const unconfirmed = entries.filter((row) => row.level_name !== null && !row.confirmed).length;
+  const empty = entries.filter((row) => row.level_name === null).length;
+  return {
+    sheet_id: 7, check_run_id: 5, status: "draft", revision: 3, submitted_at: null, reopened_at: null, editable: true,
+    n_entries: entries.length, n_empty: empty, n_unconfirmed: unconfirmed,
+    sections: [{ rubric_id: 1, title: "Capstone Manuscript Format", position: 0, pass_mark: 75, max_points: entries.length * 4,
+      total_points: entries.reduce((sum, row) => sum + (row.points ?? 0), 0), n_empty: empty, n_unconfirmed: unconfirmed, entries }],
+    ...over,
+  };
+}
+
+const PRESENTATION = entry(3, { scope: "presentation", ai_level_name: null, ai_points: null, ai_snapshot: null, level_name: null, points: null });
+const REPORT = {
+  withheld_until_submitted: true,
+  report: { check_run_id: 5, manuscript_group_label: "Group Alpha", manuscript_original_filename: "alpha.pdf", rubric_title: "R", llm_mode: "fake", results: [],
+    rubric_sections: [{ title: "Capstone Manuscript Format", kind: "general", position: 0, counts_toward_readiness: true, max_points: 12, pass_mark: 75,
+      n_levelled: 3, pending_presentation_points: 0, n_presentation_criteria: 1, is_current: true, needs_review: false, achieved_points: null,
+      criteria: [{ criterion_id: 1, text: "Criterion text 1", type: "semantic", weight_importance: "high", kind: "semantic", basis: null, anchor: null, reasoning: null, reason: null, evidence: [], level: null }] }] },
+  flags: [], finding_details: [],
+};
+const VIEWER = { manuscript_id: 1, original_filename: "alpha.pdf", source_format: "pdf", available: false, unavailable_reason: "Not stored in this test.", purged_at: null, page_count: null, regions: [] };
+
+function renderSheet(routes: Record<string, unknown>) {
+  const stubbed = routeFetch({
+    "/panel/check-runs/5/report": REPORT,
+    "/panel/check-runs/5/document": VIEWER,
+    "/panel/check-runs/5/comments": { items: [], total: 0, page: 1, page_size: 200 },
+    ...routes,
+  });
+  vi.stubGlobal("fetch", stubbed.fetcher);
+  renderWithProviders(<ScoreSheetPage />, { route: "/my-sheets/5", path: "/my-sheets/:checkRunId", authInstructorId: 9 });
+  return stubbed.requests;
+}
+
+describe("score sheet rules (V-109)", () => {
+  it("names each row's state from the sheet and any unsaved change", () => {
+    expect(rowState(entry(1))).toBe("suggested");
+    expect(rowState(entry(1, { confirmed: true }))).toBe("kept");
+    expect(rowState(entry(1, { level_name: "Developing", confirmed: true, override_reason: "r" }))).toBe("changed");
+    expect(rowState(entry(1), { level: "Developing", reason: "" })).toBe("changing");
+    expect(rowState(PRESENTATION)).toBe("empty");
+    expect(rowState({ ...PRESENTATION, level_name: "Exemplary", confirmed: true })).toBe("scored");
+  });
+
+  it("orders the reasons a sheet cannot be submitted and points at the first blocking row", () => {
+    const data = sheet([entry(1), entry(2, { confirmed: true }), PRESENTATION]);
+    expect(blockingReason(data, new Map(), false)).toEqual({ text: "1 presentation criterion still needs a score.", criterionId: 3 });
+    const scored = sheet([entry(1), entry(2, { confirmed: true }), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]);
+    expect(blockingReason(scored, new Map(), false)).toEqual({ text: "1 suggestion is not confirmed yet.", criterionId: 1 });
+    expect(blockingReason(scored, new Map([[2, { level: "Beginning", reason: "" }]]), false)?.text).toBe("1 changed level needs a reason.");
+    expect(blockingReason(scored, new Map(), true)?.text).toBe("Some changes are not saved yet.");
+    const done = sheet([entry(1, { confirmed: true }), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]);
+    expect(blockingReason(done, new Map(), false)).toBeNull();
+    expect(sheetProgress(done, new Map())).toMatchObject({ total: 2, scored: 2, acceptable: 0 });
+    expect(submitSummary(sheet([entry(1, { confirmed: true }), entry(2, { level_name: "Exemplary", confirmed: true })]))).toEqual({ kept: 1, changed: 1, presentation: 0 });
+  });
+
+  it("never counts presentation rows as rows accept-all would confirm", () => {
+    expect(sheetProgress(sheet([entry(1), entry(2), PRESENTATION]), new Map()).acceptable).toBe(2);
+  });
+});
+
+describe("score sheet screen (V-109, 4.14)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("labels the suggestion as a suggestion and asks before accepting every remaining one", async () => {
+    const after = sheet([entry(1, { confirmed: true }), entry(2, { confirmed: true }), PRESENTATION], { revision: 4 });
+    const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), entry(2), PRESENTATION]), "POST /panel/check-runs/5/sheet/accept-all": after });
+    expect(await screen.findAllByText("Not a decision")).toHaveLength(2);
+    expect(screen.getAllByText("Suggested level. Not confirmed by you yet.")).toHaveLength(2);
+    expect(screen.getByText("Score this from the defense. No suggestion is given.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accept 2 remaining suggestions" }));
+    const confirm = screen.getByRole("group", { name: "Accept the remaining suggestions" });
+    expect(within(confirm).getByText(/Keep the suggested level for 2 paper criteria you have not reviewed yet/)).toBeInTheDocument();
+    expect(requests.some((request) => request.path.endsWith("/accept-all"))).toBe(false);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Accept 2 suggestions" }));
+    await waitFor(() => expect(screen.getAllByText("You kept the suggested level.")).toHaveLength(2));
+    expect(requests.find((request) => request.path.endsWith("/accept-all"))?.body).toEqual({ expected_revision: 3 });
+  });
+
+  it("requires a reason before a changed level is saved", async () => {
+    const changed = sheet([entry(1, { level_name: "Developing", points: 2, confirmed: true, override_reason: "Cites but does not compare.", overrides_suggestion: true }), PRESENTATION], { revision: 4 });
+    const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), PRESENTATION]), "PUT /panel/check-runs/5/sheet/entries/1": changed });
+    await screen.findAllByText("Not a decision");
+    const picker = screen.getAllByRole("group").find((group) => group.textContent?.startsWith("Your level for criterion 1"))!;
+    fireEvent.click(within(picker).getByRole("radio", { name: /Developing/ }));
+    expect(screen.getByText("You are changing this from Proficient to Developing. Give a reason, then save it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /1 changed level needs a reason/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+    expect(await screen.findByText("Give a reason for changing the suggested level.")).toBeInTheDocument();
+    expect(requests.some((request) => request.method === "PUT")).toBe(false);
+    fireEvent.change(screen.getByLabelText("Reason for the change"), { target: { value: "Cites but does not compare." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+    expect(await screen.findByText("You changed this from Proficient to Developing.")).toBeInTheDocument();
+    expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ level_name: "Developing", override_reason: "Cites but does not compare.", expected_revision: 3 });
+  });
+
+  it("keeps Submit closed while a suggestion is unconfirmed, and jumps to the row", async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]) });
+    await screen.findAllByText("Not a decision");
+    expect(screen.getByRole("button", { name: "Submit score sheet" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "1 suggestion is not confirmed yet." }));
+    expect(document.activeElement?.id).toBe("sheet-row-1");
+    expect(scrollIntoView).toHaveBeenCalled();
+    scrollIntoView.mockRestore();
+  });
+
+  it("on a 422 from submit says what is missing and moves to the first row the server named", async () => {
+    const ready = sheet([entry(1, { confirmed: true }), entry(2, { confirmed: true })]);
+    renderSheet({
+      "/panel/check-runs/5/sheet": ready,
+      "POST /panel/check-runs/5/sheet/submit": apiError(422, "panel_sheet_incomplete", "Confirm a level for every criterion before submitting. 1 not confirmed yet.",
+        { criterion_ids: [2], empty_criterion_ids: [], unconfirmed_criterion_ids: [2] }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Submit score sheet" }));
+    const dialog = await screen.findByRole("dialog", { name: "Submit your score sheet?" });
+    expect(within(dialog).getByText("2 suggestions kept, 0 levels changed, 0 presentation criteria scored.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Submit score sheet" }));
+    expect(await screen.findByText("Confirm a level for every criterion before submitting. 1 not confirmed yet.")).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement?.id).toBe("sheet-row-2"));
+  });
+
+  it("on a 409 offers to reload the sheet instead of overwriting", async () => {
+    const requests = renderSheet({
+      "/panel/check-runs/5/sheet": sheet([entry(1), PRESENTATION]),
+      "PUT /panel/check-runs/5/sheet/entries/1": apiError(409, "panel_sheet_changed", "This score sheet changed since you opened it. Reload it and check your entries before saving again.", { revision: 6 }),
+    });
+    await screen.findAllByText("Not a decision");
+    fireEvent.click(screen.getByRole("button", { name: "Keep suggestion" }));
+    expect(await screen.findByText("This score sheet changed")).toBeInTheDocument();
+    const before = requests.filter((request) => request.path === "/panel/check-runs/5/sheet").length;
+    fireEvent.click(screen.getByRole("button", { name: "Reload the sheet" }));
+    await waitFor(() => expect(requests.filter((request) => request.path === "/panel/check-runs/5/sheet").length).toBe(before + 1));
+  });
+
+  it("shows a submitted sheet as read-only text, and the withheld report state plainly", async () => {
+    renderSheet({
+      "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true })], { status: "submitted", editable: false, submitted_at: "2026-11-28T08:00:00Z" }),
+    });
+    expect(await screen.findByText(/^Submitted /)).toBeInTheDocument();
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(document.querySelector(".signal-sheet-row__readonly")).toHaveTextContent("Your level: Proficient, 3 of 4 points");
+    expect(screen.getByRole("link", { name: "Back to my score sheets" })).toHaveAttribute("href", "/my-sheets");
+    fireEvent.click(screen.getByRole("button", { name: "The report for this manuscript (read only)" }));
+    expect(await screen.findByText("Recorded grades are hidden until you submit your sheet")).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it("says when the sheet is not the panelist's to open", async () => {
+    renderSheet({ "/panel/check-runs/5/sheet": apiError(404, "not_found", "This check could not be found, or it is not assigned to your panel.") });
+    expect(await screen.findByText(/This score sheet is not part of your access/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to my score sheets" })).toHaveAttribute("href", "/my-sheets");
+  });
+});

@@ -892,11 +892,14 @@ describe("review workspace frame", () => {
     stubViewer(VIEWER, { ...REPORT, pending_review_count: 2 });
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document", path: "/report/:checkRunId/document" });
     const tabs = within(await screen.findByRole("tablist", { name: "Review" })).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent?.replace(/[, 0-9].*$/, ""))).toEqual(["Criteria", "Findings", "Grades", "Decision"]);
+    // Comments on the paper sit at the end of the same bar, after the four steps.
+    expect(tabs.map((tab) => tab.textContent?.replace(/[, 0-9].*$/, ""))).toEqual(["Criteria", "Findings", "Grades", "Decision", "Comments"]);
     await waitFor(() => expect(screen.getByRole("tab", { name: "Criteria, 2 left" })).toHaveAttribute("aria-selected", "true"));
     const criteria = screen.getByRole("tab", { name: "Criteria, 2 left" });
     criteria.focus();
     fireEvent.keyDown(criteria, { key: "End" });
+    expect(screen.getByRole("tab", { name: /^Comments/ })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("tab", { name: /^Comments/ }), { key: "ArrowLeft" });
     const decision = screen.getByRole("tab", { name: /^Decision/ });
     expect(decision).toHaveFocus();
     // Manual activation: moving focus does not change the view.

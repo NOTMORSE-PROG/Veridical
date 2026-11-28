@@ -34,7 +34,15 @@ function tabItems(counts: WorkspaceStepCounts): TabItem<ReportStep>[] {
   return REPORT_STEPS.map((step) => ({ id: step.id, label: step.tab, ...count[step.id] }));
 }
 
-export function WorkspaceStepNavigation({ current, counts, onSelect }: { current: ReportStep | null; counts: WorkspaceStepCounts; onSelect: (step: ReportStep) => void }) {
+type WorkspaceTab = ReportStep | "comments";
+
+export function WorkspaceStepNavigation({ current, counts, onSelect, comments }: {
+  current: ReportStep | null;
+  counts: WorkspaceStepCounts;
+  onSelect: (step: ReportStep) => void;
+  // Comments on the paper: set apart at the end of the bar, not a step.
+  comments?: { count: number | undefined; selected: boolean; onSelect: () => void };
+}) {
   const ref = useRef<HTMLDivElement>(null);
   // Publish the pinned height to the scrolling pane so focus and scrolling
   // never leave a target hidden underneath the tab bar.
@@ -55,7 +63,13 @@ export function WorkspaceStepNavigation({ current, counts, onSelect }: { current
   return <div ref={ref} className="signal-workspace-tabs">
     {/* An address that names no view opens the first one that still needs
         the instructor; until that is known no tab is selected. */}
-    <Tabs tabs={tabItems(counts)} value={current ?? REPORT_STEPS[0].id} onChange={onSelect} label="Review" idPrefix={WORKSPACE_TABS_ID} />
+    <Tabs<WorkspaceTab>
+      tabs={[...tabItems(counts), ...(comments ? [{ id: "comments" as const, label: "Comments", count: comments.count, countLabel: "comments", end: true }] : [])]}
+      value={comments?.selected ? "comments" : current ?? REPORT_STEPS[0].id}
+      onChange={(next) => { if (next === "comments") comments?.onSelect(); else onSelect(next); }}
+      label="Review"
+      idPrefix={WORKSPACE_TABS_ID}
+    />
   </div>;
 }
 

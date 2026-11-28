@@ -5,14 +5,16 @@ import { PdfPageTextPane } from "./PdfPageTextPane";
 import { PdfPane } from "./PdfPane";
 import { clearPdfReading, positivePage } from "./usePdfPageText";
 
-export function PdfSourceReader({ run, manuscript, actor, visible, presentation, ...pdfProps }: ComponentProps<typeof PdfPane> & {
+export function PdfSourceReader({ run, manuscript, actor, visible, presentation, allowPageText = true, ...pdfProps }: ComponentProps<typeof PdfPane> & {
   run: number; manuscript: number; actor: number | undefined; visible: boolean;
   presentation?: { params: URLSearchParams; change: (next: URLSearchParams) => void };
+  // Page text is read from the instructor route; a panelist view has none.
+  allowPageText?: boolean;
 }) {
   const [routeParams, setParams] = useSearchParams();
   const params = presentation?.params ?? routeParams;
   const location = useLocation();
-  const textMode = params.get("source") === "page_text";
+  const textMode = allowPageText && params.get("source") === "page_text";
   const textPage = positivePage(params.get("text_page"));
   const browsingPage = positivePage(params.get("page"));
   const [observed, setObserved] = useState<number | null>(null);
@@ -63,5 +65,5 @@ export function PdfSourceReader({ run, manuscript, actor, visible, presentation,
     : <PdfPane {...pdfProps} requestedPage={browsingPage ?? pdfProps.requestedPage}
       focusSelection={pdfProps.focusSelection && browsingPage === null}
       onObservedPage={setObserved} onPlaceRequestedPage={onPdfPage}
-      onReadText={() => change("text", observed ?? browsingPage ?? pdfProps.requestedPage ?? 1)} />;
+      onReadText={allowPageText ? () => change("text", observed ?? browsingPage ?? pdfProps.requestedPage ?? 1) : undefined} />;
 }

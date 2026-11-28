@@ -13,7 +13,7 @@
 // behavior is identical to before.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "./api/queryClient";
-import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider } from "react-router";
 import { AuditLogPage } from "./audit/AuditLog";
 import { RequireAuth } from "./auth/RequireAuth";
 import { CheckProgressPage } from "./check/Progress";
@@ -38,6 +38,12 @@ import { SignalReviewCriteriaPage } from "./rubric/SignalReviewCriteria";
 import { SettingsPage } from "./settings/Settings";
 import { StoredFilesPage } from "./storedFiles/StoredFiles";
 import { SideNavShell } from "./shell/SideNavShell";
+import { RequireRole } from "./panel/RoleGate";
+import { InvitePage } from "./panel/InvitePage";
+import { PanelPage } from "./panel/PanelPage";
+import { PanelComparisonPage } from "./panel/PanelComparisonPage";
+import { PanelistHomePage } from "./panel/PanelistHome";
+import { ScoreSheetPage } from "./panel/ScoreSheetPage";
 
 const queryClient = createAppQueryClient();
 
@@ -50,6 +56,9 @@ const router = createBrowserRouter(
             a public, unauthenticated read reached by a token in the URL,
             not a session. */}
         <Route path="/shared/:token" element={<AdviserViewPage />} />
+        {/* V-109: the panelist's one-time invite link. Public like /signin;
+            the token in the address is the proof, not a session. */}
+        <Route path="/invite/:token?" element={<InvitePage />} />
         <Route
           element={
             <RequireAuth>
@@ -59,6 +68,11 @@ const router = createBrowserRouter(
         >
           {/* A single persistent shell keeps destination navigation stable
               while instructors move between authenticated routes. */}
+          <Route element={<RequireRole role="panelist"><Outlet /></RequireRole>}>
+            <Route path="/my-sheets" element={<PanelistHomePage />} />
+            <Route path="/my-sheets/:checkRunId" element={<ScoreSheetPage />} />
+          </Route>
+          <Route element={<RequireRole role="instructor"><Outlet /></RequireRole>}>
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/rubric" element={<ManageRubricPage />} />
@@ -78,6 +92,9 @@ const router = createBrowserRouter(
           </Route>
           <Route path="/flags/:flagId" element={<FlagWorkspaceRoute />} />
           <Route path="/audit" element={<AuditLogPage />} />
+          <Route path="/panel" element={<PanelPage />} />
+          <Route path="/panel/checks/:checkRunId" element={<PanelComparisonPage />} />
+          </Route>
         </Route>
         {/* BUG-222: catch-all -- must be the last route so every named path
             above still wins; renders the app's own not-found screen instead

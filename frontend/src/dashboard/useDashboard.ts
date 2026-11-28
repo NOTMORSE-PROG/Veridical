@@ -32,10 +32,11 @@ export interface DashboardStats {
   not_checked_count: number;
 }
 
-export function useDashboardStats() {
+export function useDashboardStats({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["stats"],
     queryFn: () => api.get<DashboardStats>("/stats"),
+    enabled,
   });
 }
 
