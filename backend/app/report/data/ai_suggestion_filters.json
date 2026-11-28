@@ -1,8 +1,9 @@
 {
   "_readme": [
-    "What drops a field or an action from the grading call's suggestion for the student (V-102). Dropping, never cutting: a sentence with words removed can say something the model did not.",
-    "quote_delimiters: [open, close] pairs. A span inside one is a quotation unless it is shorter than SEMANTIC_SUGGESTION_QUOTE_MIN_CHARS, or has at most SEMANTIC_SUGGESTION_QUOTED_NAME_MAX_WORDS words and does not occur in the manuscript (a section title, a model name).",
-    "drop_patterns: regular expressions, case-insensitive, matched against the field. Block-quote markers mark copied text; scores, percentages and N out of M express a judgment as a number (ground rule 8: bands, never percentages); em and en dashes are not used in user-facing text."
+    "What drops text from the explanation of an automatic level (V-102). Fields and actions are dropped whole, and assertion sentences are dropped whole: words are never cut out of a sentence, which could make it say something the model did not.",
+    "quote_delimiters: [open, close] pairs. A span inside one is a quotation unless it is shorter than SEMANTIC_SUGGESTION_QUOTE_MIN_CHARS, or has at most SEMANTIC_SUGGESTION_QUOTED_NAME_MAX_WORDS words and does not occur in the quotes the explanation was given (a section title, a model name).",
+    "drop_patterns: regular expressions, case-insensitive, matched against a field or action. Block-quote markers mark copied text; scores, percentages and N out of M express a judgment as a number (ground rule 8: bands, never percentages); em and en dashes are not used in user-facing text.",
+    "assertion_patterns: a sentence that states a count (count) or that something is absent (absence) is dropped, because the explanation sees only the verified quotes and cannot check either claim against the manuscript. A sentence that says what the quotes show or do not show (about_quotes), or what a level's descriptor asks for (about_levels), is kept: it can be checked against the quotes and descriptors on screen. Count patterns are not applied to suggested changes, which are instructions (absence patterns are)."
   ],
   "quote_delimiters": [
     ["\"", "\""],
@@ -19,5 +20,25 @@
     {"id": "out_of", "regex": "\\b\\d+(?:\\.\\d+)?\\s+out\\s+of\\s+\\d+"},
     {"id": "fraction", "regex": "\\b\\d+(?:\\.\\d+)?\\s*/\\s*\\d+\\b"},
     {"id": "dash", "regex": "[–—]"}
-  ]
+  ],
+  "assertion_patterns": {
+    "count": [
+      "\\b(?:\\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|several|a\\s+few|few|many|numerous|multiple|a\\s+dozen|dozens\\s+of|hundreds\\s+of)\\s+(?:[a-z-]+\\s+){0,2}?[a-z]+s\\b"
+    ],
+    "absence": [
+      "\\b(?:lacks?|lacking|missing|absent|absence\\s+of|omits?|omitted|without\\s+any)\\b",
+      "\\bno\\s+(?:[a-z-]+\\s+){0,2}?(?:evidence|mention|discussion|data|results?|testing|tests|analysis|section|chapter|references?|sources?|citations?|examples?|figures?|tables?)\\b",
+      "\\b(?:does|do|did)\\s+not\\s+(?:include|contain|have|mention|provide|present|report|discuss|cite|describe)\\b",
+      "\\b(?:there\\s+(?:is|are)\\s+no|nowhere|never\\s+(?:mentions?|discusses|reports?))\\b",
+      "\\bfails?\\s+to\\s+(?:include|mention|provide|present|report|discuss|cite|describe)\\b"
+    ],
+    "about_quotes": [
+      "\\b(?:quoted|quotes?|quotations?|passages?|excerpts?|evidence\\s+(?:shown|given|provided|quoted))\\b"
+    ],
+    "about_levels": [
+      "\\b(?:next|higher|given)\\s+(?:higher\\s+)?level\\b",
+      "\\bdescriptors?\\b",
+      "\\blevel\\s+(?:requires|asks|calls)\\b"
+    ]
+  }
 }

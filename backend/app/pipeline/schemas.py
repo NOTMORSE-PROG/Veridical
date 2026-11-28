@@ -114,6 +114,11 @@ class RubricCallEstimate(BaseModel):
     counts_toward_readiness: bool = True
     predicted_grading_calls: int
     predicted_grading_calls_worst_case: int = 0
+    # The separate call that explains each automatic level after grading
+    # (V-102): one per batch of levelled AI-graded criteria, two at worst
+    # (one retry). Included in the check's typical and worst-case totals.
+    predicted_explanation_calls: int = 0
+    predicted_explanation_calls_worst_case: int = 0
 
 
 class RerunEstimateOut(BaseModel):

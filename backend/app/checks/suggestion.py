@@ -43,6 +43,9 @@ _WORD = re.compile(r"\w+")
 class _Filters:
     quote_spans: tuple[re.Pattern[str], ...]
     drop_patterns: tuple[re.Pattern[str], ...]
+    counts: tuple[re.Pattern[str], ...] = ()
+    absences: tuple[re.Pattern[str], ...] = ()
+    checkable: tuple[re.Pattern[str], ...] = ()
 
 
 @lru_cache
@@ -57,7 +60,22 @@ def _load_filters(path: Path) -> _Filters:
     drops = tuple(
         re.compile(entry["regex"], re.IGNORECASE) for entry in raw.get("drop_patterns") or []
     )
-    return _Filters(spans, drops)
+    assertions = raw.get("assertion_patterns") or {}
+
+    def compiled(*kinds: str) -> tuple[re.Pattern[str], ...]:
+        return tuple(
+            re.compile(regex, re.IGNORECASE)
+            for kind in kinds
+            for regex in assertions.get(kind) or []
+        )
+
+    return _Filters(
+        spans,
+        drops,
+        compiled("count"),
+        compiled("absence"),
+        compiled("about_quotes", "about_levels"),
+    )
 
 
 def _filters() -> _Filters:
@@ -135,6 +153,35 @@ def clean_actions(value: Any) -> list[str]:
     return kept
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def drop_assertions(text: str | None, *, counts: bool = True) -> tuple[str | None, int]:
+    """`text` without the sentences that state a count or that something is
+    absent, and how many were dropped. The explanation sees only the quotes,
+    so it cannot know how many references a paper has or that a section is
+    missing. A sentence about what the quotes show or do not show, or about
+    what a level's descriptor asks for, is kept: the reader can check it
+    against the quotes and descriptors beside it. Whole sentences go, never
+    words inside one.
+
+    `counts=False` is for the suggested changes, which are instructions: "add
+    several sources" states no count of the manuscript, while "correct the
+    missing articles" still asserts something the quotes may not show."""
+    if not text:
+        return text, 0
+    filters = _filters()
+    patterns = (filters.counts if counts else ()) + filters.absences
+    kept, dropped = [], 0
+    for sentence in _SENTENCE_END.split(text):
+        claims = any(pattern.search(sentence) for pattern in patterns)
+        if claims and not any(pattern.search(sentence) for pattern in filters.checkable):
+            dropped += 1
+        else:
+            kept.append(sentence)
+    return (" ".join(kept) or None), dropped
+
+
 def looks_injected(*texts: str | None, actions: list[str] | None = None) -> bool:
     """The same grader-directed wording check the manuscript gets: a
     suggestion that talks to a grader is not advice for a student."""
@@ -187,7 +234,9 @@ def stored_suggestion(
     A verdict outside the criterion's scale gets no suggestion: it would
     explain a level the rubric does not have. At the top level the gap and
     the actions are cleared whatever the model wrote. A field or action that
-    quotes or copies the batch's manuscript text (`source`) is dropped."""
+    quotes or copies the text the model was given (`source`) is dropped, and
+    so is any sentence stating a count or an absence (`drop_assertions`);
+    `n_sentences_dropped` records how many such sentences went."""
     if not suggestion or not verdict:
         return None
     if is_levelled(criterion):
@@ -199,9 +248,16 @@ def stored_suggestion(
         for_level = verdict
     else:
         return None
-    rationale = _shown(suggestion.get("level_rationale"), source)
-    gap = _shown(suggestion.get("next_level_gap"), source)
-    actions = [a for a in suggestion.get("raise_actions") or [] if _shown(a, source)]
+    rationale, dropped_rationale = drop_assertions(
+        _shown(suggestion.get("level_rationale"), source)
+    )
+    gap, dropped_gap = drop_assertions(_shown(suggestion.get("next_level_gap"), source))
+    actions, dropped_actions = [], 0
+    for action in suggestion.get("raise_actions") or []:
+        kept, dropped = drop_assertions(_shown(action, source), counts=False)
+        dropped_actions += dropped
+        if kept is not None and not dropped:
+            actions.append(kept)
     if is_top_level(criterion, verdict):
         gap, actions = None, []
     if not rationale and not gap and not actions:
@@ -211,4 +267,5 @@ def stored_suggestion(
         "next_level_gap": gap,
         "raise_actions": actions,
         "for_level": for_level,
+        "n_sentences_dropped": dropped_rationale + dropped_gap + dropped_actions,
     }

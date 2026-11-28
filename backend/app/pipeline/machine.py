@@ -38,6 +38,7 @@ from app.checks.citations.verify import (
     run_citation_integrity_check,
 )
 from app.checks.consistency import SemanticPartialUnavailable, run_semantic_checks_with_consistency
+from app.checks.explanation import explain_check_run
 from app.checks.reuse.service import (
     existing_originality_reuse_result,
     run_originality_reuse_check,
@@ -68,6 +69,7 @@ from app.models.manuscript import Manuscript
 from app.models.run import CheckResult, CheckRun, ReadinessReport
 from app.pipeline.applied_rubrics import applied_rubrics, paper_criteria
 from app.pipeline.guards import try_guard
+from app.report.ai_suggestion import skipped_message
 from app.report.service import aggregate_and_score
 
 _logger = logging.getLogger(__name__)
@@ -725,6 +727,41 @@ async def _run_semantic_stage(
     )
 
 
+async def _explain_levels(
+    session: AsyncSession,
+    check_run: CheckRun,
+    criteria_by_id: dict[int, Any],
+    settings: Settings,
+    llm: LLMClient,
+    manuscript: Manuscript | None,
+    cancellation_boundary: CancellationBoundary,
+) -> None:
+    """Explains each automatic level once every grade is final (V-102). Runs
+    before the scores are aggregated but never changes one: whatever happens
+    here, the check goes on to finish with the grades it already has."""
+    from app.pipeline.service import remaining_calls_today
+
+    async def remaining_calls() -> int | None:
+        # Fixture answers spend no quota, so there is nothing to save.
+        if manuscript is None or settings.veridical_fake_llm:
+            return None
+        remaining, _limit = await remaining_calls_today(session, settings, manuscript.instructor_id)
+        return remaining
+
+    summary = await explain_check_run(
+        session,
+        check_run.id,
+        criteria_by_id,
+        llm,
+        settings,
+        remaining_calls=remaining_calls,
+        before_call=cancellation_boundary,
+    )
+    if summary is not None:
+        summary["message"] = skipped_message(summary["code"])
+        _record_stage(check_run, CheckRunStatus.aggregating, explanations=summary)
+
+
 def _grouped_by_rubric(criteria: list[Any]) -> list[list[Any]]:
     """Splits criteria into one list per rubric, keeping the order given
     (rubrics in the order applied, each rubric's criteria by position)."""
@@ -1057,6 +1094,9 @@ async def _run_check_run(
                 return
 
         if check_run.status == CheckRunStatus.aggregating:
+            await _explain_levels(
+                session, check_run, criteria_by_id, settings, llm, manuscript, cancellation_boundary
+            )
             await aggregate_and_score(session, check_run.id, settings, commit=True)
             _record_stage(check_run, CheckRunStatus.aggregating, status="done")
             await _transition_after_boundary(

@@ -39,11 +39,9 @@ from app.checks.semantic import (
     _persist,
     build_semantic_batches,
     grade_batch_verdicts,
-    suggestion_source,
 )
 from app.checks.signals import compute_shadow_signals, shadow_signals_as_detail
 from app.checks.source_quality import source_limitation_detail, unread_page_scope
-from app.checks.suggestion import stored_suggestion
 from app.checks.support import (
     adverse_rating,
     apply_support,
@@ -312,7 +310,6 @@ async def _vote_for_criterion(
             tie_verdict.evidence_quotes,
             tie_anchors,
             None,
-            suggestion=tie_verdict.suggestion(),
         ),
         claimed,
     )
@@ -486,7 +483,6 @@ async def vote_batch(
     # context_text, so one match poisons the whole batch's vote the same
     # way.
     injection_signal = detect_injection_signal(batch.context_text)
-    source = suggestion_source(batch)
 
     voted: list[VotedCriterion] = []
     # BUG-176/BUG-155: spans every criterion in this batch AND every pass/
@@ -518,17 +514,6 @@ async def vote_batch(
         if vote.failure_outcome is not None:
             outcome, score = vote.failure_outcome, None
         detail = _vote_detail(batch, vote, shadow_detail)
-        # The suggestion comes from the same pass as the stored reasoning and
-        # evidence: the winner. On a poisoned batch the advice may have been
-        # steered as well, and the instructor is already told to read the
-        # criterion directly, so none is stored.
-        suggestion = (
-            stored_suggestion(criterion, vote.winner.verdict, vote.winner.suggestion, source)
-            if vote.winner is not None and not injection_signal.suspected
-            else None
-        )
-        if suggestion is not None:
-            detail["ai_suggestion"] = suggestion
         if vote.failure_outcome is not None:
             detail["grading_pass_proposals"] = [
                 {
