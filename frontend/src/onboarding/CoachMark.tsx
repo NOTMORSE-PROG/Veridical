@@ -215,9 +215,8 @@ function CoachMarkCard({
           rect, pointer-events: none so it never intercepts clicks (the
           real control underneath is intentionally inert while the tour
           is open, not reachable through the overlay — see CoachMark's
-          own module doc for why). Ring reuses --color-action, the same
-          near-black token already used for :focus-visible rings
-          (tokens.css), not a status hue -- a spotlight is "look here,"
+          own module doc for why). The ring is the carbon foundation
+          colour, not a status hue -- a spotlight is "look here,"
           not "this is flagged" (DESIGN.md §1.7's overreliance rule).
           Unanchored steps get the same scrim with no cutout. */}
       {anchoredPosition ? (
