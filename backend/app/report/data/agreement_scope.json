@@ -5,6 +5,7 @@
   "limit": "Partly assessed: VERIDICAL cannot yet reliably tell which statements report this study's own results, so this check does not change readiness.",
   "absence": "An objective with no matching result is not reported here.",
   "not_identified": "The results section could not be found, so possible results were taken from every part of the paper. Some of them may describe other studies.",
+  "undecided_reason_withheld": "Details are in the instructor's report.",
   "older_no_scope": "This report was made before VERIDICAL recorded what this check compared.",
   "roles": {
     "literature": [

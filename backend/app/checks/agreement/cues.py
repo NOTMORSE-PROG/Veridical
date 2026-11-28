@@ -32,6 +32,9 @@ class AgreementCues:
     phase_label_aliases: dict[str, str] = field(default_factory=dict)
     phase_action_prefix_pattern: str | None = None
     source_explanation_policy: dict = field(default_factory=dict)
+    # The fixed reason saved for a pair left unassessed because its statements
+    # name different phases. Fixed wording, so the shared view may show it.
+    phase_guard_reason: str = ""
     objective_prose_enabled: bool = False
     objective_prose_patterns: tuple[str, ...] = ()
     objective_heading_exclusion_patterns: tuple[str, ...] = ()
@@ -62,6 +65,7 @@ def load_cues(path: Path | None = None) -> AgreementCues:
         phase_label_aliases=raw.get("phase_label_aliases", {}),
         phase_action_prefix_pattern=raw.get("phase_action_prefix_pattern"),
         source_explanation_policy=raw.get("source_explanation_policy", {}),
+        phase_guard_reason=raw["phase_guard_reason"],
         objective_prose_enabled=raw.get("objective_prose_enabled", False) is True,
         objective_prose_patterns=tuple(raw.get("objective_prose_patterns", ())),
         objective_heading_exclusion_patterns=tuple(

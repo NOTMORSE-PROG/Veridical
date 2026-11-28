@@ -169,6 +169,7 @@
     "\\b(?:for|in|of|from|during|on|the|evaluated|current|final)\\s+(?P<kind>release|version|phase|iteration|build)\\s+(?P<label>[0-9]+(?:\\.[0-9]+)*|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|i|ii|iii|iv|v|vi|vii|viii|ix|x|alpha|beta|gamma)\\b",
     "\\b(?P<kind>(?-i:Release|Version|Phase|Iteration))\\s+(?P<label>[0-9]+(?:\\.[0-9]+)*|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|i|ii|iii|iv|v|vi|vii|viii|ix|x|alpha|beta|gamma)\\b"
   ],
+  "phase_guard_reason": "The selected statements name different releases, versions or phases. The selected result does not establish attainment for the intended phase.",
   "phase_action_prefix_pattern": "\\b(?:to|can|could|will|would|should|must|may|might|not|never)\\s+$",
   "source_explanation_policy": {
     "version": "source_causal_limitation_v2",

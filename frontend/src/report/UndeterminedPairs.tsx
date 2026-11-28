@@ -7,6 +7,8 @@ import { rememberRouteReturnFocus } from "../routing/useRouteFocus";
 import { reviewDeskDestination } from "../routing/reviewDeskReturn";
 import { ActionLink } from "../ui/ActionLink";
 import { Button } from "../ui/Button";
+import type { EvidenceManifest } from "./evidenceTypes";
+import { SharedPageButton } from "./SharedEvidencePacket";
 
 const OPEN_PARAM = "undecided";
 const SHOWN_PARAM = "undecided_shown";
@@ -44,7 +46,9 @@ function pageOf(anchor: string): number {
 /** Selected objective and result pairs left unresolved.
  * They make no claim about the manuscript, so they are shown once,
  * after the findings, and never counted as findings. */
-export function UndeterminedPairs({ checkRunId, undetermined, legacy, incomplete = false, shared = false, legacyPairs }: {
+export function UndeterminedPairs({ checkRunId, undetermined, legacy, incomplete = false, shared = false, legacyPairs, evidence }: {
+  /** The shared link's original pages, when the adviser view has them. */
+  evidence?: SharedPairsEvidence;
   /** Saved pairs for older rows, by record id, where the link carries them. */
   legacyPairs?: ReadonlyMap<number, SavedPair>;
   checkRunId: number;
@@ -86,7 +90,7 @@ export function UndeterminedPairs({ checkRunId, undetermined, legacy, incomplete
 
   if (shared) {
     const groupsShown = Math.max(SHARED_GROUPS_SHOWN, Number(params.get(GROUPS_PARAM)) || SHARED_GROUPS_SHOWN);
-    return <SharedPairs listId={listId} items={items} undetermined={undetermined} open={open} shown={groupsShown}
+    return <SharedPairs listId={listId} items={items} undetermined={undetermined} open={open} shown={groupsShown} evidence={evidence}
       onToggle={() => update((next) => { if (open) { next.delete(OPEN_PARAM); next.delete(GROUPS_PARAM); } else next.set(OPEN_PARAM, "open"); })}
       onMore={() => {
         focusKey.current = `objective-${groupsShown}`;
@@ -152,9 +156,9 @@ const SHARED_GROUPS_SHOWN = 4;
 
 /** The adviser's copy: each objective once, with the results it was compared
  * with under it, as compact cards a few at a time. Read-only. */
-function SharedPairs({ listId, items, undetermined, open, shown, onToggle, onMore }: {
+function SharedPairs({ listId, items, undetermined, open, shown, onToggle, onMore, evidence }: {
   undetermined?: UndeterminedPairsOut | null;
-  listId: string; items: Item[]; open: boolean; shown: number;
+  listId: string; items: Item[]; open: boolean; shown: number; evidence?: SharedPairsEvidence;
   onToggle: () => void; onMore: () => void;
 }) {
   const groups = new Map<string, { text: string; anchor: string; results: { text: string; anchor: string; method: string; reason: string | null }[] }>();
@@ -178,15 +182,27 @@ function SharedPairs({ listId, items, undetermined, open, shown, onToggle, onMor
     </div>
     <div id={listId} hidden={!open}>
       {open && <>
+        {evidence?.failed && <p className="signal-field-hint">Original pages could not be loaded. The quotations above are what VERIDICAL recorded.</p>}
         <ol className="signal-shared-pairs__grid">{visible.map((group, index) => <li key={`${group.text}|${group.anchor}`} id={`${listId}-objective-${index}`} tabIndex={-1} className="signal-pair-card">
-          <p className="signal-pair-card__tag">Objective {index + 1}{group.anchor.trim() && <span> · {instructorAnchor(group.anchor)}</span>}</p>
+          <div className="signal-pair-card__objective">
+          <p className="signal-pair-card__tag">Objective {index + 1}</p>
           <blockquote className="signal-pair-card__quote">“{group.text}”</blockquote>
+          <PairSource evidence={evidence} side="objective" text={group.text} anchor={group.anchor}
+            accessibleName={`Open ${instructorAnchor(group.anchor)}, objective ${index + 1}`}
+            title={`Objective ${index + 1}${group.anchor.trim() ? `, ${instructorAnchor(group.anchor)}` : ""}`}
+            counterpart={group.results} />
+          </div>
           {group.results.length > 0
             ? <div className="signal-pair-card__results">
               <p className="signal-pair-card__tag">Selected {group.results.length === 1 ? "result" : "results"}: {group.results.length}</p>
-              <ul>{group.results.map(result => <li key={`${result.text}|${result.anchor}|${result.method}|${result.reason ?? ""}`}><span>“{result.text}”</span>{result.anchor.trim() && <cite>{instructorAnchor(result.anchor)}</cite>}<PairAssessmentNote method={result.method} reason={result.reason} /></li>)}</ul>
+              <ul data-columns={resultColumns(group.results.length)}>{group.results.map((result, place) => <li key={`${result.text}|${result.anchor}|${result.method}|${result.reason ?? ""}`}>
+                <div><span>“{result.text}”</span><PairAssessmentNote method={result.method} reason={result.reason} /></div>
+                <PairSource evidence={evidence} side="result" text={result.text} anchor={result.anchor}
+                  accessibleName={`Open ${instructorAnchor(result.anchor)}, result ${place + 1} of ${group.results.length} for objective ${index + 1}`}
+                  title={`Result selected for objective ${index + 1}${result.anchor.trim() ? `, ${instructorAnchor(result.anchor)}` : ""}`}
+                  counterpart={[{ text: group.text, anchor: group.anchor }]} /></li>)}</ul>
             </div>
-            : <p className="signal-field-hint">The selected result was not saved with this link.</p>}
+            : <p className="signal-pair-card__results signal-field-hint">The selected result was not saved with this link.</p>}
         </li>)}</ol>
         {visible.length < all.length && <Button variant="secondary" onClick={onMore}>Show {Math.min(SHARED_GROUPS_SHOWN, all.length - visible.length)} more</Button>}
       </>}
@@ -212,4 +228,45 @@ const PAIR_ASSESSMENT_LABELS: Record<string, string> = {
 function PairAssessmentNote({ method, reason }: { method: string; reason: string | null }) {
   const label = PAIR_ASSESSMENT_LABELS[method] ?? PAIR_ASSESSMENT_LABELS.unknown;
   return <p className="signal-field-hint">{label}{reason ? `: ${reason}` : "."}</p>;
+}
+
+export interface SharedPairsEvidence {
+  token: string;
+  manifest?: EvidenceManifest;
+  failed: boolean;
+}
+
+const SIDE_ROLES = {
+  objective: ["undecided_intent", "agreement_intent"],
+  result: ["undecided_outcome", "agreement_outcome"],
+} as const;
+
+/** A statement's page and the button that opens it. The reference is found by
+ * its own quote and page, so a statement shown once stands for every pair it
+ * is in. */
+function PairSource({ evidence, side, text, anchor, accessibleName, title, counterpart }: {
+  evidence?: SharedPairsEvidence; side: "objective" | "result"; text: string; anchor: string;
+  accessibleName: string; title: string; counterpart: { text: string; anchor: string }[];
+}) {
+  const roles: readonly string[] = SIDE_ROLES[side];
+  const reference = evidence?.manifest?.references.find(ref => roles.includes(ref.role) && ref.quote === text && (ref.anchor ?? "") === anchor);
+  if (!anchor.trim()) return <span className="signal-pair-card__source signal-field-hint">No page was saved for this statement.</span>;
+  const page = instructorAnchor(anchor);
+  return <span className="signal-pair-card__source">
+    {!(evidence?.manifest && reference) && <cite>{page}</cite>}
+    {evidence?.manifest && reference && <SharedPageButton token={evidence.token} snapshot={evidence.manifest.snapshot_id} reference={reference}
+      label={`Open ${page}`} className="signal-pair-card__open" accessibleName={accessibleName} title={title}
+      context={<section aria-label="Statement and what it was paired with" className="signal-pair-dialog">
+        <h3>{side === "objective" ? "Statement selected as an objective" : "Statement selected as a result"}</h3>
+        <blockquote>“{text}”</blockquote>
+        <h4>Paired with</h4>
+        <ul>{counterpart.map(item => <li key={`${item.text}|${item.anchor}`}>“{item.text}”{item.anchor.trim() && <> <cite>{instructorAnchor(item.anchor)}</cite></>}</li>)}</ul>
+        <p>VERIDICAL could not decide whether this result answers this objective. This is not a finding and does not change readiness. The statement roles have not been verified as this study's objective and result.</p>
+      </section>} />}
+  </span>;
+}
+
+/** Results a row: never one cell left alone on a row of its own. */
+function resultColumns(count: number): 1 | 2 | 3 {
+  return count === 1 ? 1 : count === 2 || count === 4 ? 2 : 3;
 }
