@@ -151,9 +151,11 @@ function InlineStepper({ steps }: { steps: readonly ProcessStep[] }) {
   );
 }
 
-export function ProcessStepper({ steps, density = "full", className }: {
+export function ProcessStepper({ steps, density = "full", vertical = false, className }: {
   steps: readonly ProcessStep[];
   density?: ProcessStepperDensity;
+  // Full or labels density as one step per line, for a narrow column.
+  vertical?: boolean;
   className?: string;
 }) {
   if (density === "compact") return <CompactStepper steps={steps} />;
@@ -163,7 +165,7 @@ export function ProcessStepper({ steps, density = "full", className }: {
       aria-label={PROCESS_COPY.landmark}
       className={cx("signal-process-stepper", `signal-process-stepper--${density}`, className)}
     >
-      <StepList steps={steps} showStatus={density === "full"} />
+      <StepList steps={steps} showStatus={density === "full"} vertical={vertical} />
     </nav>
   );
 }

@@ -45,6 +45,7 @@ afterEach(() => {
 describe("navigation data", () => {
   it("lists only destinations whose routes exist, each in a known section", () => {
     expect(SIGNAL_NAVIGATION.map((item) => [item.label, item.to])).toEqual([
+      ["Overview", "/overview"],
       ["Manuscripts", "/dashboard"],
       ["Rubrics", "/rubric"],
       ["Library", "/library"],
@@ -80,7 +81,7 @@ describe("SideNavShell navigation", () => {
   it("shows every destination with its section headings and marks the current place", async () => {
     renderShell("/library");
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
-    for (const label of ["Manuscripts", "Rubrics", "Library", "History", "Settings"]) {
+    for (const label of ["Overview", "Manuscripts", "Rubrics", "Library", "History", "Settings"]) {
       expect(within(navigation).getByRole("link", { name: label })).toBeInTheDocument();
     }
     expect(within(navigation).getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
@@ -112,7 +113,17 @@ describe("SideNavShell navigation", () => {
 
   it("links the brand to the landing destination by name", async () => {
     renderShell();
-    expect(await screen.findByRole("link", { name: "VERIDICAL, Manuscripts" })).toHaveAttribute("href", "/dashboard");
+    expect(await screen.findByRole("link", { name: "VERIDICAL, Overview" })).toHaveAttribute("href", "/overview");
+  });
+
+  it("lists Overview first and marks it current on the Overview only", async () => {
+    renderShell("/overview");
+    const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
+    const links = within(navigation).getAllByRole("link");
+    expect(links[0]).toHaveAccessibleName("Overview");
+    expect(links[0]).toHaveAttribute("href", "/overview");
+    expect(links[0]).toHaveAttribute("aria-current", "page");
+    expect(within(navigation).getByRole("link", { name: "Manuscripts" })).not.toHaveAttribute("aria-current");
   });
 
   it.each([[3, "Manuscripts, 3 need you"], [1, "Manuscripts, 1 needs you"]])(
@@ -184,7 +195,7 @@ describe("SideNavShell rail and collapse", () => {
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     const order = Array.from(document.querySelectorAll<HTMLElement>(".signal-app a, .signal-app button"))
       .map((node) => node.getAttribute("aria-label") ?? node.textContent ?? "");
-    expect(order.slice(0, 4)).toEqual(["Skip to main content", "VERIDICAL, Manuscripts", "Collapse navigation", "Manuscripts"]);
+    expect(order.slice(0, 5)).toEqual(["Skip to main content", "VERIDICAL, Overview", "Collapse navigation", "Overview", "Manuscripts"]);
     for (const link of within(navigation).getAllByRole("link")) {
       expect(link.tagName).toBe("A");
       expect(link).not.toHaveAttribute("tabindex");
@@ -208,7 +219,7 @@ describe("SideNavShell drawer", () => {
     expect(drawer).toHaveAttribute("aria-modal", "true");
     const navigation = within(drawer).getByRole("navigation", { name: "Primary navigation" });
     // Focus opens on the first destination.
-    expect(within(navigation).getByRole("link", { name: "Manuscripts" })).toHaveFocus();
+    expect(within(navigation).getByRole("link", { name: "Overview" })).toHaveFocus();
     expect(within(navigation).getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
     expect(within(drawer).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
   });

@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { useLogin, useMe } from "../auth/useAuth";
+import { SIGNED_IN_HOME } from "../config/signalRoutes";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -24,7 +25,7 @@ interface FieldErrors {
 
 function intendedDestination(state: unknown): string {
   const from = (state as LocationState | null)?.from;
-  if (!from?.pathname.startsWith("/") || from.pathname.startsWith("//")) return "/dashboard";
+  if (!from?.pathname.startsWith("/") || from.pathname.startsWith("//")) return SIGNED_IN_HOME;
   return `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`;
 }
 
@@ -50,7 +51,7 @@ export function SignInPage() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const destination = intendedDestination(location.state);
-  const hasIntendedDestination = destination !== "/dashboard";
+  const hasIntendedDestination = destination !== SIGNED_IN_HOME;
 
   useRouteFocus("Sign in - VERIDICAL", headingRef);
 

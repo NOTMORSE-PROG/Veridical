@@ -27,6 +27,7 @@ import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { PValueComparison } from "./PValueComparison";
+import { StatCorrectionSection } from "./StatCorrection";
 import { AgreementComparison, type AgreementStatementRole } from "./AgreementComparison";
 import { CitationComparison } from "./CitationComparison";
 import { CitationSourceLinks } from "./CitationSourceLinks";
@@ -296,6 +297,7 @@ export function FlagDetailPage() {
               <section className="signal-flag-summary" aria-label="Reasoning and verification"><FindingReasoning flag={flag} /></section>
               <CitationHistoryWarning flag={flag} />
               {flag.first_upload_context && <Alert title="Limited first-upload comparison context" tone="info">This signal was created while there were few manuscripts to compare against. The severity was not changed by that limitation.</Alert>}
+              <StatCorrectionSection flag={flag} />
               <div ref={resolutionRef} tabIndex={-1}><FlagReviewActions key={`${flag.check_run_id}:${flag.id}`} flag={flag} /></div>
             </div>
           </section>
