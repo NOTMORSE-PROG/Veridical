@@ -167,7 +167,9 @@ def test_reading_routes_keep_allowlisted_payload_and_authority(
     assert_policy(response, public)
     authority = received[0][1]
     assert authority == (
-        {"token": "local-token"} if public else {"check_run_id": 7, "instructor_id": 9}
+        {"token": "local-token", "audience": "public"}
+        if public
+        else {"check_run_id": 7, "instructor_id": 9, "audience": "private"}
     )
 
 

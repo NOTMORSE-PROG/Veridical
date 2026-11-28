@@ -8,11 +8,9 @@ rule lives in this file:
 - a panelist reads and changes only their own comments, and only on a
   check that `can_panelist_reach_run` says they were given.
 
-Panel assignments are not stored yet, so the answer for panelists today is
-always "not reachable" and every panelist comment route answers 404. When
-assignments land, only `no_panelist_reach` (or the dependency that supplies
-it) changes; tests already cover the panelist branch by injecting a reach
-that says yes.
+Whether a panelist was given a check is the panel's own rule
+(`app.panel.reach.can_panelist_reach_run`). It arrives through the
+`get_panelist_reach` dependency so tests can replace it.
 """
 
 from collections.abc import Awaitable, Callable
@@ -25,24 +23,22 @@ from app.models.enums import AccountRole
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.run import CheckRun
+from app.panel.reach import can_panelist_reach_run
 
 # (session, panelist account, check run id) -> may this panelist work on it?
 PanelistReach = Callable[[AsyncSession, Instructor, int], Awaitable[bool]]
 
 
 async def no_panelist_reach(session: AsyncSession, panelist: Instructor, check_run_id: int) -> bool:
-    """Today's rule: no panelist has been given any check.
-
-    TODO(V-103): answer from the panel assignment of the manuscript's group
-    once that table exists.
-    """
+    """For callers that only ever act for instructors: no panelist reaches
+    anything through them."""
     return False
 
 
 def get_panelist_reach() -> PanelistReach:
-    """FastAPI dependency, so tests and the later assignment work can swap
-    the rule without touching the routes."""
-    return no_panelist_reach
+    """FastAPI dependency, so tests can swap the rule without touching the
+    routes."""
+    return can_panelist_reach_run
 
 
 @dataclass(frozen=True)

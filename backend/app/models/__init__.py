@@ -15,6 +15,7 @@ from app.models.instructor import Instructor
 from app.models.library import LibraryEntry
 from app.models.llm import LLMQuotaCounter, LLMResponseCache
 from app.models.manuscript import Manuscript, ManuscriptArchive, ManuscriptChapterArchive
+from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
 from app.models.rubric import Criterion, Rubric
 from app.models.run import (
     CheckResult,
@@ -56,6 +57,9 @@ __all__ = [
     "ManuscriptArchive",
     "ManuscriptChapterArchive",
     "ManuscriptComment",
+    "PanelAssignment",
+    "PanelSheet",
+    "PanelSheetEntry",
     "Program",
     "ReadinessReport",
     "Rubric",

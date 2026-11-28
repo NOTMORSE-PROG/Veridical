@@ -830,6 +830,24 @@ class Settings(BaseSettings):
     comment_max_per_author_per_run: int = Field(default=200, gt=0)
     comment_list_default_page_size: int = Field(default=100, gt=0)
 
+    # --- Panel assignments and score sheets (V-103, D-039) --------------------
+    # Panelists one group may have. A defense panel is three to five people;
+    # the bound keeps one request from writing an unbounded list.
+    panel_max_panelists_per_group: int = Field(default=12, gt=0)
+    # Characters in the reason a panelist gives for changing a proposed level.
+    panel_override_reason_max_chars: int = Field(default=2000, gt=0)
+    # Two submitted sheets disagree on a criterion when their points are
+    # further apart than this share of the criterion's top points. 0.25 on a
+    # 1 to 4 scale flags a two-level gap and not a one-level gap.
+    panel_disagreement_spread_fraction: float = Field(default=0.25, ge=0, le=1)
+    # Decimal places kept in a panel mean (points of a criterion or a total).
+    panel_mean_decimals: int = Field(default=2, ge=0, le=6)
+    # Groups per page on the instructor's overview and the panelist's home.
+    panel_list_default_page_size: int = Field(default=50, gt=0)
+    # Newest finished checks listed per group on those pages; older ones are
+    # counted, not listed.
+    panel_checks_per_group_max: int = Field(default=20, gt=0)
+
     @property
     def invite_base_url(self) -> str:
         if "frontend_base_url" in self.model_fields_set:
@@ -1687,6 +1705,8 @@ class Settings(BaseSettings):
             raise ValueError("audit_list_max_page must be at least 1")
         if self.comment_list_default_page_size > self.list_max_page_size:
             raise ValueError("comment_list_default_page_size must not exceed list_max_page_size")
+        if self.panel_list_default_page_size > self.list_max_page_size:
+            raise ValueError("panel_list_default_page_size must not exceed list_max_page_size")
         # A page cap is the only thing keeping a list query's OFFSET inside
         # BIGINT, so a cap too large for its page size would bring BUG-536 back.
         if (

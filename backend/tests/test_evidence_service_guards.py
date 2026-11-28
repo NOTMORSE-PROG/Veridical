@@ -332,6 +332,7 @@ async def test_stale_snapshot_and_nonmember_cannot_trigger_source_work(monkeypat
             Settings(_env_file=None),
             check_run_id=7,
             instructor_id=9,
+            audience="private",
         )
     assert calls == ["authorize", "snapshot"]
 
@@ -355,6 +356,7 @@ async def test_completed_native_result_is_withheld_after_authority_or_epoch_chan
             current.snapshot_id,
             Settings(_env_file=None),
             token="local-token",
+            audience="public",
         )
     assert "native" in calls and calls.index("native") < len(calls) - 1
 
@@ -370,6 +372,7 @@ async def test_successful_public_result_uses_only_admitted_ref_and_snapshot(monk
         current.snapshot_id,
         Settings(_env_file=None),
         token="local-token",
+        audience="public",
     )
     assert (
         result.snapshot_id == current.snapshot_id
@@ -512,6 +515,7 @@ async def test_actual_page_service_keeps_reservation_during_repeated_cancel(monk
             settings,
             check_run_id=7,
             instructor_id=9,
+            audience="private",
         )
     )
     try:
@@ -564,6 +568,7 @@ async def test_service_rejects_before_executor_queue_and_source_fence(monkeypatc
                 settings,
                 check_run_id=7,
                 instructor_id=9,
+                audience="private",
             )
         )
         try:
@@ -577,6 +582,7 @@ async def test_service_rejects_before_executor_queue_and_source_fence(monkeypatc
                     settings,
                     check_run_id=7,
                     instructor_id=9,
+                    audience="private",
                 )
             assert calls == ["authorize", "snapshot", "authorize"]
             assert len(first_session.refreshes) == 1 and other_session.refreshes == []

@@ -228,6 +228,12 @@ async def recorded_evidence_assessment(
     )
 
 
+def _check_audience(token: str | None, audience: Audience) -> None:
+    # A share link may never receive the private reading.
+    if audience not in ("private", "public") or (token is not None and audience != "public"):
+        raise ValueError("Evidence audience does not match its authority")
+
+
 async def get_evidence_manifest(
     session: AsyncSession,
     settings: Settings,
@@ -235,12 +241,15 @@ async def get_evidence_manifest(
     check_run_id: int | None = None,
     instructor_id: int | None = None,
     token: str | None = None,
+    audience: Audience,
 ) -> EvidenceManifestOut:
+    """Every caller names the audience: "private" only for the owning
+    instructor, "public" for a share link and for a panelist reading the
+    owner's run at the share link's level."""
+    _check_audience(token, audience)
     authority = dict(check_run_id=check_run_id, instructor_id=instructor_id, token=token)
     run = await authorize_evidence_run(session, **authority)
-    assessment = await recorded_evidence_assessment(
-        session, run, "public" if token is not None else "private", settings
-    )
+    assessment = await recorded_evidence_assessment(session, run, audience, settings)
     await authorize_evidence_run(session, **authority)
     return evidence_manifest(assessment)
 
@@ -254,7 +263,9 @@ async def get_evidence_page(
     check_run_id: int | None = None,
     instructor_id: int | None = None,
     token: str | None = None,
+    audience: Audience,
 ) -> EvidencePageOut:
+    _check_audience(token, audience)
     authority = dict(check_run_id=check_run_id, instructor_id=instructor_id, token=token)
     run = await authorize_evidence_run(session, **authority)
     # Reserve before assessment/source locks or executor scheduling. read_source
@@ -262,14 +273,14 @@ async def get_evidence_page(
     # reservation cannot be released while its native task is still running.
     with evidence_image_admission(settings):
         return await _admitted_evidence_page(
-            session, run, reference_id, snapshot_id, settings, authority
+            session, run, reference_id, snapshot_id, settings, authority, audience
         )
 
 
-async def _admitted_evidence_page(session, run, reference_id, snapshot_id, settings, authority):
-    assessment = await recorded_evidence_assessment(
-        session, run, "public" if authority["token"] is not None else "private", settings
-    )
+async def _admitted_evidence_page(
+    session, run, reference_id, snapshot_id, settings, authority, audience
+):
+    assessment = await recorded_evidence_assessment(session, run, audience, settings)
     if snapshot_id != assessment.snapshot_id:
         raise ConflictError("This assessment changed. Reload its evidence before continuing.")
     reference = next(

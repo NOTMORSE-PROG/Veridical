@@ -58,7 +58,7 @@ async def test_real_pdf_reader_keeps_content_identity_after_grade_but_rejects_ol
     )
     async with factory() as session:
         first = await service.get_evidence_manifest(
-            session, settings, check_run_id=run, instructor_id=owner
+            session, settings, check_run_id=run, instructor_id=owner, audience="private"
         )
     reference = next(ref for ref in first.references if ref.criterion_id == criterion)
     async with factory() as session:
@@ -78,7 +78,7 @@ async def test_real_pdf_reader_keeps_content_identity_after_grade_but_rejects_ol
         )
     async with factory() as session:
         changed = await service.get_evidence_manifest(
-            session, settings, check_run_id=run, instructor_id=owner
+            session, settings, check_run_id=run, instructor_id=owner, audience="private"
         )
     assert changed.snapshot_id != first.snapshot_id and changed.assessment_revision == 1
     async with factory() as session:
@@ -130,7 +130,7 @@ async def test_real_docx_image_route_binds_exact_projection_and_rejects_replacem
     raw.write_text(extraction.model_dump_json(), encoding="utf-8")
     async with factory() as session:
         manifest = await service.get_evidence_manifest(
-            session, settings, check_run_id=run, instructor_id=owner
+            session, settings, check_run_id=run, instructor_id=owner, audience="private"
         )
     reference = next(ref for ref in manifest.references if ref.criterion_id == criterion)
     async with factory() as session:

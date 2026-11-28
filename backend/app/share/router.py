@@ -83,7 +83,7 @@ async def get_shared_evidence_manifest_route(
 ) -> EvidenceManifestOut:
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    return await get_evidence_manifest(session, get_settings(), token=token)
+    return await get_evidence_manifest(session, get_settings(), token=token, audience="public")
 
 
 @router.get("/shared/{token}/evidence/{reference_id}/page", response_model=EvidencePageOut)
@@ -96,4 +96,6 @@ async def get_shared_evidence_page_route(
 ) -> EvidencePageOut:
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    return await get_evidence_page(session, reference_id, snapshot_id, get_settings(), token=token)
+    return await get_evidence_page(
+        session, reference_id, snapshot_id, get_settings(), token=token, audience="public"
+    )

@@ -42,6 +42,8 @@ from app.ingest.upload_worker import upload_worker_loop
 from app.library.router import router as library_router
 from app.llm.router import router as llm_router
 from app.ml.embeddings import prefetch_embedding_model
+from app.panel.assignment_router import router as panel_assignment_router
+from app.panel.panelist_router import router as panelist_router
 from app.panel.router import router as panel_router
 from app.pipeline.router import router as pipeline_router
 from app.pipeline.worker import worker_loop
@@ -255,6 +257,8 @@ app.include_router(direct_upload_router)
 app.include_router(library_router)
 app.include_router(llm_router)
 app.include_router(panel_router)
+app.include_router(panel_assignment_router)
+app.include_router(panelist_router)
 app.include_router(pipeline_router)
 app.include_router(report_router)
 app.include_router(rubric_router)

@@ -55,6 +55,9 @@ EXPECTED_TABLES = {
     "student_outcome",  # V-101 (migration 0053)
     "criterion_student_outcome",  # V-101 (migration 0053)
     "check_run_outcome_tag",  # V-101 (migration 0053b)
+    "panel_assignment",  # V-103 (migration 0058)
+    "panel_sheet",  # V-103 (migration 0058)
+    "panel_sheet_entry",  # V-103 (migration 0058)
 }
 
 

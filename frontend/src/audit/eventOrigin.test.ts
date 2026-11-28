@@ -13,6 +13,9 @@ const ORIGIN_NOT_PROVABLE = new Map([
   ["manuscript_comment_created", "written by the instructor or by a panel member"],
   ["manuscript_comment_edited", "written by the instructor or by a panel member"],
   ["manuscript_comment_deleted", "by the comment's author or by the instructor who owns the check"],
+  ["panel_sheet_submitted", "done by a panel member on their own score sheet"],
+  ["panel_sheet_override_set", "done by a panel member on their own score sheet"],
+  ["panel_sheet_suggestions_accepted", "done by a panel member on their own score sheet"],
 ]);
 // Helpers and filters that forward an event name they were given.
 const PASS_THROUGH = new Set(["event_type", "row.event_type"]);
