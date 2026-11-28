@@ -454,6 +454,28 @@ class RubricSectionOut(BaseModel):
     criteria: list[CriterionResultOut] = Field(default_factory=list)
 
 
+class PanelSummarySectionOut(BaseModel):
+    """One applied rubric as the panel graded it (V-103). Points are the
+    rubric's own printed scale (D-038); never merged with the band."""
+
+    position: int
+    # Mean total over submitted sheets of panelists on the panel; null with none.
+    panel_mean_points: float | None
+    # Points possible on the sheet: every levelled criterion, paper and
+    # presentation alike.
+    max_points: float
+    pass_mark: float
+    # Null unless every panelist on the panel has submitted.
+    meets_pass_mark_by_panel_mean: bool | None
+
+
+class PanelSummaryOut(BaseModel):
+    assigned: int
+    submitted: int
+    drafts: int
+    sections: list[PanelSummarySectionOut]
+
+
 class ReportOut(BaseModel):
     check_run_id: int
     subject: ReportSubjectOut = Field(default_factory=ReportSubjectOut)
@@ -556,6 +578,10 @@ class ReportOut(BaseModel):
     # comments themselves come from /check-runs/{id}/comments; the public
     # share view never carries this field (PublicReportOut is an allowlist).
     comment_count: int = 0
+    # V-103: how far the panel has scored this check. None when nobody is on
+    # the group's panel and no sheet exists. Instructor only: the share
+    # payload and the panelist's view never carry it.
+    panel_summary: PanelSummaryOut | None = None
 
 
 class PublicCriterionResultOut(BaseModel):

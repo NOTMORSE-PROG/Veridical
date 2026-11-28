@@ -140,17 +140,15 @@ async def create_share_link(
 _SHARE_SNAPSHOT_EVENT = "public_report_details_recorded"
 
 
-async def _record_public_details(session: AsyncSession, link: ShareLink) -> None:
+async def public_finding_details(
+    session: AsyncSession, run: CheckRun, assessment_revision: int
+) -> list[PublicFindingDetailOut]:
+    """Each finding's detail at the share-link level: the saved system
+    evidence a link may show, never the instructor's own review actions.
+    A share link stores these when it is made; the panel reads them live."""
     # Local import preserves the report/flag assembly dependency order.
     from app.flags.service import _to_flag_out
 
-    run = await session.get(CheckRun, link.check_run_id)
-    if run is None or run.status != CheckRunStatus.done:
-        return
-    saved = await lock_assessment(session, run.id)
-    if saved is None:
-        return
-    report = await report_out_for_check_run(session, run)
     manuscript = await session.get(Manuscript, run.manuscript_id)
     details = []
     rows = (
@@ -166,7 +164,7 @@ async def _record_public_details(session: AsyncSession, link: ShareLink) -> None
     ).all()
     for flag, result in rows:
         private = await _to_flag_out(
-            session, flag, result, manuscript, run, assessment_revision=saved.assessment_revision
+            session, flag, result, manuscript, run, assessment_revision=assessment_revision
         )
         details.append(
             PublicFindingDetailOut(
@@ -181,6 +179,18 @@ async def _record_public_details(session: AsyncSession, link: ShareLink) -> None
                 citation_metadata_review_warning=private.citation_metadata_review_warning,
             )
         )
+    return details
+
+
+async def _record_public_details(session: AsyncSession, link: ShareLink) -> None:
+    run = await session.get(CheckRun, link.check_run_id)
+    if run is None or run.status != CheckRunStatus.done:
+        return
+    saved = await lock_assessment(session, run.id)
+    if saved is None:
+        return
+    report = await report_out_for_check_run(session, run)
+    details = await public_finding_details(session, run, saved.assessment_revision)
     snapshot = PublicShareSnapshot(
         version=1,
         check_run_id=run.id,
@@ -286,6 +296,12 @@ def _to_public_row(r: CriterionResultOut) -> PublicCriterionResultOut:
         resolved=r.resolution is not None,
         **_automatic_grade_fields(r),
     )
+
+
+def public_report(report: ReportOut) -> PublicReportOut:
+    """The share link's projection of a report, for other read-only
+    audiences that must see no more than a share link does."""
+    return _to_public_report(report)
 
 
 def _to_public_report(report: ReportOut) -> PublicReportOut:

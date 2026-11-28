@@ -1,0 +1,385 @@
+"""The instructor's view of the panel's sheets for one check, and the
+report's short summary of it (V-103).
+
+Means, spreads and totals count only submitted sheets of panelists who are
+on the group's panel now (assigned and switched on). Drafts and sheets of
+people no longer on the panel are listed so nothing is hidden, and are left
+out of every number. Points are the rubrics' own printed scale (D-038); the
+readiness band is not touched here and nothing here feeds it.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.audit.service import write_audit_event
+from app.config import Settings
+from app.errors import ConflictError, NotFoundError, PanelSheetChangedError
+from app.models.enums import AccountRole, CheckRunStatus, CriterionScope, PanelSheetStatus
+from app.models.group import Group
+from app.models.instructor import Instructor
+from app.models.manuscript import Manuscript
+from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
+from app.models.run import CheckRun
+from app.panel.layout import SheetPart, sheet_layout, stored_results
+from app.panel.prefill import ai_proposal, instructor_level
+from app.panel.sheet_schemas import (
+    ComparisonCriterionOut,
+    ComparisonEntryOut,
+    ComparisonPanelistOut,
+    ComparisonSectionOut,
+    ComparisonTotalOut,
+    LevelPointsOut,
+    PanelComparisonOut,
+)
+from app.panel.wording import panel_wording
+from app.report.schemas import PanelSummaryOut, PanelSummarySectionOut
+
+
+@dataclass(frozen=True)
+class SpreadSummary:
+    n: int
+    mean: Fraction | None
+    spread: Fraction | None
+    disagreement: bool
+
+
+def summarize(points: list[Decimal], max_points: Decimal, spread_fraction: float) -> SpreadSummary:
+    """Mean and spread of submitted points for one criterion, worked in exact
+    fractions. Disagreement needs two sheets at least and a spread above the
+    configured share of the criterion's top points."""
+    values = [Fraction(str(value)) for value in points]
+    if not values:
+        return SpreadSummary(0, None, None, False)
+    mean = sum(values, Fraction(0)) / len(values)
+    if len(values) < 2:
+        return SpreadSummary(len(values), mean, None, False)
+    spread = max(values) - min(values)
+    limit = Fraction(str(spread_fraction)) * Fraction(str(max_points))
+    return SpreadSummary(len(values), mean, spread, spread > limit)
+
+
+def rounded(value: Fraction | None, decimals: int) -> float | None:
+    if value is None:
+        return None
+    exact = Decimal(value.numerator) / Decimal(value.denominator)
+    return float(exact.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP))
+
+
+def reaches(total: Fraction, max_points: Decimal, pass_mark: Decimal) -> bool | None:
+    possible = Fraction(str(max_points))
+    if possible <= 0:
+        return None
+    return total * 100 >= Fraction(str(pass_mark)) * possible
+
+
+@dataclass
+class PanelState:
+    group: Group | None
+    parts: list[SheetPart]
+    # Everyone listed: on the panel now, or the author of a sheet.
+    people: dict[int, Instructor]
+    on_panel: set[int]
+    sheets: dict[int, PanelSheet]  # by panelist id
+    entries: dict[int, dict[int, PanelSheetEntry]]  # sheet id -> criterion id -> entry
+
+    def counted(self) -> list[PanelSheet]:
+        return [
+            sheet
+            for panelist_id, sheet in self.sheets.items()
+            if panelist_id in self.on_panel and sheet.status == PanelSheetStatus.submitted
+        ]
+
+    def everyone_submitted(self) -> bool:
+        return bool(self.on_panel) and all(
+            self.sheets.get(pid) is not None
+            and self.sheets[pid].status == PanelSheetStatus.submitted
+            for pid in self.on_panel
+        )
+
+
+async def load_panel_state(
+    session: AsyncSession, check_run: CheckRun, manuscript: Manuscript, settings: Settings
+) -> PanelState:
+    group = await session.get(Group, manuscript.group_id) if manuscript.group_id else None
+    people: dict[int, Instructor] = {}
+    on_panel: set[int] = set()
+    if group is not None:
+        for account in await session.scalars(
+            select(Instructor)
+            .join(PanelAssignment, PanelAssignment.panelist_id == Instructor.id)
+            .where(PanelAssignment.group_id == group.id, Instructor.role == AccountRole.panelist)
+        ):
+            people[account.id] = account
+            if account.deactivated_at is None:
+                on_panel.add(account.id)
+    sheets: dict[int, PanelSheet] = {}
+    for sheet, account in await session.execute(
+        select(PanelSheet, Instructor)
+        .join(Instructor, Instructor.id == PanelSheet.panelist_id)
+        .where(PanelSheet.check_run_id == check_run.id)
+        .execution_options(populate_existing=True)
+    ):
+        sheets[account.id] = sheet
+        people[account.id] = account
+    entries: dict[int, dict[int, PanelSheetEntry]] = {sheet.id: {} for sheet in sheets.values()}
+    if sheets:
+        for entry in await session.scalars(
+            select(PanelSheetEntry).where(PanelSheetEntry.sheet_id.in_(list(entries)))
+        ):
+            entries[entry.sheet_id][entry.criterion_id] = entry
+    parts = await sheet_layout(session, check_run, settings)
+    return PanelState(group, parts, people, on_panel, sheets, entries)
+
+
+def _section_totals(
+    state: PanelState, part: SheetPart
+) -> tuple[list[ComparisonTotalOut], dict[int, Fraction]]:
+    totals = []
+    counted_totals: dict[int, Fraction] = {}
+    counted_ids = {sheet.id for sheet in state.counted()}
+    for panelist_id, sheet in state.sheets.items():
+        rows = [state.entries[sheet.id].get(row.criterion.id) for row in part.rows]
+        filled = [entry for entry in rows if entry is not None and entry.points is not None]
+        total = sum((Fraction(str(entry.points)) for entry in filled), Fraction(0))
+        complete = len(filled) == len(part.rows)
+        submitted = sheet.status == PanelSheetStatus.submitted
+        totals.append(
+            ComparisonTotalOut(
+                panelist_id=panelist_id,
+                sheet_id=sheet.id,
+                state=sheet.status.value,
+                total_points=float(total),
+                max_points=float(part.max_points),
+                complete=complete,
+                meets_pass_mark=reaches(total, part.max_points, part.pass_mark)
+                if submitted and complete
+                else None,
+            )
+        )
+        if sheet.id in counted_ids:
+            counted_totals[panelist_id] = total
+    return totals, counted_totals
+
+
+def _panel_mean(counted_totals: dict[int, Fraction]) -> Fraction | None:
+    if not counted_totals:
+        return None
+    return sum(counted_totals.values(), Fraction(0)) / len(counted_totals)
+
+
+async def _owned_run(session: AsyncSession, instructor_id: int, check_run_id: int) -> CheckRun:
+    run = await session.scalar(
+        select(CheckRun)
+        .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
+        .where(CheckRun.id == check_run_id, Manuscript.instructor_id == instructor_id)
+    )
+    if run is None:
+        raise NotFoundError(f"No check run with id {check_run_id}.")
+    return run
+
+
+async def panel_comparison(
+    session: AsyncSession, instructor_id: int, check_run_id: int, settings: Settings
+) -> PanelComparisonOut:
+    run = await _owned_run(session, instructor_id, check_run_id)
+    if run.status != CheckRunStatus.done:
+        raise ConflictError(panel_wording()["check_not_finished"])
+    manuscript = await session.get(Manuscript, run.manuscript_id)
+    state = await load_panel_state(session, run, manuscript, settings)
+    results = await stored_results(session, run.id)
+    counted = state.counted()
+    decimals = settings.panel_mean_decimals
+    order = sorted(state.people.values(), key=lambda account: (account.display_name, account.id))
+    sections = []
+    for part in state.parts:
+        criteria = []
+        for row in part.rows:
+            result = results.get(row.criterion.id)
+            detail = result.detail if result is not None else None
+            proposal = (
+                ai_proposal(detail, result.outcome.value, row.scale)
+                if result is not None and row.criterion.scope == CriterionScope.paper
+                else None
+            )
+            own = instructor_level(detail, row.scale)
+            entries = []
+            for account in order:
+                sheet = state.sheets.get(account.id)
+                entry = state.entries[sheet.id].get(row.criterion.id) if sheet else None
+                if sheet is None or entry is None:
+                    continue
+                entries.append(
+                    ComparisonEntryOut(
+                        panelist_id=account.id,
+                        sheet_id=sheet.id,
+                        state=sheet.status.value,
+                        level_name=entry.level_name,
+                        points=float(entry.points) if entry.points is not None else None,
+                        override_reason=entry.override_reason,
+                    )
+                )
+            summary = summarize(
+                [
+                    entry.points
+                    for sheet in counted
+                    if (entry := state.entries[sheet.id].get(row.criterion.id)) is not None
+                    and entry.points is not None
+                ],
+                row.max_points,
+                settings.panel_disagreement_spread_fraction,
+            )
+            criteria.append(
+                ComparisonCriterionOut(
+                    criterion_id=row.criterion.id,
+                    text=row.criterion.text,
+                    scope=row.criterion.scope.value,
+                    max_points=float(row.max_points),
+                    ai_proposal=LevelPointsOut(
+                        level_name=proposal.level_name, points=float(proposal.points)
+                    )
+                    if proposal
+                    else None,
+                    instructor_level=LevelPointsOut(level_name=own.name, points=own.points)
+                    if own
+                    else None,
+                    entries=entries,
+                    n_submitted=summary.n,
+                    mean_points=rounded(summary.mean, decimals),
+                    spread=float(summary.spread) if summary.spread is not None else None,
+                    disagreement=summary.disagreement,
+                )
+            )
+        totals, counted_totals = _section_totals(state, part)
+        mean_total = _panel_mean(counted_totals)
+        sections.append(
+            ComparisonSectionOut(
+                rubric_id=part.rubric.id,
+                title=part.rubric.title,
+                position=part.position,
+                pass_mark=float(part.pass_mark),
+                max_points=float(part.max_points),
+                criteria=criteria,
+                totals=totals,
+                panel_mean_total=rounded(mean_total, decimals),
+                meets_pass_mark_by_panel_mean=reaches(mean_total, part.max_points, part.pass_mark)
+                if mean_total is not None and state.everyone_submitted()
+                else None,
+            )
+        )
+    return PanelComparisonOut(
+        check_run_id=run.id,
+        group_id=state.group.id if state.group else None,
+        group_name=state.group.name if state.group else None,
+        disagreement_spread_fraction=settings.panel_disagreement_spread_fraction,
+        panelists=[
+            ComparisonPanelistOut(
+                panelist_id=account.id,
+                display_name=account.display_name,
+                on_panel=account.id in state.on_panel,
+                sheet_id=state.sheets[account.id].id if account.id in state.sheets else None,
+                state=state.sheets[account.id].status.value
+                if account.id in state.sheets
+                else "not_started",
+                revision=state.sheets[account.id].revision if account.id in state.sheets else None,
+                submitted_at=state.sheets[account.id].submitted_at
+                if account.id in state.sheets
+                else None,
+            )
+            for account in order
+        ],
+        sections=sections,
+    )
+
+
+async def reopen_sheet(
+    session: AsyncSession,
+    instructor_id: int,
+    check_run_id: int,
+    sheet_id: int,
+    expected_revision: int,
+) -> ComparisonPanelistOut:
+    """Hand a submitted sheet back to its panelist to correct and submit
+    again. Only the instructor who owns the check can, and it is audited."""
+    wording = panel_wording()
+    await _owned_run(session, instructor_id, check_run_id)
+    sheet = await session.scalar(
+        select(PanelSheet)
+        .where(PanelSheet.id == sheet_id, PanelSheet.check_run_id == check_run_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if sheet is None:
+        raise NotFoundError(wording["sheet_not_found"])
+    if sheet.revision != expected_revision:
+        raise PanelSheetChangedError(wording["sheet_changed"], sheet.revision)
+    if sheet.status != PanelSheetStatus.submitted:
+        raise ConflictError(wording["sheet_not_submitted"])
+    sheet.status = PanelSheetStatus.reopened
+    sheet.reopened_at = datetime.now(UTC)
+    sheet.submitted_at = None
+    sheet.revision += 1
+    await write_audit_event(
+        session,
+        event_type="panel_sheet_reopened",
+        check_run_id=check_run_id,
+        payload={
+            "sheet_id": sheet.id,
+            "panelist_id": sheet.panelist_id,
+            "instructor_id": instructor_id,
+            "revision": sheet.revision,
+        },
+    )
+    await session.commit()
+    account = await session.get(Instructor, sheet.panelist_id)
+    on_panel = await session.scalar(
+        select(PanelAssignment.id)
+        .join(Manuscript, Manuscript.group_id == PanelAssignment.group_id)
+        .join(CheckRun, CheckRun.manuscript_id == Manuscript.id)
+        .where(CheckRun.id == check_run_id, PanelAssignment.panelist_id == sheet.panelist_id)
+    )
+    return ComparisonPanelistOut(
+        panelist_id=account.id,
+        display_name=account.display_name,
+        on_panel=on_panel is not None and account.deactivated_at is None,
+        sheet_id=sheet.id,
+        state=sheet.status.value,
+        revision=sheet.revision,
+        submitted_at=sheet.submitted_at,
+    )
+
+
+async def panel_summary_for_run(
+    session: AsyncSession, check_run: CheckRun, manuscript: Manuscript, settings: Settings
+) -> PanelSummaryOut | None:
+    """The report's line about the panel, or None when the group has no
+    panel and no sheet exists for this check."""
+    state = await load_panel_state(session, check_run, manuscript, settings)
+    if not state.on_panel and not state.sheets:
+        return None
+    on_panel_sheets = [sheet for pid, sheet in state.sheets.items() if pid in state.on_panel]
+    sections = []
+    for part in state.parts:
+        _, counted_totals = _section_totals(state, part)
+        mean_total = _panel_mean(counted_totals)
+        sections.append(
+            PanelSummarySectionOut(
+                position=part.position,
+                panel_mean_points=rounded(mean_total, settings.panel_mean_decimals),
+                max_points=float(part.max_points),
+                pass_mark=float(part.pass_mark),
+                meets_pass_mark_by_panel_mean=reaches(mean_total, part.max_points, part.pass_mark)
+                if mean_total is not None and state.everyone_submitted()
+                else None,
+            )
+        )
+    return PanelSummaryOut(
+        assigned=len(state.on_panel),
+        submitted=sum(1 for s in on_panel_sheets if s.status == PanelSheetStatus.submitted),
+        drafts=sum(1 for s in on_panel_sheets if s.status != PanelSheetStatus.submitted),
+        sections=sections,
+    )

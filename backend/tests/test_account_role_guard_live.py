@@ -70,6 +70,18 @@ PANELIST_ONLY = {
     ("POST", "/panel/check-runs/{check_run_id}/comments"),
     ("PATCH", "/panel/check-runs/{check_run_id}/comments/{comment_id}"),
     ("DELETE", "/panel/check-runs/{check_run_id}/comments/{comment_id}"),
+    ("GET", "/panel/home"),
+    ("GET", "/panel/check-runs/{check_run_id}/sheet"),
+    ("PUT", "/panel/check-runs/{check_run_id}/sheet/entries/{criterion_id}"),
+    ("POST", "/panel/check-runs/{check_run_id}/sheet/accept-all"),
+    ("POST", "/panel/check-runs/{check_run_id}/sheet/submit"),
+    ("GET", "/panel/check-runs/{check_run_id}/report"),
+    ("GET", "/panel/check-runs/{check_run_id}/evidence"),
+    ("GET", "/panel/check-runs/{check_run_id}/evidence/{reference_id}/page"),
+    ("GET", "/panel/check-runs/{check_run_id}/document"),
+    ("GET", "/panel/check-runs/{check_run_id}/document/file"),
+    ("GET", "/panel/check-runs/{check_run_id}/document/paragraphs"),
+    ("GET", "/panel/check-runs/{check_run_id}/document/images/{image_index}"),
 }
 NO_SESSION_NEEDED = {
     ("GET", "/health"),
@@ -89,6 +101,9 @@ def test_the_route_walk_found_the_instructor_routes():
     assert len(INSTRUCTOR_ONLY) > 80
     assert ("GET", "/panelists") in INSTRUCTOR_ONLY
     assert ("POST", "/panelists/{panelist_id}/deactivate") in INSTRUCTOR_ONLY
+    assert ("PUT", "/groups/{group_id}/panel") in INSTRUCTOR_ONLY
+    assert ("GET", "/check-runs/{check_run_id}/panel") in INSTRUCTOR_ONLY
+    assert ("POST", "/check-runs/{check_run_id}/panel/sheets/{sheet_id}/reopen") in INSTRUCTOR_ONLY
 
 
 def test_every_route_outside_the_instructor_guard_is_listed_on_purpose():

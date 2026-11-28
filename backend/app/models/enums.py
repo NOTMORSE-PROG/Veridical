@@ -18,6 +18,15 @@ class AccountRole(StrEnum):
     panelist = "panelist"
 
 
+class PanelSheetStatus(StrEnum):
+    """A panelist's score sheet for one check (V-103). Only the panelist
+    submits it; only the instructor reopens it."""
+
+    draft = "draft"
+    submitted = "submitted"
+    reopened = "reopened"
+
+
 class CriterionType(StrEnum):
     """F3.1 criterion router: deterministic rule vs AI grading vs (BUG-092)
     not checkable from the document at all."""

@@ -1,0 +1,16 @@
+{
+  "group_not_found": "This group could not be found.",
+  "check_not_found": "This check could not be found, or it is not assigned to your panel.",
+  "sheet_not_found": "This score sheet could not be found.",
+  "panelist_inactive": "A switched-off panelist cannot be added to a panel. Reactivate the account first.",
+  "too_many_panelists": "A group can have at most {max_panelists} panelists.",
+  "level_unknown": "Choose one of this criterion's own levels.",
+  "criterion_not_on_sheet": "This criterion is not on your score sheet.",
+  "reason_required": "Give a reason for choosing a different level from the suggested one.",
+  "reason_too_long": "Keep the reason to {max_chars} characters.",
+  "sheet_changed": "This score sheet changed since you opened it. Reload it and check your entries before saving again.",
+  "sheet_submitted": "This score sheet was submitted and can no longer be changed. Ask the instructor to reopen it if a level needs correcting.",
+  "sheet_incomplete": "Choose or accept a level for every criterion before submitting. {count} still empty.",
+  "sheet_not_submitted": "Only a submitted score sheet can be reopened.",
+  "check_not_finished": "This check has not finished yet. Its score sheets are not available."
+}

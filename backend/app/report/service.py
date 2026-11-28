@@ -75,6 +75,7 @@ from app.models.enums import (
 from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, CheckRunRubric, Flag, ReadinessReport
+from app.panel.comparison import panel_summary_for_run
 from app.pipeline.applied_rubrics import (
     applied_family_ids,
     applied_rubrics,
@@ -721,7 +722,12 @@ async def get_report(session: AsyncSession, check_run_id: int, instructor_id: in
     A run must have finished (`done`) before there's anything real to
     show — never a partial or guessed report."""
     check_run = await _owned_check_run(session, check_run_id, instructor_id)
-    return await report_out_for_check_run(session, check_run)
+    report = await report_out_for_check_run(session, check_run)
+    # Only the owning instructor's report carries the panel's progress, so
+    # the share link and the evidence builders never compute it.
+    manuscript = await session.get(Manuscript, check_run.manuscript_id)
+    summary = await panel_summary_for_run(session, check_run, manuscript, get_settings())
+    return report.model_copy(update={"panel_summary": summary})
 
 
 async def attach_report_figures(

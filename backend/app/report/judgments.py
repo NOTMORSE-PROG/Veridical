@@ -107,6 +107,14 @@ def _choices(criterion: Criterion) -> JudgmentChoices:
         )
 
 
+def criterion_scale(criterion: Criterion) -> list[RubricLevelOut] | None:
+    """The criterion's own levels when they can be read, else None (a
+    pass/fail criterion, or a saved scale that cannot be read). The panel's
+    score sheets use the same reading the instructor's level picker does."""
+    choices = _choices(criterion)
+    return choices.levels if choices.kind == "levelled" else None
+
+
 def _original(
     result: CheckResult, criterion: Criterion | None = None
 ) -> OriginalJudgmentAssessment:

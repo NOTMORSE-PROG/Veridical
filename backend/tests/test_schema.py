@@ -51,6 +51,9 @@ EXPECTED_TABLES = {
     "account_invite",  # V-100 (migration 0054)
     "check_run_rubric",  # V-099 (migration 0051)
     "manuscript_comment",  # V-104 (migration 0057)
+    "panel_assignment",  # V-103 (migration 0058)
+    "panel_sheet",  # V-103 (migration 0058)
+    "panel_sheet_entry",  # V-103 (migration 0058)
 }
 
 

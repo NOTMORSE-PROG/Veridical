@@ -275,6 +275,58 @@ class CommentLimitError(VeridicalError):
     code = "comment_limit_reached"
 
 
+class PanelAssignmentInvalidError(VeridicalError):
+    """A panel list that cannot be saved as sent: a switched-off panelist
+    being added, or more panelists than one group may have. Nothing was
+    saved; `details.panelist_ids` names the accounts concerned."""
+
+    code = "panel_assignment_invalid"
+
+    def __init__(self, message: str, *, reason: str, panelist_ids: list[int]) -> None:
+        super().__init__(message)
+        self.details = {"reason": reason, "panelist_ids": panelist_ids}
+
+
+class PanelEntryInvalidError(VeridicalError):
+    """A score sheet row that cannot be saved as sent: a level the criterion
+    does not have, or a changed level without a reason. `details.field`
+    names the part to fix. Nothing was saved."""
+
+    code = "panel_entry_invalid"
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.details = {"field": field}
+
+
+class PanelSheetIncompleteError(VeridicalError):
+    """Submitting waits until every row has a level the panelist chose or
+    accepted. `details.criterion_ids` lists the empty rows."""
+
+    code = "panel_sheet_incomplete"
+
+    def __init__(self, message: str, criterion_ids: list[int]) -> None:
+        super().__init__(message)
+        self.details = {"criterion_ids": criterion_ids}
+
+
+class PanelSheetChangedError(ConflictError):
+    """The sheet changed since the client loaded it (another tab, or the
+    instructor reopened it). `details.revision` is the current one."""
+
+    code = "panel_sheet_changed"
+
+    def __init__(self, message: str, revision: int) -> None:
+        super().__init__(message)
+        self.details = {"revision": revision}
+
+
+class PanelSheetSubmittedError(ConflictError):
+    """A submitted sheet does not change until the instructor reopens it."""
+
+    code = "panel_sheet_submitted"
+
+
 class SourceReadUnavailableError(VeridicalError):
     """An authorized local source read failed; no assessment was changed."""
 
@@ -317,6 +369,11 @@ HTTP_STATUS: dict[str, int] = {
     "source_read_unavailable": 503,
     "comment_invalid": 422,
     "comment_limit_reached": 409,
+    "panel_assignment_invalid": 422,
+    "panel_entry_invalid": 422,
+    "panel_sheet_incomplete": 422,
+    "panel_sheet_changed": 409,
+    "panel_sheet_submitted": 409,
     # A rubric-decomposition parse that failed schema validation (V-010) —
     # user-actionable (re-review/re-upload); V-011 wraps this in a retry
     # loop so it only ever reaches HTTP after repeated failure.
