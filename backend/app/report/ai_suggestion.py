@@ -1,5 +1,5 @@
-"""The grading call's suggestion for the student, as the instructor report
-shows it (V-102).
+"""The explanation of an automatic level, as the instructor report shows it
+(V-102). Written by `app.checks.explanation` after grading.
 
 The stored suggestion explains the level the AI proposed. When the recorded
 grade is a different level, or the row is still waiting for review, the label
@@ -47,9 +47,28 @@ def _final_level(result: CheckResult, detail: dict[str, Any]) -> str | None:
     return verdict_for_score(float(result.score) if result.score is not None else None)
 
 
+SKIPPED_REASONS = frozenset({"quota", "failed"})
+
+
+def skipped_message(code: str | None) -> str | None:
+    """The sentence that says why explanations are missing, or None."""
+    return _copy().get(f"skipped_{code}") if code in SKIPPED_REASONS else None
+
+
+def project_skipped_reason(detail: dict[str, Any]) -> str | None:
+    """Why a row has no explanation: "quota" (skipped to save calls) or
+    "failed" (the explanation could not be produced); None otherwise,
+    including rows that were never eligible."""
+    if isinstance(detail.get("ai_suggestion"), dict):
+        return None
+    reason = detail.get("ai_suggestion_skipped")
+    return reason if reason in SKIPPED_REASONS else None
+
+
 def project_ai_suggestion(result: CheckResult, detail: dict[str, Any]) -> AiSuggestionOut | None:
-    """None when nothing usable was stored (every row graded before prompt
-    v7, and every row whose suggestion was dropped)."""
+    """None when nothing usable was stored (rows graded before V-102, rows
+    the explanation step skipped or did not cover, and rows whose explanation
+    was dropped by the cleaning rules)."""
     stored = detail.get("ai_suggestion")
     if not isinstance(stored, dict):
         return None

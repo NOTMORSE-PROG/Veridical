@@ -16,6 +16,8 @@ from sqlalchemy.orm import selectinload
 
 from app.archive.service import withdraw_manuscript_if_orphaned
 from app.audit.service import write_audit_event
+from app.checks.explanation import PROMPT_TYPE as EXPLANATION_PROMPT_TYPE
+from app.checks.levels import is_levelled
 from app.checks.router import route_criteria
 from app.config import Settings, get_settings
 from app.errors import ConflictError, NotFoundError, RubricSelectionError
@@ -441,10 +443,14 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
     are graded in batches. The typical figure is a few calls per batch; the
     worst case lets every batch use every call the grading code allows."""
     gradable = paper_criteria(rubric)
-    ai_graded = sum(
-        1
+    semantic_ids = {
+        decision.criterion_id
         for decision in route_criteria(gradable)
         if decision.kind == CheckKind.semantic and not decision.unroutable
+    }
+    ai_graded = len(semantic_ids)
+    explained, explained_worst = _predicted_explanation(
+        sum(1 for c in gradable if c.id in semantic_ids and is_levelled(c)), settings
     )
     size = settings.semantic_batch_max_criteria
     batch_sizes = [min(size, ai_graded - start) for start in range(0, ai_graded, size)]
@@ -466,7 +472,19 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
         presentation_criteria=sum(1 for c in rubric.criteria if is_presentation(c)),
         predicted_grading_calls=len(batch_sizes) * settings.check_run_estimate_calls_per_batch,
         predicted_grading_calls_worst_case=worst,
+        predicted_explanation_calls=explained,
+        predicted_explanation_calls_worst_case=explained_worst,
     )
+
+
+def _predicted_explanation(levelled: int, settings: Settings) -> tuple[int, int]:
+    """(typical, worst case) calls for explaining the automatic levels of
+    `levelled` AI-graded levelled criteria (V-102): one call per batch, plus
+    one retry per batch at worst. Typical assumes every level is decided."""
+    if not settings.level_explanation_enabled or levelled == 0:
+        return 0, 0
+    batches = -(-levelled // settings.level_explanation_batch_max_criteria)
+    return batches, batches * settings.level_explanation_validation_attempts
 
 
 async def remaining_calls_today(
@@ -602,6 +620,10 @@ async def estimate_rerun_calls(
                 .where(
                     AuditLog.check_run_id.in_(run_ids),
                     AuditLog.event_type.in_(_LLM_CALL_EVENT_TYPES),
+                    # Explanation calls are priced on their own below, for
+                    # every rubric, so a measured run never counts them twice.
+                    func.coalesce(AuditLog.payload["prompt_type"].astext, "")
+                    != EXPLANATION_PROMPT_TYPE,
                 )
                 .group_by(AuditLog.check_run_id)
             )
@@ -618,6 +640,8 @@ async def estimate_rerun_calls(
     families = [rubrics_by_id[selected_id].rubric_family_id for selected_id in selected]
     modelled_typical = sum(e.predicted_grading_calls for e in rubric_estimates)
     modelled_worst = sum(e.predicted_grading_calls_worst_case for e in rubric_estimates)
+    explain_typical = sum(e.predicted_explanation_calls for e in rubric_estimates)
+    explain_worst = sum(e.predicted_explanation_calls_worst_case for e in rubric_estimates)
     typical = 0
     worst = 0
     for manuscript_id in manuscript_ids:
@@ -645,6 +669,10 @@ async def estimate_rerun_calls(
             item_worst = max(calls, sum(e.predicted_grading_calls_worst_case for e in seen)) + sum(
                 e.predicted_grading_calls_worst_case for e in new
             )
+        # Every check explains its automatic levels after grading, whether
+        # the grading itself was measured or modelled.
+        item_typical += explain_typical
+        item_worst += explain_worst
         typical += item_typical
         worst += item_worst
         items.append(
@@ -660,7 +688,7 @@ async def estimate_rerun_calls(
     unnamed = not items
     if unnamed:
         # No manuscript priced (the picker before an upload): price one.
-        typical, worst = modelled_typical, modelled_worst
+        typical, worst = modelled_typical + explain_typical, modelled_worst + explain_worst
 
     return RerunEstimateOut(
         items=items,

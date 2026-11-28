@@ -1572,13 +1572,16 @@ async def test_estimate_does_not_price_again_a_rubric_the_measured_check_already
             rubric_ids=[paper[0].id, outcomes[0].id, extra[0].id],
         )
 
-        # The 9 measured calls already cover both rubrics of that check.
-        assert same.predicted_calls_typical == same.predicted_calls == 9
+        # The 9 measured calls already cover both rubrics' grading. Each check
+        # also explains its automatic levels, priced per rubric (V-102).
+        explain = [e.predicted_explanation_calls for e in more.rubrics]
+        assert explain == [1, 1, 1]
+        assert same.predicted_calls_typical == same.predicted_calls == 9 + 2
         assert same.items[0].estimate_basis == "measured"
         assert same.items[0].integrity_checks_included is True
         assert same.integrity_checks_included is True
-        # Only the rubric that check did not apply is added.
-        assert more.predicted_calls_typical == 9 + per_batch
+        # Only the grading of the rubric that check did not apply is added.
+        assert more.predicted_calls_typical == 9 + per_batch + 3
 
 
 async def test_estimate_marks_a_manuscript_without_history_as_modelled_without_integrity_calls(

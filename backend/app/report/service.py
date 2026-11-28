@@ -82,7 +82,7 @@ from app.pipeline.applied_rubrics import (
     applied_rubrics,
     recorded_pass_marks,
 )
-from app.report.ai_suggestion import project_ai_suggestion
+from app.report.ai_suggestion import project_ai_suggestion, project_skipped_reason
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.automatic_grade import clean_caution
 from app.report.citation_recency import recency_summary
@@ -499,6 +499,9 @@ def _to_criterion_result(
         reason_codes=[code for code in detail.get("reason_codes") or [] if isinstance(code, str)]
         or None,
         ai_suggestion=project_ai_suggestion(result, detail)
+        if result.kind == CheckKind.semantic
+        else None,
+        ai_suggestion_skipped_reason=project_skipped_reason(detail)
         if result.kind == CheckKind.semantic
         else None,
     )

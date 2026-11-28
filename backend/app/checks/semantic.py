@@ -21,13 +21,11 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.checks.injection import detect_injection_signal
 from app.checks.levels import level_scale_prompt_fragment, outcome_and_score
 from app.checks.rules.sections import find_section_node, identify_target_section
 from app.checks.schemas import GradeVerdict
 from app.checks.signals import compute_shadow_signals, shadow_signals_as_detail
 from app.checks.source_quality import source_limitation_detail
-from app.checks.suggestion import SuggestionSource, stored_suggestion
 from app.checks.support import (
     adverse_rating,
     apply_support,
@@ -50,9 +48,7 @@ PROMPT_TYPE = "semantic_grading"
 # Its new cache identity cannot reuse the earlier v3 judgment contract.
 # v6 asks for quotations that occur once (headings repeat in the table of
 # contents) and tells an evidence repair why each earlier quotation failed.
-# v7 adds, in the same call, a suggestion per verdict: why this level, what
-# the next level asks for, and a few concrete changes (V-102).
-PROMPT_VERSION = "v7"
+PROMPT_VERSION = "v6"
 _PROMPT_FILE = Path(__file__).parent / "prompts" / f"{PROMPT_TYPE}_{PROMPT_VERSION}.txt"
 _WHOLE_DOCUMENT_KEY = "__whole_document__"
 
@@ -292,13 +288,11 @@ def _build_prompt(
     compare them with a paired test (V-054). `annotator_stance` is empty for
     v1, which has no stance slot — replacing an absent placeholder is a no-op,
     so both versions build correctly from the same call site. The same holds
-    for `repair_note`, which only v6 and later carry, and for the suggestion
-    action count, which only v7 and later carry.
+    for `repair_note`, which only v6 and later carry.
     """
     template = prompt_file_for(prompt_version).read_text(encoding="utf-8")
     return (
         template.replace("{annotator_stance}", annotator_stance)
-        .replace("{max_raise_actions}", str(get_settings().semantic_suggestion_max_raise_actions))
         .replace("{criteria_list}", _criteria_listing(criteria))
         .replace("{context_label}", batch.label)
         .replace("{repair_note}", repair_note)
@@ -330,16 +324,6 @@ def _normalized_layout(
         spans.append((cursor, cursor + len(norm), block))
         cursor += len(norm) + 1  # +1 for the join separator below
     return " ".join(parts), spans
-
-
-def suggestion_source(batch: SemanticBatch) -> SuggestionSource:
-    """The batch's manuscript text in the same normalized, per-scope form
-    quote verification searches, for telling when a suggestion copies it."""
-    scopes = batch.source_scopes if batch.source_scopes is not None else (tuple(batch.blocks),)
-    return SuggestionSource.from_texts(
-        (_normalized_layout(list(scope))[0] for scope in scopes),
-        get_settings().semantic_suggestion_copied_words_min,
-    )
 
 
 def _anchor_at_position(
@@ -751,9 +735,6 @@ class GradedVerdict:
     # "evidence_not_located" or "evidence_already_used" (bookkeeping, not a
     # mismatch with the source).
     escalation_code: str | None = None
-    # The cleaned suggestion that came with this pass's verdict (V-102), kept
-    # only alongside a verified verdict. Advice for the student, not evidence.
-    suggestion: dict[str, Any] | None = None
 
 
 EVIDENCE_NOT_LOCATED = "Could not verify the quoted evidence after a retry."
@@ -794,7 +775,6 @@ def _downgrade_if_claimed(verdict: GradedVerdict, claimed: set[str]) -> GradedVe
             kept_quotes,
             kept_anchors,
             None,
-            suggestion=verdict.suggestion,
         )
     return GradedVerdict(
         verdict.criterion_id,
@@ -1017,13 +997,7 @@ async def grade_batch_verdicts(
             verdict, quotes, anchors = retry_verdict, retry_quotes, retry_anchors
         claimed_quotes.update(_normalize(q) for q in quotes)
         out[criterion.id] = GradedVerdict(
-            criterion.id,
-            verdict.verdict,
-            verdict.reasoning,
-            quotes,
-            anchors,
-            None,
-            suggestion=verdict.suggestion(),
+            criterion.id, verdict.verdict, verdict.reasoning, quotes, anchors, None
         )
     return out
 
@@ -1104,10 +1078,6 @@ async def _grade_batch(
         batch, batch_criteria, llm, check_run_id, anchor_kind, consistency_pass="single"
     )
     shadow_detail = shadow_signals_as_detail(compute_shadow_signals(batch.context_text, settings))
-    # A manuscript that addresses the grader may have steered the advice too,
-    # so its suggestions are not stored (the voting path does the same).
-    injection = detect_injection_signal(batch.context_text)
-    source = suggestion_source(batch)
     candidates = []
     for criterion in batch_criteria:
         g = graded[criterion.id]
@@ -1195,13 +1165,6 @@ async def _grade_batch(
         }
         if level is not None:
             detail["level"] = level.as_detail()
-        suggestion = (
-            None
-            if injection.suspected
-            else stored_suggestion(criterion, g.verdict, g.suggestion, source)
-        )
-        if suggestion is not None:
-            detail["ai_suggestion"] = suggestion
         outcome, detail = apply_support(
             outcome,
             detail,

@@ -404,27 +404,35 @@ class Settings(BaseSettings):
     semantic_grading_response_contract: str = Field(
         default="indexed-item-recovery-v1", pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
     )
-    # The grading call also suggests why a level was given and what would
-    # raise it (V-102). It is advice shown to the instructor, never evidence,
-    # so anything outside these bounds is dropped instead of failing the
-    # verdict (a failed verdict would spend a repair call). The action count
-    # is also written into the prompt.
+    # Bounds for the explanation of an automatic level (why this level, what
+    # would raise it; V-102). It is advice shown to the instructor, never
+    # evidence, so anything outside them is dropped, never retried. The action
+    # count is also written into the explanation prompt.
     semantic_suggestion_max_raise_actions: int = Field(default=3, ge=0, le=10)
     semantic_suggestion_text_max_chars: int = Field(default=600, ge=1)
     semantic_suggestion_action_max_chars: int = Field(default=240, ge=1)
-    # A span in quotation marks at least this long reads as a quotation of
-    # the manuscript; a suggestion carrying one is dropped, because only
-    # evidence_quotes are checked against the source.
+    # A span in quotation marks at least this long reads as a quotation; an
+    # explanation field carrying one is dropped, because only the grade's
+    # evidence quotes are checked against the manuscript.
     semantic_suggestion_quote_min_chars: int = Field(default=12, ge=1)
     # A quoted phrase of at most this many words that does not occur in the
-    # manuscript is a name (a section title, a model), not a quotation.
+    # quotes the explanation was given is a name (a section title), kept.
     semantic_suggestion_quoted_name_max_words: int = Field(default=4, ge=0)
-    # This many consecutive words of the manuscript inside a suggestion is
-    # copied text even without quotation marks, and the field is dropped.
+    # This many consecutive words of those quotes inside a field is copied
+    # text even without quotation marks, and the field is dropped.
     semantic_suggestion_copied_words_min: int = Field(default=8, ge=2)
     # Patterns that drop a suggestion field: quotation delimiters, block-quote
     # markers, scores, percentages and dashes. Empty = packaged default.
     semantic_suggestion_filters_file: Path | None = None
+    # The explanation of each automatic level is its own call after grading
+    # and voting (V-102), one per batch of levelled criteria per rubric, fed
+    # only the verified quotes. It never changes a grade. Skipped when fewer
+    # than LEVEL_EXPLANATION_QUOTA_RESERVE calls are left today, so grading
+    # of later checks keeps priority.
+    level_explanation_enabled: bool = True
+    level_explanation_batch_max_criteria: int = Field(default=20, ge=1)
+    level_explanation_validation_attempts: int = Field(default=2, ge=1, le=2)
+    level_explanation_quota_reserve: int = Field(default=20, ge=0)
 
     # --- Structural check engine (V-016, F3.2) -------------------------------
     # Override the packaged criterion-matching keyword lists / bound-phrase

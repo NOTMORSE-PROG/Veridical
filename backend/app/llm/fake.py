@@ -196,6 +196,26 @@ def _with_real_quotes(response: dict[str, Any], prompt: str) -> dict[str, Any]:
     return {**response, "verdicts": verdicts}
 
 
+_LEVEL_EXPLANATION_PROMPT_TYPE = "level_explanation"
+_TASK_MARKER = "--- TASK JSON ---\n"
+
+
+def _explanations_for_task(response: dict[str, Any], prompt: str) -> dict[str, Any]:
+    """One fixture explanation per requested item, cycling the fixture's
+    templates (one of which leaves every field out), indexed like the task."""
+    templates = response.get("explanations") or []
+    if not templates or _TASK_MARKER not in prompt:
+        return response
+    # The marker is followed by one line saying the task is data, then the JSON.
+    task = json.loads(prompt.split(_TASK_MARKER, 1)[1].split("\n", 1)[1])
+    return {
+        "explanations": [
+            {**templates[position % len(templates)], "index": item["index"]}
+            for position, item in enumerate(task["items"])
+        ]
+    }
+
+
 class FakeLLMClient(LLMClient):
     def __init__(
         self,
@@ -237,6 +257,8 @@ class FakeLLMClient(LLMClient):
         response = json.loads(fixture.read_text(encoding="utf-8"))
         if prompt_type == _SEMANTIC_GRADING_PROMPT_TYPE:
             response = _with_real_quotes(response, prompt)
+        if prompt_type == _LEVEL_EXPLANATION_PROMPT_TYPE:
+            response = _explanations_for_task(response, prompt)
         if prompt_type == "semantic_support":
             task = json.loads(prompt.split("--- TASK JSON ---\n", 1)[1])
             response = {

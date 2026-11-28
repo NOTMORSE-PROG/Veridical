@@ -1,0 +1,22 @@
+{
+  "explanations": [
+    {
+      "index": 0,
+      "level_rationale": "The quoted passages show the main point this level's descriptor asks for.",
+      "next_level_gap": "The next level also asks for the point to be developed with supporting detail, which the quoted passages do not show.",
+      "raise_actions": [
+        "Add a paragraph that develops this point with a concrete example.",
+        "Link the discussion back to the study's stated objectives."
+      ]
+    },
+    {
+      "index": 1,
+      "level_rationale": "The quoted passages meet the descriptor of this level in part.",
+      "next_level_gap": "The next level asks for this to be shown throughout, and the quoted passages show it in one place.",
+      "raise_actions": ["Apply the same treatment to the remaining chapters."]
+    },
+    {
+      "index": 2
+    }
+  ]
+}

@@ -5,22 +5,17 @@
       "verdict": "pass",
       "fake_level": "highest",
       "reasoning": "The document clearly and directly satisfies this criterion.",
-      "evidence_quotes": ["This is a test sentence used as evidence."],
-      "level_rationale": "The quoted passage meets the descriptor of this level in full.",
-      "next_level_gap": null,
-      "raise_actions": []
+      "evidence_quotes": [
+        "This is a test sentence used as evidence."
+      ]
     },
     {
       "index": 1,
       "verdict": "partial",
       "fake_level": "middle",
       "reasoning": "The document partially addresses this criterion, with notable gaps.",
-      "evidence_quotes": ["This is a second test sentence used as evidence."],
-      "level_rationale": "The quoted passage meets the main part of this level's descriptor.",
-      "next_level_gap": "The next level also asks for this point to be developed with supporting detail, which the passage does not yet show.",
-      "raise_actions": [
-        "Add a paragraph that develops this point with a concrete example.",
-        "Link the discussion back to the study's stated objectives."
+      "evidence_quotes": [
+        "This is a second test sentence used as evidence."
       ]
     },
     {
@@ -28,7 +23,9 @@
       "verdict": "fail",
       "fake_level": "lowest",
       "reasoning": "The document does not address this criterion.",
-      "evidence_quotes": ["This is a third test sentence used as evidence."]
+      "evidence_quotes": [
+        "This is a third test sentence used as evidence."
+      ]
     }
   ]
 }

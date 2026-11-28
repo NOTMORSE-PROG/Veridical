@@ -70,7 +70,8 @@ class ResolutionOut(BaseModel):
 
 
 class AiSuggestionOut(BaseModel):
-    """V-102: the grading call's suggestion for the student. Instructor
+    """V-102: the explanation of an automatic level, written after grading
+    from the grade's verified quotes and the level descriptors. Instructor
     report only: it is not on the public share link or in the PDF export.
     `for_level` is the level the suggestion explains, which is the AI's own
     proposal; `proposed_only` is true when the recorded grade is a different
@@ -148,9 +149,13 @@ class CriterionResultOut(BaseModel):
     # AI-decided row (as agreeing_passes is), empty once the instructor
     # sets the grade.
     votes: list[str | None] | None = None
-    # Why the AI chose its level and what would raise it (V-102). None when
-    # the grading call gave no usable suggestion or predates prompt v7.
+    # Why the AI chose its level and what would raise it (V-102), written by
+    # the explanation step after grading. None when there is none.
     ai_suggestion: AiSuggestionOut | None = None
+    # Why `ai_suggestion` is missing: "quota" (skipped to save today's AI
+    # calls) or "failed" (the explanation could not be written). None when an
+    # explanation is shown or the row was never eligible for one.
+    ai_suggestion_skipped_reason: Literal["quota", "failed"] | None = None
 
 
 COVERAGE_REASONS = frozenset(

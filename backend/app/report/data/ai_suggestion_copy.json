@@ -1,5 +1,7 @@
 {
-  "_readme": "Labels shown beside the grading call's suggestion for the student (V-102). Plain words, no dashes. 'label' when the recorded grade is the level the suggestion explains; 'label_proposed_only' when the recorded grade is a different level or the row is waiting for review, so the suggestion explains only the level the AI proposed. Both say the text was not checked against the manuscript: it comes from the grading pass even where the on-screen reasoning is the quote check's.",
+  "_readme": "Wording for the explanation of an automatic level (V-102). Plain words, no dashes. 'label' when the recorded grade is the level the explanation covers; 'label_proposed_only' when the recorded grade is a different level or the row is waiting for review, so it explains only the level the AI proposed. Both say the text was not checked against the manuscript: it is written from the grade's quotes and the level descriptors, after grading. 'skipped_quota' and 'skipped_failed' say why a row has none; the check's stage record carries the same sentence.",
   "label": "Suggestion from automatic grading. Not checked against the manuscript and not part of the grade.",
-  "label_proposed_only": "Suggestion from automatic grading for the level it proposed, not for the recorded grade. Not checked against the manuscript and not part of the grade."
+  "label_proposed_only": "Suggestion from automatic grading for the level it proposed, not for the recorded grade. Not checked against the manuscript and not part of the grade.",
+  "skipped_quota": "No explanation of the automatic level: skipped to save AI calls for today.",
+  "skipped_failed": "No explanation of the automatic level: it could not be written this time. The grade is not affected."
 }
