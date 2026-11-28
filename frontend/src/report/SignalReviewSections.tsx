@@ -1108,6 +1108,9 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
       {!selectedView && sharedReason && <Alert title="Shared review reason" tone="warning"><p id={sharedReasonId}>{sharedReason}</p></Alert>}
       {selectedView ? selectedItem && !accessUnavailable
         ? <SignalResolutionCard key={`${checkRunId}-${selectedItem.check_result_id}`} item={selectedItem} checkRunId={checkRunId} sourceTarget={sourceTarget} onOpenSource={onOpenSource} onOpenEvidenceSource={onOpenEvidenceSource} currentItems={!isPending && !isError && fetchStatus === "idle"} />
+        // Right after a save, the receipt above already says what was saved and
+        // offers the way on; the same criterion is not described a second time.
+        : completion?.result.criterion_id === selectedId ? null
         : !isPending && fetchStatus === "idle" && !isError && <div className="signal-attached-flow" role="status">
           <h3 tabIndex={-1}>{selectedRecord ? selectedRecord.text : "Criterion not available"}</h3>
           <p>{selectedRecord ? "This criterion is no longer unresolved. Review its recorded outcome before making another judgment." : "That criterion is not in this report’s unresolved review list. Choose a criterion from the list."}</p>
