@@ -2380,3 +2380,9 @@ export interface CommentUpdateIn {
 export interface ServiceHealthOut {
   fake_llm?: boolean;
 }
+
+export interface CriterionResultOut {
+  /** Why no level explanation exists for this row, when the explanation
+   * step skipped it: to save AI calls ("quota") or after no usable answer. */
+  ai_suggestion_skipped_reason?: "quota" | "failed" | null;
+}

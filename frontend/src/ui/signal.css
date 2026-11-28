@@ -8582,8 +8582,19 @@
     padding: var(--signal-space-3);
   }
 
+  /* The rail scrolls up and down only if it must, never sideways. */
   .signal-sidenav--rail .signal-sidenav__nav {
+    overflow-x: hidden;
     padding-inline: var(--signal-space-1);
+    padding-block: var(--signal-space-1);
+  }
+
+  .signal-sidenav--rail .signal-sidenav__section--pinned {
+    padding-block-start: var(--signal-space-2);
+  }
+
+  .signal-sidenav--rail .signal-sidenav__rule {
+    margin-block: var(--signal-space-1);
   }
 
   .signal-sidenav__nav ul {
@@ -8671,18 +8682,22 @@
   }
 
   .signal-sidenav--rail .signal-sidenav__item {
-    min-block-size: var(--signal-workspace-header-compact-height);
+    min-block-size: var(--signal-control-height);
     flex-direction: column;
     justify-content: center;
-    gap: var(--signal-space-1);
-    padding-inline: var(--signal-space-1);
+    gap: 0;
+    padding: var(--signal-space-1);
   }
 
+  /* Short labels wrap inside the rail instead of widening it. */
   .signal-sidenav--rail .signal-sidenav__label {
     max-inline-size: 100%;
     flex: none;
     font-size: var(--signal-type-meta);
+    line-height: var(--signal-line-meta);
     text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .signal-sidenav--rail .signal-sidenav__icon .signal-count-badge {
@@ -8701,7 +8716,7 @@
 
   .signal-sidenav--rail .signal-sidenav__status {
     justify-items: center;
-    padding: var(--signal-space-3) var(--signal-space-2);
+    padding: var(--signal-space-2);
   }
 
   .signal-sidenav__test {
@@ -10322,8 +10337,14 @@
     background: var(--color-signal-surface);
   }
 
+  /* Five tabs (four review views and Comments) fit one row of the review
+     pane at 1440; narrower panes wrap them, Comments staying at the end. */
+  .signal-workspace-tabs .signal-tabs {
+    gap: 0;
+  }
+
   .signal-workspace-tabs .signal-tabs__tab {
-    padding-inline: var(--signal-space-3);
+    padding-inline: var(--signal-space-2);
   }
 
   .signal-workspace-tabs[data-pinned="false"] {
@@ -11590,6 +11611,42 @@
   }
   .signal-copy-field .signal-input {
     flex: 1 1 var(--signal-review-inspector-min);
+  }
+  /* Wraps only after "@" or a dot, where the address has a word break. */
+  .signal-email-text {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .signal-panel-home__earlier {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-weight: var(--signal-weight-medium);
+  }
+  .signal-panel-home__earlier li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+    align-items: center;
+  }
+  .signal-score-sheet__blockers {
+    display: grid;
+    gap: var(--signal-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-score-sheet__points {
+    display: grid;
+    gap: var(--signal-space-1);
+  }
+  .signal-score-sheet__points p {
+    margin: 0;
+  }
+  .signal-ai-suggestion-skipped {
+    margin-block-start: var(--signal-space-3);
   }
   .signal-copy-field__status {
     margin: 0;

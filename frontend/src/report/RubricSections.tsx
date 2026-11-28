@@ -139,7 +139,7 @@ function SectionCriteria({ section }: { section: RubricSection }) {
               <th scope="row" className="signal-points-table__criterion">
                 <span>{row.text}</span>
                 <span className="signal-field-hint">{recordedBy(row)}</span>
-                <AiSuggestionDisclosure suggestion={row.ai_suggestion} level={row.level} criterionText={row.text} />
+                <AiSuggestionDisclosure suggestion={row.ai_suggestion} skippedReason={row.ai_suggestion_skipped_reason} level={row.level} criterionText={row.text} />
               </th>
               <td>{levelText(row)}</td>
               <td>{row.level ? `${formatPoints(row.level.points)} of ${formatPoints(row.level.max_points)}` : "No points"}</td>
