@@ -727,10 +727,7 @@ async def judge_pairs(
             item.verdict = PairVerdict(
                 index=0,
                 verdict="cannot_determine",
-                reasoning=(
-                    "The selected statements name different releases, versions or phases. "
-                    "The selected result does not establish attainment for the intended phase."
-                ),
+                reasoning=cues.phase_guard_reason,
                 reported_attainment="unknown",
                 context_basis="unknown",
             )

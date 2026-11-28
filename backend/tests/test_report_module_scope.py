@@ -610,3 +610,57 @@ def test_a_badly_saved_count_shows_as_zero_and_never_breaks_the_link(bad):
     [out] = public_coverage([status])
     assert out.n_citation_links_unchecked == 0 and out.n_images_unchecked == 0
     assert out.n_tables_unchecked == 8 and out.pages_not_read == [12, 13, 14]
+
+
+def _shared_undecided(reasons):
+    from app.report.module_scope import public_modules
+
+    pairs = [
+        {
+            "intent_text": f"Objective {number}.",
+            "intent_anchor": "p. 2",
+            "outcome_text": f"Result {number}.",
+            "outcome_anchor": "p. 9",
+            "reason": reason,
+        }
+        for number, reason in enumerate(reasons, start=1)
+    ]
+    rows = [
+        SimpleNamespace(
+            kind=CheckKind.internal_agreement,
+            criterion_id=None,
+            outcome=ResultOutcome.escalated,
+            detail={
+                "undetermined": {"count": len(pairs), "compared_count": len(pairs), "pairs": pairs}
+            },
+        )
+    ]
+    [shared] = [
+        m
+        for m in public_modules(integrity_modules(rows, set()))
+        if m.check_kind == "internal_agreement"
+    ]
+    return shared
+
+
+def test_a_shared_pair_keeps_a_fixed_reason_from_the_check_data():
+    from app.checks.agreement.cues import load_cues
+
+    cues = load_cues()
+    label = cues.source_explanation_policy["label"]
+    shared = _shared_undecided([cues.phase_guard_reason, label, None])
+    assert [pair.reason for pair in shared.undetermined.pairs] == [
+        cues.phase_guard_reason,
+        label,
+        None,
+    ]
+    assert shared.undetermined.pairs[0].intent_text == "Objective 1."
+
+
+def test_a_shared_pair_never_carries_the_model_reasoning():
+    from app.report.agreement_scope import agreement_scope_copy
+
+    shared = _shared_undecided(["PRIVATE_MODEL_REASONING about the pair."])
+    withheld = agreement_scope_copy()["undecided_reason_withheld"]
+    assert shared.undetermined.pairs[0].reason == withheld
+    assert "PRIVATE_MODEL_REASONING" not in shared.model_dump_json()

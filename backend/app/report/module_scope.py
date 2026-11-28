@@ -5,9 +5,12 @@ from collections import Counter
 
 from pydantic import ValidationError
 
+from app.checks.agreement.cues import load_cues
 from app.checks.agreement.sections import NOT_OWN_RESULTS
+from app.config import get_settings
 from app.models.enums import CheckKind, ResultOutcome
 from app.models.run import CheckResult
+from app.report.agreement_scope import agreement_scope_copy
 from app.report.schemas import (
     COVERAGE_REASONS,
     AgreementScopeOut,
@@ -252,8 +255,10 @@ def _skipped(detail: dict) -> int | None:
 
 
 def module_states(modules: list[IntegrityModuleOut]) -> list[IntegrityModuleOut]:
-    """Each check's state and coverage code only: what a shared link may show
-    when it holds no saved detail of its own. No counts, pairs or statements."""
+    """Each check's state and coverage code only: what a shared link's report
+    shows when it holds no saved detail of its own. No counts, pairs or
+    statements. (The live evidence manifest still lists every quotation with
+    its page, findings and undecided pairs alike; this screen has none to show.)"""
     return [
         IntegrityModuleOut(
             check_kind=module.check_kind,
@@ -265,20 +270,48 @@ def module_states(modules: list[IntegrityModuleOut]) -> list[IntegrityModuleOut]
 
 
 def public_modules(modules: list[IntegrityModuleOut]) -> list[IntegrityModuleOut]:
-    """Shared (adviser) copies keep the agreement counts but not the quoted
-    statements or their locations."""
-    return [
-        module.model_copy(
-            update={
-                "agreement_scope": module.agreement_scope.model_copy(
-                    update={"set_aside": [], "objectives_set_aside": []}
-                )
-            }
+    """Shared (adviser) copies keep the agreement counts and the undecided
+    pairs' statements, but not the set-aside statements or their locations.
+    An undecided pair's saved reason crosses only when it is one of the check's
+    fixed labels; the model's own reasoning is unreviewed working text the
+    instructor never chose to share, so the adviser sees a fixed line instead."""
+    return [_public_module(module) for module in modules]
+
+
+def _public_module(module: IntegrityModuleOut) -> IntegrityModuleOut:
+    update = {}
+    if module.agreement_scope is not None:
+        update["agreement_scope"] = module.agreement_scope.model_copy(
+            update={"set_aside": [], "objectives_set_aside": []}
         )
-        if module.agreement_scope is not None
-        else module
-        for module in modules
-    ]
+    if module.undetermined is not None:
+        fixed = _fixed_pair_reasons()
+        pairs = [
+            pair.model_copy(update={"reason": _shareable_pair_reason(pair.reason, fixed)})
+            for pair in module.undetermined.pairs
+        ]
+        update["undetermined"] = module.undetermined.model_copy(update={"pairs": pairs})
+    return module.model_copy(update=update) if update else module
+
+
+def _shareable_pair_reason(reason: str | None, fixed: frozenset[str]) -> str | None:
+    if reason is None:
+        return None
+    if reason in fixed:
+        return reason
+    return agreement_scope_copy()["undecided_reason_withheld"]
+
+
+def _fixed_pair_reasons() -> frozenset[str]:
+    """The reasons the agreement check saves from its own data rather than
+    from the model: the different-phase guard and the source-explanation
+    label. Read from the cue file the check itself uses, so a label changed
+    there is never shared under an old spelling."""
+    cues = load_cues(get_settings().agreement_cues_file)
+    label = cues.source_explanation_policy.get("label")
+    return frozenset(
+        value for value in (cues.phase_guard_reason, label) if isinstance(value, str) and value
+    )
 
 
 def _known_reason(reason: str | None) -> str | None:
