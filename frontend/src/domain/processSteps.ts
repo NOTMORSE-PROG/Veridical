@@ -17,6 +17,9 @@ export interface ProcessStep {
   href?: string;
   // The step stopped on a failure the status line names.
   problem?: boolean;
+  // A few words kept beside the label where no status line is drawn (the
+  // compact header row), so the Panel step reads the same everywhere.
+  brief?: string;
 }
 
 export const PROCESS_STEP_LABELS: Record<ProcessStepId, string> = {
@@ -54,7 +57,13 @@ export const PROCESS_COPY = {
   cancelled: "Cancelled",
   criteria: (count: number) => count === 1 ? "1 criterion needs you" : `${count} criteria need you`,
   findings: (count: number) => count === 1 ? "1 finding to look at" : `${count} findings to look at`,
-  sheets: (submitted: number, assigned: number) => `${submitted} of ${assigned} sheets submitted`,
+  // The Panel step's own words, the same on every screen that shows it.
+  noPanel: "No panel yet",
+  sheetsWaiting: (submitted: number, assigned: number) => `Waiting for sheets (${submitted} of ${assigned} in)`,
+  sheetsBrief: (submitted: number, assigned: number) => `${submitted} of ${assigned} in`,
+  noPanelBrief: "no panel yet",
+  allSheetsBrief: "all in",
+  allSheetsIn: "All sheets in",
   recordDecision: "Record your decision",
 } as const;
 
@@ -66,7 +75,8 @@ export interface ProcessFacts {
   // never read as zero.
   review: { pendingCriteria?: number; openFindings?: number; href?: string };
   // Null when no panelist is assigned to the group: the step does not apply.
-  panel: { assigned: number; submitted: number; href?: string } | null;
+  // Undefined while that is not known yet (no report to read it from).
+  panel: { assigned: number; submitted: number; href?: string } | null | undefined;
   result: { decision: Decision | null; href?: string };
 }
 
@@ -88,7 +98,7 @@ export function buildProcessSteps(facts: ProcessFacts): ProcessStep[] {
     manuscript: facts.manuscript.state === "ready" && facts.manuscript.groupConfirmed !== false,
     check: checkDone,
     review: reviewDone,
-    panel: facts.panel !== null && facts.panel.assigned > 0 && facts.panel.submitted >= facts.panel.assigned,
+    panel: Boolean(facts.panel && facts.panel.assigned > 0 && facts.panel.submitted >= facts.panel.assigned),
     result: facts.result.decision !== null,
   };
   const applies = (id: ProcessStepId) => id !== "panel" || facts.panel !== null;
@@ -108,7 +118,7 @@ export function buildProcessSteps(facts: ProcessFacts): ProcessStep[] {
       if (facts.review.openFindings) return { status: PROCESS_COPY.findings(facts.review.openFindings) };
       return {};
     }
-    if (id === "panel" && facts.panel) return { status: PROCESS_COPY.sheets(facts.panel.submitted, facts.panel.assigned) };
+    if (id === "panel") return { status: facts.panel ? PROCESS_COPY.sheetsWaiting(facts.panel.submitted, facts.panel.assigned) : PROCESS_STATE_WORDS.waiting };
     return { status: PROCESS_COPY.recordDecision };
   }
 
@@ -121,16 +131,26 @@ export function buildProcessSteps(facts: ProcessFacts): ProcessStep[] {
     result: facts.result.href,
   };
 
+  // The Panel step says how many sheets are in whether it is current or
+  // still waiting behind review, so no screen shows a bare "Waiting" for it.
+  const panelWaiting = facts.panel && facts.panel.assigned > 0
+    ? PROCESS_COPY.sheetsWaiting(facts.panel.submitted, facts.panel.assigned) : PROCESS_STATE_WORDS.waiting;
+
+  const panelBrief = facts.panel === null ? PROCESS_COPY.noPanelBrief
+    : facts.panel && facts.panel.assigned > 0
+      ? done.panel ? PROCESS_COPY.allSheetsBrief : PROCESS_COPY.sheetsBrief(facts.panel.submitted, facts.panel.assigned)
+      : undefined;
+
   return PROCESS_STEP_ORDER.map((id) => {
-    const base = { id, label: PROCESS_STEP_LABELS[id], href: hrefs[id] };
-    if (!applies(id)) return { ...base, href: undefined, state: "not_needed" as const, status: PROCESS_STATE_WORDS.not_needed };
+    const base = { id, label: PROCESS_STEP_LABELS[id], href: hrefs[id], ...(id === "panel" && panelBrief ? { brief: panelBrief } : {}) };
+    if (!applies(id)) return { ...base, href: undefined, state: "not_needed" as const, status: id === "panel" ? PROCESS_COPY.noPanel : PROCESS_STATE_WORDS.not_needed };
     if (done[id]) {
       const status = id === "result" && facts.result.decision
-        ? DECISION_LABEL[facts.result.decision] : PROCESS_STATE_WORDS.done;
+        ? DECISION_LABEL[facts.result.decision] : id === "panel" ? PROCESS_COPY.allSheetsIn : PROCESS_STATE_WORDS.done;
       return { ...base, state: "done" as const, status };
     }
     if (id === currentId) return { ...base, state: "current" as const, ...currentLine(id) };
-    return { ...base, state: "waiting" as const, status: PROCESS_STATE_WORDS.waiting };
+    return { ...base, state: "waiting" as const, status: id === "panel" ? panelWaiting : PROCESS_STATE_WORDS.waiting };
   });
 }
 
@@ -142,10 +162,10 @@ export function processPosition(steps: readonly ProcessStep[]): { index: number;
   return { index: index + 1, step: steps[index] };
 }
 
-/** The Panel step's facts from a report's panel summary. Without anyone on
- * the group's panel the step does not apply ("Not needed"); otherwise it
- * waits, then is current with "a of b sheets submitted", then is done once
- * every assigned panelist has submitted. */
+/** The Panel step's facts from a report's panel summary, the one source for
+ * every screen. Nobody on the group's panel: "No panel yet". Sheets out:
+ * "Waiting for sheets (a of b in)", whether or not review is finished. All
+ * submitted: "All sheets in". */
 export function panelProcessFacts(summary: PanelSummaryOut | null | undefined, checkRunId: number): ProcessFacts["panel"] {
   if (!summary || summary.assigned <= 0) return null;
   return { assigned: summary.assigned, submitted: summary.submitted, href: `/panel/checks/${checkRunId}` };

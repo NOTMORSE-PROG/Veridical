@@ -572,17 +572,29 @@ describe("stopped stage receipts", () => {
 describe("check progress in the manuscript's process", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows where the manuscript stands, with Check current while it runs and Panel not needed", async () => {
+  it("shows where the manuscript stands, with Check current while it runs and the Panel step waiting", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5": RUNNING }));
     renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
     const process = await screen.findByRole("navigation", { name: "Process for this manuscript" });
     const steps = within(process).getAllByRole("listitem");
-    expect(steps.map((step) => step.getAttribute("data-state"))).toEqual(["done", "done", "current", "waiting", "not_needed", "waiting"]);
+    // Who sits on the panel is read from the finished check's report, so a
+    // running check says nothing about it yet.
+    expect(steps.map((step) => step.getAttribute("data-state"))).toEqual(["done", "done", "current", "waiting", "waiting", "waiting"]);
     expect(steps[2]).toHaveTextContent("Running");
     // A step with nowhere to go yet is text, never a broken link.
     expect(within(steps[3]).queryByRole("link")).toBeNull();
     expect(within(steps[4]).queryByRole("link")).toBeNull();
-    expect(steps[4]).toHaveTextContent("Not needed");
+    expect(steps[4]).toHaveTextContent("Waiting");
+  });
+
+  it("states the Panel step from the finished check's report, as the report does", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/check-runs/5": DONE,
+      "/check-runs/5/report": { check_run_id: 5, decision: null, panel_summary: { assigned: 3, submitted: 2, drafts: 1, sections: [] } },
+    }));
+    renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
+    const process = await screen.findByRole("navigation", { name: "Process for this manuscript" });
+    await waitFor(() => expect(within(process).getAllByRole("listitem")[4]).toHaveTextContent("Waiting for sheets (2 of 3 in)"));
   });
 
   it("makes Review the current step with a link once the check is done", async () => {

@@ -48,6 +48,7 @@ function StepList({ steps, showStatus, vertical = false }: { steps: readonly Pro
             <span className="signal-process-stepper__label">
               <span className="signal-visually-hidden">{PROCESS_COPY.stepName(index + 1, steps.length)}, </span>
               {step.label}
+              {!showStatus && step.brief && <span className="signal-process-stepper__brief"> ({step.brief})</span>}
               {/* The state is spoken even where no status line is drawn. */}
               {(!showStatus || !step.status) && <span className="signal-visually-hidden">, {stateWord(step)}</span>}
             </span>
