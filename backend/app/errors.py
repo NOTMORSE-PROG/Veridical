@@ -263,6 +263,62 @@ class SourceReadUnavailableError(VeridicalError):
     code = "source_read_unavailable"
 
 
+class StudentOutcomesInvalidError(VeridicalError):
+    """A Student Outcome list (typed in or imported) that cannot be saved as
+    sent. `details.errors` lists every problem found, one object each with
+    `row` (1-based; the file line for a CSV, the item for JSON; null for a
+    problem with the whole file), `field` and `message`. Nothing was saved."""
+
+    code = "invalid_student_outcomes"
+
+    def __init__(self, message: str, errors: list[dict]) -> None:
+        super().__init__(message)
+        self.details = {"errors": errors}
+
+
+class StudentOutcomeImportFormatError(VeridicalError):
+    """An import that is neither CSV nor JSON. Nothing was read."""
+
+    code = "unsupported_import_format"
+
+
+class StudentOutcomeInUseError(ConflictError):
+    """Removing these outcomes would remove criterion tags. Sent again with
+    `force=true`, the tags are removed and the answer says how many.
+    `details` names the outcomes and the number of tags."""
+
+    code = "student_outcome_in_use"
+
+    def __init__(self, message: str, *, outcome_ids: list[int], tag_count: int) -> None:
+        super().__init__(message)
+        self.details = {"outcome_ids": outcome_ids, "tag_count": tag_count}
+
+
+class StudentOutcomeInReportUseError(ConflictError):
+    """These outcomes tag criteria of a format version a check already
+    applied. Removing them would change what finished reports show, so it is
+    refused even with `force`."""
+
+    code = "student_outcome_in_report_use"
+
+    def __init__(self, message: str, *, outcome_ids: list[int]) -> None:
+        super().__init__(message)
+        self.details = {"outcome_ids": outcome_ids}
+
+
+class InvalidOutcomeTagsError(VeridicalError):
+    """Criterion tags that cannot be saved: an outcome that is not in one of
+    the caller's sets (unknown and someone else's read the same), or one
+    from a set tied to a different program than the format. Nothing was
+    saved. `details` names the outcome ids and the reason."""
+
+    code = "invalid_outcome_tags"
+
+    def __init__(self, message: str, *, outcome_ids: list[int], reason: str) -> None:
+        super().__init__(message)
+        self.details = {"outcome_ids": outcome_ids, "reason": reason}
+
+
 # HTTP mapping for the one exception handler (main.py). Codes absent here
 # are result STATES (not_applicable, unverifiable) that must never be
 # raised to HTTP; if one ever is, the handler still answers with the
@@ -297,6 +353,11 @@ HTTP_STATUS: dict[str, int] = {
     "stat_correction_invalid": 422,
     "stat_correction_unavailable": 409,
     "source_read_unavailable": 503,
+    "invalid_student_outcomes": 422,
+    "unsupported_import_format": 415,
+    "student_outcome_in_use": 409,
+    "student_outcome_in_report_use": 409,
+    "invalid_outcome_tags": 422,
     # A rubric-decomposition parse that failed schema validation (V-010) —
     # user-actionable (re-review/re-upload); V-011 wraps this in a retry
     # loop so it only ever reaches HTTP after repeated failure.

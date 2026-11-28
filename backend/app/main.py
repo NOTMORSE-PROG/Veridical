@@ -80,6 +80,7 @@ from app.share.router import (
 from app.share.router import (
     router as share_router,
 )
+from app.so.router import router as so_router
 
 _ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 _PRIVATE_DOCUMENT_CACHE_CONTROL = "private, no-store"
@@ -257,6 +258,7 @@ app.include_router(report_router)
 app.include_router(rubric_router)
 app.include_router(settings_router)
 app.include_router(share_router)
+app.include_router(so_router)
 
 hide_invite_tokens_in_access_log(PUBLIC_INVITE_PATH_PREFIX)
 

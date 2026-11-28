@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.db import DbInt, DbText
+from app.so.schemas import CriterionOutcomeOut
 
 
 class LevelSource(BaseModel):
@@ -116,6 +117,9 @@ class CriterionOut(BaseModel):
     # V-099: "presentation" criteria are graded by people at the defense and
     # are never graded automatically.
     scope: Literal["paper", "presentation"] = "paper"
+    # V-101: the Student Outcomes this criterion counts toward, in set and
+    # outcome order. Empty when it is untagged.
+    student_outcomes: list[CriterionOutcomeOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -304,6 +308,10 @@ class CriterionIn(BaseModel):
     # added by hand starts as "paper"), so a client that does not know the
     # field never resets a presentation criterion.
     scope: Literal["paper", "presentation"] | None = None
+    # V-101: the Student Outcomes this criterion counts toward. Omitted keeps
+    # the tags it has (same rule as `scope`); a list, even an empty one,
+    # replaces them. Repeated ids are kept once.
+    so_outcome_ids: list[DbInt] | None = None
 
     @field_validator("text")
     @classmethod
@@ -312,6 +320,19 @@ class CriterionIn(BaseModel):
         if not stripped:
             raise ValueError("criterion text must not be blank")
         return stripped
+
+    @field_validator("so_outcome_ids")
+    @classmethod
+    def _bounded_tags(cls, value: list[int] | None) -> list[int] | None:
+        from app.config import get_settings
+
+        if value is None:
+            return None
+        unique = list(dict.fromkeys(value))
+        limit = get_settings().so_criterion_max_tags
+        if len(unique) > limit:
+            raise ValueError(f"a criterion can count toward at most {limit} outcomes")
+        return unique
 
 
 class SetRubricFamilyProgramRequest(BaseModel):

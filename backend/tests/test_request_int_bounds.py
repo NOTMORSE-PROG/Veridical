@@ -223,12 +223,23 @@ def test_every_body_integer_outside_bigint_is_refused(client, operation, trail):
     # Exact, unlike the float-rounded OpenAPI bounds: a field bounded at
     # 2**63 + 1000 would pass the schema walk but fail here.
     method, url = _route_url(operation)
-    response = client.request(
-        method,
-        url,
-        json=_body_with(trail, BIGINT_MAX + 1),
-        headers={"X-Veridical-Expected-Instructor": str(INSTRUCTOR_ID)},
-    )
+    headers = {"X-Veridical-Expected-Instructor": str(INSTRUCTOR_ID)}
+    path = operation.split(" ", 1)[1]
+    content = app.openapi()["paths"][path][method.lower()]["requestBody"]["content"]
+    if "multipart/form-data" in content:
+        # A form field is checked like a JSON one, so send it as a form,
+        # with a placeholder for any required file part.
+        response = client.request(
+            method,
+            url,
+            data={trail.split(".")[-1]: str(BIGINT_MAX + 1)},
+            files={"file": ("probe.csv", b"code,title\n", "text/csv")},
+            headers=headers,
+        )
+    else:
+        response = client.request(
+            method, url, json=_body_with(trail, BIGINT_MAX + 1), headers=headers
+        )
 
     assert response.status_code == 422, response.text
     wanted = ["body", *_loc_for(trail)]

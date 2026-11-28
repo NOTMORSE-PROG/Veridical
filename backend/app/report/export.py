@@ -76,6 +76,7 @@ from app.report.schemas import (
     PageEvidenceImageOut,
     ReportExportData,
 )
+from app.report.so_rollup import rollup_notes, so_rollup_copy
 from app.report.source_coverage import project_source_coverage
 from app.report.source_inventory import NativeSourceNote, group_native_source_notes
 from app.report.source_location import display_anchor as _display_anchor
@@ -1302,6 +1303,98 @@ def _merged_images_line(merged: int, pieces: int) -> str:
     )
 
 
+def _so_rollup_flowables(report, styles: dict[str, ParagraphStyle], width: float) -> list:
+    """The Student Outcome roll-up as a table: one row per outcome, with the
+    points, whose grades they are, and how many criteria count. Suggested
+    points carry their label in the row itself, so the number is never read
+    without it."""
+    if not report.so_rollup:
+        return []
+    copy = so_rollup_copy()
+    cell = styles["caption"]
+    head = styles["caption_bold"]
+    rows = [
+        [
+            Paragraph(escape(copy[key]), head)
+            for key in (
+                "column_outcome",
+                "column_points",
+                "column_rating",
+                "column_basis",
+                "column_criteria",
+                "column_rubrics",
+            )
+        ]
+    ]
+    pending = []
+    for row in report.so_rollup:
+        has_points = row.max_points is not None
+        rows.append(
+            [
+                Paragraph(f"<b>{escape(row.code)}</b> {escape(row.title)}", cell),
+                Paragraph(
+                    escape(
+                        f"{row.achieved_points:g}/{row.max_points:g}"
+                        if has_points
+                        else copy["no_points_scale"]
+                    ),
+                    cell,
+                ),
+                Paragraph(escape(f"{row.rating_percent}%" if has_points else ""), cell),
+                Paragraph(escape(row.rating_basis_label or ""), cell),
+                Paragraph(
+                    escape(
+                        copy["criteria_cell"].format(
+                            n_decided=row.n_decided,
+                            n_levelled=row.n_levelled,
+                            n_criteria=row.n_criteria,
+                        )
+                    ),
+                    cell,
+                ),
+                Paragraph(escape("; ".join(r.title for r in row.contributing_rubrics)), cell),
+            ]
+        )
+        if row.pending_presentation_points > 0:
+            pending.append(
+                copy["presentation_pending"].format(
+                    code=row.code, points=f"{row.pending_presentation_points:g}"
+                )
+            )
+    table = Table(
+        rows,
+        colWidths=[width * share for share in (0.27, 0.11, 0.09, 0.22, 0.15, 0.16)],
+        repeatRows=1,
+        splitInRow=1,
+        hAlign="LEFT",
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 0.5, _RULE),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.25, _RULE),
+                ("BACKGROUND", (0, 0), (-1, 0), _ZEBRA),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]
+        )
+    )
+    flowables: list = [
+        Spacer(1, 8),
+        Paragraph(escape(copy["heading"]), styles["body_bold"]),
+        Paragraph(escape(copy["intro"]), styles["caption"]),
+        Spacer(1, 4),
+        table,
+    ]
+    for note in pending + rollup_notes(report):
+        flowables.append(Spacer(1, 2))
+        flowables.append(Paragraph(escape(note), styles["caption"]))
+    return flowables
+
+
 def build_report_pdf(data: ReportExportData) -> bytes:
     # File-backed lazy images release their decoded RGB buffers after drawing.
     # The owning build keeps every exact PNG available through all layout passes.
@@ -1658,6 +1751,9 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             for note in section_notes(section):
                 calculation_details.append(Spacer(1, 2))
                 calculation_details.append(Paragraph(escape(note), styles["caption"]))
+    # V-101: the Student Outcome roll-up follows the rubric sections it is
+    # built from. Not printed when no applied criterion is tagged.
+    calculation_details.extend(_so_rollup_flowables(report, styles, source_width))
     calculation_start = len(flow)
     flow.append(
         _navigation_heading(

@@ -18,6 +18,7 @@ from sqlalchemy import Subquery, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit.service import write_audit_event
 from app.checks.citations.recency import CitationRecencyFormatSettings, effective_settings
 from app.config import Settings, get_settings
 from app.errors import (
@@ -51,6 +52,12 @@ from app.rubric.schemas import (
 )
 from app.rubric.source import build_decomposition_source
 from app.rubric.validate import attempt_decomposition
+from app.so.service import (
+    check_outcome_ids,
+    outcome_ids_by_criterion,
+    replace_criterion_tags,
+    tags_by_criterion,
+)
 from app.storage import get_storage, storage_key_for
 
 _logger = logging.getLogger(__name__)
@@ -134,6 +141,7 @@ async def _create_rubric_from_upload(
     # A new version starts with the kind and pass mark of the newest one, so
     # re-uploading a format never silently resets them.
     inherited: dict[str, Any] = {}
+    previous_version_id: int | None = None
     if family_id is not None:
         await _lock_rubric_family(session, family_id, instructor_id)
         siblings = (
@@ -150,6 +158,7 @@ async def _create_rubric_from_upload(
         family_citation_recency = siblings[0].citation_recency
         newest = max(siblings, key=lambda r: r.version)
         inherited = {"kind": newest.kind, "pass_mark": newest.pass_mark}
+        previous_version_id = newest.id
 
     # The row exists (and has its id) before the file does — same pattern
     # as manuscript ingestion: the server-owned id names the stored file,
@@ -267,6 +276,8 @@ async def _create_rubric_from_upload(
     ]
     session.add_all(rows)
     await session.flush()
+    if previous_version_id is not None:
+        await _carry_from_previous_version(session, previous_version_id, rows)
     rubric.parse_status = (
         RubricParseStatus.needs_review if outcome.needs_review else RubricParseStatus.parsed
     )
@@ -276,6 +287,43 @@ async def _create_rubric_from_upload(
     await session.commit()
     await session.refresh(rubric, attribute_names=["criteria"])
     return rubric
+
+
+def _criterion_text_key(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+async def _carry_from_previous_version(
+    session: AsyncSession, previous_version_id: int, rows: list[Criterion]
+) -> None:
+    """A re-uploaded format is parsed afresh, so its criteria are new rows.
+    A new criterion whose text is the same as exactly one criterion of the
+    version before (ignoring case and spacing) is the same requirement: it
+    keeps that criterion's scope and Student Outcome tags, so the instructor
+    does not redo them. Anything else starts as a paper criterion with no
+    tags; a near match is never guessed at."""
+    previous = (
+        await session.scalars(select(Criterion).where(Criterion.rubric_id == previous_version_id))
+    ).all()
+    old_by_text: dict[str, list[Criterion]] = {}
+    for criterion in previous:
+        old_by_text.setdefault(_criterion_text_key(criterion.text), []).append(criterion)
+    new_by_text: dict[str, list[Criterion]] = {}
+    for row in rows:
+        new_by_text.setdefault(_criterion_text_key(row.text), []).append(row)
+    pairs = [
+        (matches[0], new_by_text[key][0])
+        for key, matches in old_by_text.items()
+        if len(matches) == 1 and len(new_by_text.get(key, [])) == 1
+    ]
+    if not pairs:
+        return
+    previous_tags = await outcome_ids_by_criterion(session, [old.id for old, _ in pairs])
+    for old, new in pairs:
+        new.scope = old.scope
+    await replace_criterion_tags(
+        session, {new.id: previous_tags[old.id] for old, new in pairs if previous_tags.get(old.id)}
+    )
 
 
 async def _lock_rubric_family(
@@ -335,6 +383,9 @@ async def get_rubric(
     rubric.citation_recency_settings = _recency_view(rubric.citation_recency)  # type: ignore[attr-defined]
     rubric.effective_pass_mark = float(effective_pass_mark(rubric, get_settings()))  # type: ignore[attr-defined]
     rubric.source_summary = source_summary(rubric)  # type: ignore[attr-defined]
+    tags = await tags_by_criterion(session, [c.id for c in rubric.criteria])
+    for criterion in rubric.criteria:
+        criterion.student_outcomes = tags.get(criterion.id, [])  # type: ignore[attr-defined]
     return rubric
 
 
@@ -447,10 +498,20 @@ async def update_criteria(
     if unknown_ids:
         raise NotFoundError(f"Criteria {sorted(unknown_ids)} do not belong to rubric {rubric_id}.")
 
+    # V-101: tags are checked before anything is written, so a refused tag
+    # leaves the whole save undone.
+    await check_outcome_ids(
+        session,
+        instructor_id,
+        [oid for c in body.criteria for oid in (c.so_outcome_ids or [])],
+        rubric.program_id,
+    )
+
     stale_ids = existing.keys() - incoming_ids
     if stale_ids:
         await session.execute(delete(Criterion).where(Criterion.id.in_(stale_ids)))
 
+    saved_rows: list[tuple[Criterion, list[int] | None]] = []
     for position, criterion_in in enumerate(body.criteria):
         # V-069: round-tripped as given, never invented client-side — this
         # ticket adds no per-level editing UI, so `levels` here is either
@@ -459,18 +520,17 @@ async def update_criteria(
         # adds one).
         levels = [lvl.model_dump() for lvl in criterion_in.levels] if criterion_in.levels else None
         if criterion_in.id is None:
-            session.add(
-                Criterion(
-                    rubric_id=rubric_id,
-                    type=CriterionType(criterion_in.type),
-                    text=criterion_in.text,
-                    evidence=criterion_in.evidence,
-                    weight=Decimal(str(criterion_in.weight)),
-                    position=position,
-                    levels=levels,
-                    scope=CriterionScope(criterion_in.scope or CriterionScope.paper.value),
-                )
+            row = Criterion(
+                rubric_id=rubric_id,
+                type=CriterionType(criterion_in.type),
+                text=criterion_in.text,
+                evidence=criterion_in.evidence,
+                weight=Decimal(str(criterion_in.weight)),
+                position=position,
+                levels=levels,
+                scope=CriterionScope(criterion_in.scope or CriterionScope.paper.value),
             )
+            session.add(row)
         else:
             row = existing[criterion_in.id]
             row.type = CriterionType(criterion_in.type)
@@ -481,6 +541,7 @@ async def update_criteria(
             row.levels = levels
             if criterion_in.scope is not None:
                 row.scope = CriterionScope(criterion_in.scope)
+        saved_rows.append((row, criterion_in.so_outcome_ids))
 
     if "kind" in body.model_fields_set and body.kind is not None:
         rubric.kind = RubricKind(body.kind)
@@ -491,6 +552,22 @@ async def update_criteria(
     # issue an edit fixed is resolved and one it caused is raised; then the
     # instructor's acknowledgements are recorded.
     await session.flush()
+    # V-101: a row sent without `so_outcome_ids` keeps its tags; a new row
+    # sent without them starts untagged.
+    tag_changes = await replace_criterion_tags(
+        session, {row.id: ids for row, ids in saved_rows if ids is not None}
+    )
+    if tag_changes:
+        await write_audit_event(
+            session,
+            event_type="so_tags_changed",
+            check_run_id=None,
+            payload={
+                "instructor_id": instructor_id,
+                "rubric_id": rubric_id,
+                "changes": tag_changes,
+            },
+        )
     rows = (
         await session.scalars(
             select(Criterion)

@@ -24,6 +24,7 @@ from app.report.schemas import (
     PublicCriterionResultOut,
     PublicReportOut,
     PublicRubricSectionOut,
+    PublicSoRollupRowOut,
     ReportOut,
 )
 from app.report.service import flags_for_check_run, report_out_for_check_run
@@ -288,6 +289,35 @@ def _to_public_row(r: CriterionResultOut) -> PublicCriterionResultOut:
     )
 
 
+def _public_so_rollup(report: ReportOut) -> list[PublicSoRollupRowOut]:
+    """The Student Outcome roll-up without set, outcome or rubric ids. A set
+    is named by its place in the roll-up, an outcome by its code."""
+    set_positions: dict[int, int] = {}
+    for row in report.so_rollup:
+        set_positions.setdefault(row.so_set_id, len(set_positions))
+    return [
+        # Named field by field, like the rubric sections below.
+        PublicSoRollupRowOut(
+            set_position=set_positions[row.so_set_id],
+            so_set_title=row.so_set_title,
+            code=row.code,
+            title=row.title,
+            achieved_points=row.achieved_points,
+            max_points=row.max_points,
+            rating_percent=row.rating_percent,
+            rating_basis=row.rating_basis,
+            rating_basis_label=row.rating_basis_label,
+            n_criteria=row.n_criteria,
+            n_shared_criteria=row.n_shared_criteria,
+            n_decided=row.n_decided,
+            n_levelled=row.n_levelled,
+            contributing_rubrics=row.contributing_rubrics,
+            pending_presentation_points=row.pending_presentation_points,
+        )
+        for row in report.so_rollup
+    ]
+
+
 def _to_public_report(report: ReportOut) -> PublicReportOut:
     """BUG-044 fix: an explicit field-by-field projection, not a reuse of
     `ReportOut` or a blind `.model_dump()` reconstruction — every field
@@ -339,6 +369,9 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
             for section in report.rubric_sections
         ],
         readiness_basis=report.readiness_basis,
+        so_rollup=_public_so_rollup(report),
+        so_untagged_criteria=report.so_untagged_criteria,
+        so_rollup_note=report.so_rollup_note,
         decision=report.decision,
         decided_at=report.decided_at,
         decision_note=report.decision_note,

@@ -204,3 +204,36 @@ REFERENCE_LIST_UNASSESSABLE = (
     "VERIDICAL could not reliably assess the reference count or citation style from "
     "the available reference-list entries. Review the reference list manually."
 )
+
+# V-101: Student Outcome sets and criterion tags.
+SO_SET_NOT_FOUND = "This Student Outcome set could not be found."
+SO_IMPORT_DEFAULT_TITLE = "Imported Student Outcomes"
+SO_OUTCOMES_INVALID = (
+    "Some outcomes could not be saved. Correct the rows listed and try again. Nothing was saved."
+)
+SO_IMPORT_UNSUPPORTED = (
+    "Only CSV and JSON files can be imported. Save the list as a .csv file with the "
+    "columns code, title, description, or as a .json list of objects with those keys."
+)
+SO_IMPORT_TOO_LARGE = (
+    "This file is larger than {max_bytes} bytes, the most an outcome import accepts. "
+    "An outcome list is usually much smaller; check that this is the right file."
+)
+SO_OUTCOME_IN_USE = (
+    "Removing these outcomes also removes {tag_count} criterion tags (a tag links one "
+    "criterion to one outcome). Confirm to remove them anyway."
+)
+SO_OUTCOME_IN_REPORT_USE = (
+    "Some of these outcomes tag criteria of a format version a check has already "
+    "used. They stay so finished reports keep showing what was graded. Change "
+    "their title instead, or tag a new format version."
+)
+SO_TAGS_UNKNOWN = (
+    "Some outcomes chosen for these criteria are not in your Student Outcome sets. "
+    "Reload the page and choose again. Nothing was saved."
+)
+SO_TAGS_PROGRAM_MISMATCH = (
+    "Some outcomes chosen belong to a set for a different program than this format. "
+    "Choose outcomes from a set for this program, or from a set with no program. "
+    "Nothing was saved."
+)
