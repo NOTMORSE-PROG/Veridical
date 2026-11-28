@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
-from app.auth.dependencies import get_current_instructor
+from app.auth.dependencies import get_current_instructor, get_current_panelist
 from app.db import TEXT_NOT_STORABLE, DbText, db_text, get_session
 from app.main import app
 
@@ -103,6 +103,7 @@ def client():
     saved = app.dependency_overrides.copy()
     app.dependency_overrides[get_session] = lambda: object()
     app.dependency_overrides[get_current_instructor] = lambda: Row(id=INSTRUCTOR_ID)
+    app.dependency_overrides[get_current_panelist] = lambda: Row(id=INSTRUCTOR_ID)
     client = TestClient(app, raise_server_exceptions=False)
     try:
         yield client

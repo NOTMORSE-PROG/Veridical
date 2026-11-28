@@ -24,6 +24,7 @@ from app.audit.router import router as audit_router
 from app.auth.access_log import hide_invite_tokens_in_access_log
 from app.auth.router import PUBLIC_INVITE_PATH_PREFIX
 from app.auth.router import router as auth_router
+from app.comments.router import router as comments_router
 from app.config import get_settings
 from app.dashboard.router import router as dashboard_router
 from app.errors import HTTP_STATUS, VeridicalError
@@ -244,6 +245,7 @@ app = FastAPI(
 app.include_router(archive_router)
 app.include_router(audit_router)
 app.include_router(auth_router)
+app.include_router(comments_router)
 app.include_router(dashboard_router)
 app.include_router(flags_router)
 app.include_router(groups_router)

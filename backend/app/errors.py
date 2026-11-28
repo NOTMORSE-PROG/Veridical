@@ -240,6 +240,24 @@ class ReportExportUnavailableError(VeridicalError):
         )
 
 
+class CommentInvalidError(VeridicalError):
+    """A comment that cannot be saved as sent: empty or too long, a place
+    that is not in this manuscript, or an anchor of the wrong kind for its
+    file. `details.field` names the part to fix. Nothing was saved."""
+
+    code = "comment_invalid"
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.details = {"field": field}
+
+
+class CommentLimitError(VeridicalError):
+    """This account already has the most comments allowed on one check."""
+
+    code = "comment_limit_reached"
+
+
 class SourceReadUnavailableError(VeridicalError):
     """An authorized local source read failed; no assessment was changed."""
 
@@ -278,6 +296,8 @@ HTTP_STATUS: dict[str, int] = {
     "stat_correction_invalid": 422,
     "stat_correction_unavailable": 409,
     "source_read_unavailable": 503,
+    "comment_invalid": 422,
+    "comment_limit_reached": 409,
     # A rubric-decomposition parse that failed schema validation (V-010) —
     # user-actionable (re-review/re-upload); V-011 wraps this in a retry
     # loop so it only ever reaches HTTP after repeated failure.

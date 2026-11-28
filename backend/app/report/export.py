@@ -66,6 +66,7 @@ from app.report.agreement_scope import (
 )
 from app.report.automatic_grade import automatic_grade_caution, automatic_grade_lines
 from app.report.citation_recency import recency_sentences
+from app.report.comment_print import comment_section_flowables
 from app.report.rule_facts import rule_facts_copy, rule_facts_presentation
 from app.report.schemas import (
     CriterionResultOut,
@@ -2662,9 +2663,21 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
         ),
         Spacer(1, 18),
     ]
+    comment_section = comment_section_flowables(
+        data.comments,
+        styles,
+        _navigation_heading(
+            "Comments on the manuscript",
+            styles["h2"],
+            "manuscript-comments",
+            "Comments on the manuscript",
+        ),
+        _format_date,
+    )
     destinations = [
         ("Grades and supporting evidence", "report-grades"),
         *[(label, f"module-{kind}") for kind, label in _CHECK_KIND_LABEL.items()],
+        *([("Comments on the manuscript", "manuscript-comments")] if comment_section else []),
         ("Source and review details", "report-source-details"),
         ("Full instructor decision", "instructor-decision-record"),
     ]
@@ -2794,6 +2807,8 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             )
         if kind == "internal_agreement":
             flow.extend(undecided_section)
+    if comment_section:
+        flow.extend([PageBreak(), *comment_section])
     flow.extend(
         [
             PageBreak(),

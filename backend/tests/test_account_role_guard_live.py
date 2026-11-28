@@ -65,6 +65,12 @@ INSTRUCTOR_ONLY = _operations(get_current_instructor, wanted=True)
 # Routes a panelist session is allowed to reach. Anything new that is not
 # instructor-only has to be added here on purpose.
 OPEN_TO_ANY_ACCOUNT = {("GET", "/auth/me"), ("POST", "/auth/password")}
+PANELIST_ONLY = {
+    ("GET", "/panel/check-runs/{check_run_id}/comments"),
+    ("POST", "/panel/check-runs/{check_run_id}/comments"),
+    ("PATCH", "/panel/check-runs/{check_run_id}/comments/{comment_id}"),
+    ("DELETE", "/panel/check-runs/{check_run_id}/comments/{comment_id}"),
+}
 NO_SESSION_NEEDED = {
     ("GET", "/health"),
     ("POST", "/auth/login"),
@@ -87,8 +93,11 @@ def test_the_route_walk_found_the_instructor_routes():
 
 def test_every_route_outside_the_instructor_guard_is_listed_on_purpose():
     not_instructor_only = set(_operations(get_current_instructor, wanted=False))
-    assert not_instructor_only == OPEN_TO_ANY_ACCOUNT | NO_SESSION_NEEDED
-    any_account = set(_operations(get_current_account, wanted=True)) - set(INSTRUCTOR_ONLY)
+    assert not_instructor_only == OPEN_TO_ANY_ACCOUNT | NO_SESSION_NEEDED | PANELIST_ONLY
+    assert set(_operations(get_current_panelist, wanted=True)) == PANELIST_ONLY
+    any_account = (
+        set(_operations(get_current_account, wanted=True)) - set(INSTRUCTOR_ONLY) - PANELIST_ONLY
+    )
     assert any_account == OPEN_TO_ANY_ACCOUNT
 
 

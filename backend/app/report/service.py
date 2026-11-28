@@ -45,6 +45,7 @@ from app.checks.support import (
     scope_obligations,
     scope_wording,
 )
+from app.comments.service import comments_for_export, count_live_comments
 from app.config import Settings, get_settings
 from app.errors import ConflictError, GoneError, NotFoundError
 from app.findings.policy import exclusion_reason, problem_kind_of, reuse_excerpt
@@ -1207,6 +1208,7 @@ async def report_out_for_check_run(
         originality_scope=originality_scope,
         citation_recency=citation_recency,
         levelled_rating=levelled_rating,
+        comment_count=await count_live_comments(session, check_run_id),
     )
 
 
@@ -1956,6 +1958,8 @@ async def get_report_export_data(
     reference_limits = unassessed_references(
         citation_check.detail or {} if citation_check is not None else {}
     )
+    # Read with the rest of the snapshot, before the transaction below ends.
+    comments = await comments_for_export(session, check_run_id)
     # The compound report/flags/detail snapshot is complete. This export request
     # owns its read transaction; release assessment locks before source rendering.
     await session.commit()
@@ -1995,6 +1999,7 @@ async def get_report_export_data(
         source_evidence=source_evidence,
         flag_details=flag_details,
         unassessed_references=reference_limits,
+        comments=comments,
         source_format=await read_source(
             session,
             manuscript,
