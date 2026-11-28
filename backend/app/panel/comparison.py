@@ -28,6 +28,7 @@ from app.models.run import CheckRun
 from app.panel.layout import SheetPart, sheet_layout, stored_results
 from app.panel.prefill import ai_proposal, instructor_level
 from app.panel.sheet_schemas import (
+    AiProposalOut,
     ComparisonCriterionOut,
     ComparisonEntryOut,
     ComparisonPanelistOut,
@@ -264,8 +265,10 @@ async def panel_comparison(
                     text=row.criterion.text,
                     scope=row.criterion.scope.value,
                     max_points=float(row.max_points),
-                    ai_proposal=LevelPointsOut(
-                        level_name=proposal.level_name, points=float(proposal.points)
+                    ai_proposal=AiProposalOut(
+                        level_name=proposal.level_name,
+                        points=float(proposal.points),
+                        confidence=proposal.confidence,
                     )
                     if proposal
                     else None,

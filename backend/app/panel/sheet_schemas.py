@@ -32,6 +32,7 @@ _REASON_MAX_CHARS = _settings.panel_override_reason_max_chars
 SheetStatus = Literal["draft", "submitted", "reopened"]
 # "not_started" = the panelist has not opened the sheet yet, so none exists.
 SheetState = Literal["not_started", "draft", "submitted", "reopened"]
+ProposalConfidence = Literal["decided", "unsure"]
 
 
 # ---- assignment (instructor) -------------------------------------------------
@@ -129,12 +130,18 @@ class SheetEntryOut(BaseModel):
     levels: list[RubricLevelOut]
     max_points: float
     # What the stored grading result proposed. All null on presentation rows
-    # and on paper rows the system left undecided.
+    # and on paper rows where the grading passes proposed no usable level.
     ai_level_name: str | None
     ai_points: float | None
+    # "decided": the system decided this level; it is pre-filled and
+    # "Accept all suggestions" covers it. "unsure": the system left the
+    # criterion for a person; the level is shown for reference only, the row
+    # starts empty and accepting in bulk leaves it alone. Null with no
+    # proposal.
+    ai_confidence: ProposalConfidence | None
     # Copied from the stored result when the sheet was made: `reasoning`,
-    # `evidence` [{quote, anchor}], `level`, and `ai_suggestion` when the
-    # stored result had one.
+    # `evidence` [{quote, anchor}], `level`, `ai_suggestion` when the
+    # stored result had one, and `confidence: "unsure"` on an unsure one.
     ai_snapshot: dict[str, Any] | None
     level_name: str | None
     points: float | None
@@ -213,6 +220,12 @@ class LevelPointsOut(BaseModel):
     points: float
 
 
+class AiProposalOut(LevelPointsOut):
+    # "unsure" when the system left the criterion for a person and this is
+    # the level its grading passes proposed, shown for reference.
+    confidence: ProposalConfidence
+
+
 class ComparisonEntryOut(BaseModel):
     panelist_id: int | None
     sheet_id: int
@@ -228,7 +241,7 @@ class ComparisonCriterionOut(BaseModel):
     text: str
     scope: Literal["paper", "presentation"]
     max_points: float
-    ai_proposal: LevelPointsOut | None
+    ai_proposal: AiProposalOut | None
     # The level the instructor set on the report for this criterion, if any.
     instructor_level: LevelPointsOut | None
     entries: list[ComparisonEntryOut]

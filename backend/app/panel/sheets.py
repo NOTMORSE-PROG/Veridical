@@ -4,7 +4,9 @@ The sheet is made the first time the panelist opens it, pre-filled from the
 stored grading results so the suggestion is in view. A pre-filled row is not
 the panelist's grade until they confirm it: by choosing a level (the
 suggested one or another, with a reason), or by accepting the suggestions
-in one recorded action. Rows with no suggestion need a chosen level. Submit
+in one recorded action. Rows with no suggestion need a chosen level, and so
+do rows whose suggestion the system was unsure of: that suggestion is shown
+for reference, never pre-filled or accepted in bulk. Submit
 waits for every row to be confirmed. Only the panelist submits, and a
 submitted sheet changes only after the instructor reopens it (ground rule
 1). Every change carries the revision the panelist loaded, so two tabs
@@ -31,7 +33,14 @@ from app.models.enums import CriterionScope, PanelSheetStatus
 from app.models.panel import PanelSheet, PanelSheetEntry
 from app.models.run import CheckRun
 from app.panel.layout import SheetPart, sheet_layout, stored_results
-from app.panel.prefill import ai_proposal, level_by_name
+from app.panel.prefill import (
+    DECIDED,
+    UNSURE,
+    Proposal,
+    ai_proposal,
+    level_by_name,
+    snapshot_confidence,
+)
 from app.panel.reach import resolve_assigned_run
 from app.panel.sheet_schemas import (
     PanelSheetOut,
@@ -50,6 +59,45 @@ def _awaiting_confirmation(entry: PanelSheetEntry) -> bool:
     return entry.level_name is not None and entry.confirmed_at is None
 
 
+def has_decided_suggestion(entry: PanelSheetEntry) -> bool:
+    """A suggestion the system decided itself: pre-filled, accepted in bulk,
+    and the one a changed level has to give a reason against."""
+    return snapshot_confidence(entry.ai_level_name, entry.ai_snapshot) == DECIDED
+
+
+async def reference_proposals(
+    session: AsyncSession,
+    check_run_id: int,
+    parts: list[SheetPart],
+    entries: dict[int, PanelSheetEntry],
+) -> dict[int, Proposal]:
+    """Unsure proposals for paper rows stored with no suggestion at all,
+    worked out from the stored grading results when the sheet is read.
+    Sheets made before unsure suggestions were stored keep their rows as
+    they are; this only lets them show the same reference line. Nothing is
+    written, so a submitted sheet stays exactly as it was submitted."""
+    wanted = [
+        row
+        for part in parts
+        for row in part.rows
+        if (entry := entries.get(row.criterion.id)) is not None
+        and entry.scope == CriterionScope.paper
+        and entry.ai_level_name is None
+    ]
+    if not wanted:
+        return {}
+    results = await stored_results(session, check_run_id)
+    found: dict[int, Proposal] = {}
+    for row in wanted:
+        result = results.get(row.criterion.id)
+        if result is None:
+            continue
+        proposal = ai_proposal(result.detail, result.outcome.value, row.scale)
+        if proposal is not None and proposal.confidence == UNSURE:
+            found[row.criterion.id] = proposal
+    return found
+
+
 async def _entries(session: AsyncSession, sheet_id: int) -> dict[int, PanelSheetEntry]:
     rows = await session.scalars(
         select(PanelSheetEntry)
@@ -60,8 +108,12 @@ async def _entries(session: AsyncSession, sheet_id: int) -> dict[int, PanelSheet
 
 
 def sheet_out(
-    sheet: PanelSheet, parts: list[SheetPart], entries: dict[int, PanelSheetEntry]
+    sheet: PanelSheet,
+    parts: list[SheetPart],
+    entries: dict[int, PanelSheetEntry],
+    reference: dict[int, Proposal] | None = None,
 ) -> PanelSheetOut:
+    reference = reference or {}
     sections = []
     for part in parts:
         rows = []
@@ -69,6 +121,10 @@ def sheet_out(
             entry = entries.get(row.criterion.id)
             if entry is None:
                 continue
+            extra = reference.get(row.criterion.id) if entry.ai_level_name is None else None
+            ai_level_name = extra.level_name if extra else entry.ai_level_name
+            ai_points = extra.points if extra else entry.ai_points
+            ai_snapshot = extra.snapshot if extra else entry.ai_snapshot
             rows.append(
                 SheetEntryOut(
                     criterion_id=row.criterion.id,
@@ -76,15 +132,16 @@ def sheet_out(
                     scope=entry.scope.value,
                     levels=row.scale,
                     max_points=float(row.max_points),
-                    ai_level_name=entry.ai_level_name,
-                    ai_points=_float(entry.ai_points),
-                    ai_snapshot=entry.ai_snapshot,
+                    ai_level_name=ai_level_name,
+                    ai_points=_float(ai_points),
+                    ai_confidence=snapshot_confidence(ai_level_name, ai_snapshot),
+                    ai_snapshot=ai_snapshot,
                     level_name=entry.level_name,
                     points=_float(entry.points),
                     override_reason=entry.override_reason,
                     confirmed=entry.confirmed_at is not None,
                     confirmed_at=entry.confirmed_at,
-                    overrides_suggestion=entry.ai_level_name is not None
+                    overrides_suggestion=has_decided_suggestion(entry)
                     and entry.level_name is not None
                     and entry.level_name != entry.ai_level_name,
                     updated_at=entry.updated_at,
@@ -135,6 +192,7 @@ async def _create_entries(
                 result = results.get(row.criterion.id)
                 if result is not None:
                     proposal = ai_proposal(result.detail, result.outcome.value, row.scale)
+            prefilled = proposal if proposal is not None and proposal.decided else None
             session.add(
                 PanelSheetEntry(
                     sheet_id=sheet_id,
@@ -144,10 +202,11 @@ async def _create_entries(
                     ai_level_name=proposal.level_name if proposal else None,
                     ai_points=proposal.points if proposal else None,
                     ai_snapshot=proposal.snapshot if proposal else None,
-                    # Shown pre-filled, and unconfirmed (confirmed_at NULL)
-                    # until the panelist confirms it.
-                    level_name=proposal.level_name if proposal else None,
-                    points=proposal.points if proposal else None,
+                    # A decided suggestion is shown pre-filled, and
+                    # unconfirmed (confirmed_at NULL) until the panelist
+                    # confirms it. An unsure one leaves the row empty.
+                    level_name=prefilled.level_name if prefilled else None,
+                    points=prefilled.points if prefilled else None,
                 )
             )
 
@@ -174,7 +233,9 @@ async def open_sheet(
         .where(PanelSheet.check_run_id == check_run_id, PanelSheet.panelist_id == panelist_id)
         .execution_options(populate_existing=True)
     )
-    return sheet_out(sheet, parts, await _entries(session, sheet.id))
+    entries = await _entries(session, sheet.id)
+    reference = await reference_proposals(session, check_run_id, parts, entries)
+    return sheet_out(sheet, parts, entries, reference)
 
 
 async def _editable_sheet(
@@ -205,7 +266,9 @@ async def _finish(
     check_run = await session.get(CheckRun, check_run_id)
     parts = await sheet_layout(session, check_run, settings)
     await session.refresh(sheet)
-    return sheet_out(sheet, parts, await _entries(session, sheet.id))
+    entries = await _entries(session, sheet.id)
+    reference = await reference_proposals(session, check_run_id, parts, entries)
+    return sheet_out(sheet, parts, entries, reference)
 
 
 async def set_entry(
@@ -238,10 +301,11 @@ async def set_entry(
         if level is None:
             raise PanelEntryInvalidError(wording["level_unknown"], "level_name")
         level_name, points, reason = level.name, Decimal(str(level.points)), None
-        # A reason is asked for only where there was a proposal to differ
-        # from; on rows with none (presentation, undecided) there is nothing
-        # to explain, and going back to the proposal drops the reason.
-        if entry.ai_level_name is not None and level.name != entry.ai_level_name:
+        # A reason is asked for only where there was a decided proposal to
+        # differ from; on rows with none (presentation, undecided) or only an
+        # unsure reference there is nothing to explain, and going back to
+        # the proposal drops the reason.
+        if has_decided_suggestion(entry) and level.name != entry.ai_level_name:
             reason = (body.override_reason or "").strip()
             if not reason:
                 raise PanelEntryInvalidError(wording["reason_required"], "override_reason")
@@ -283,17 +347,19 @@ async def accept_all(
     settings: Settings,
 ) -> PanelSheetOut:
     """The panelist's one action for "I accept the suggestions": every paper
-    row with a suggestion that the panelist has not confirmed yet is set to
-    the suggestion and confirmed. Rows they already confirmed are left
-    alone, and presentation rows are never touched: the system did not see
-    the defense. Recorded in the audit with the number of rows."""
+    row with a decided suggestion that the panelist has not confirmed yet is
+    set to the suggestion and confirmed. Rows they already confirmed are left
+    alone, presentation rows are never touched (the system did not see the
+    defense), and neither are rows whose suggestion the system was unsure
+    of: each of those needs the panelist's own choice. Recorded in the audit
+    with the number of rows."""
     sheet = await _editable_sheet(session, panelist_id, check_run_id, expected_revision)
     now = datetime.now(UTC)
     accepted = 0
     for entry in (await _entries(session, sheet.id)).values():
         if (
             entry.scope == CriterionScope.paper
-            and entry.ai_level_name is not None
+            and has_decided_suggestion(entry)
             and entry.confirmed_at is None
         ):
             entry.level_name, entry.points = entry.ai_level_name, entry.ai_points

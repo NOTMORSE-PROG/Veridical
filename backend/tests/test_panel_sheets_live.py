@@ -625,10 +625,14 @@ def test_sheet_is_made_on_first_open_and_prefilled_from_stored_results(world):
     # The instructor re-graded this one; the proposal is still the system's own level.
     regraded = entries[ids["c_regraded"]]
     assert (regraded["ai_level_name"], regraded["level_name"]) == ("Developing", "Developing")
+    assert decided["ai_confidence"] == regraded["ai_confidence"] == "decided"
 
+    # The escalated row's level was withheld by the quote check, so there is
+    # no verdict to show even for reference.
     for name in ("escalated", "talk", "talk2"):
         entry = entries[ids[f"c_{name}"]]
         assert entry["ai_level_name"] is None and entry["ai_points"] is None
+        assert entry["ai_confidence"] is None
         assert entry["ai_snapshot"] is None and entry["level_name"] is None, name
     assert sheet["n_empty"] == 3
     assert sheet["n_unconfirmed"] == 2
@@ -696,6 +700,110 @@ def test_choosing_the_suggested_level_confirms_that_row(world):
     assert body["n_unconfirmed"] == 1
     cleared = _put(client, ids, "p1", "c_decided", None, body["revision"]).json()
     assert _entries(cleared)[ids["c_decided"]]["confirmed"] is False
+
+
+# How the escalate grading policy stores a criterion whose passes agreed on a
+# level without the agreement the policy needs: escalated, with the verdict
+# the instructor's "Accept the suggested level" offers.
+_UNSURE_DETAIL = (
+    '{"basis": "llm", "agreement": 0.67, "verdict": "Developing", '
+    '"reasoning": "Some related work is reviewed.", '
+    '"evidence": [{"quote": "The first page", "anchor": "p. 1"}]}'
+)
+
+
+def _make_escalated_unsure(url: str, ids: dict) -> None:
+    _run_sql(
+        url,
+        "UPDATE check_result SET detail = $1::jsonb WHERE check_run_id = $2 AND criterion_id = $3",
+        _UNSURE_DETAIL,
+        ids["run1"],
+        ids["c_escalated"],
+    )
+
+
+def test_an_unsure_suggestion_is_shown_for_reference_and_never_prefilled(world):
+    client, ids, url = world
+    _make_escalated_unsure(url, ids)
+    _assign(client, ids, "g1", ["p1"])
+    sheet = _sheet(client, ids, "p1").json()
+    entry = _entries(sheet)[ids["c_escalated"]]
+    assert (entry["ai_level_name"], entry["ai_points"]) == ("Developing", 2.0)
+    assert entry["ai_confidence"] == "unsure"
+    assert entry["ai_snapshot"]["confidence"] == "unsure"
+    assert entry["ai_snapshot"]["reasoning"] == "Some related work is reviewed."
+    # Not pre-filled: the row is empty and unconfirmed.
+    assert entry["level_name"] is None and entry["points"] is None
+    assert entry["confirmed"] is False and not entry["overrides_suggestion"]
+    assert sheet["n_empty"] == 3 and sheet["n_unconfirmed"] == 2
+    stored = _run_sql(
+        url,
+        "SELECT ai_level_name, level_name FROM panel_sheet_entry "
+        "WHERE sheet_id = $1 AND criterion_id = $2",
+        sheet["sheet_id"],
+        ids["c_escalated"],
+    )
+    assert (stored[0]["ai_level_name"], stored[0]["level_name"]) == ("Developing", None)
+
+    # Accept all covers decided suggestions only.
+    body = _post(client, ids, "p1", "accept-all", sheet["revision"]).json()
+    entries = _entries(body)
+    assert entries[ids["c_escalated"]]["level_name"] is None
+    assert entries[ids["c_decided"]]["confirmed"] and entries[ids["c_regraded"]]["confirmed"]
+    audit = _run_sql(
+        url, "SELECT payload FROM audit_log WHERE event_type = 'panel_sheet_suggestions_accepted'"
+    )
+    assert '"count": 2' in audit[0]["payload"]
+
+    # Choosing another level needs no reason: the system was not sure.
+    other = _put(client, ids, "p1", "c_escalated", "Proficient", body["revision"])
+    assert other.status_code == 200, other.text
+    row = _entries(other.json())[ids["c_escalated"]]
+    assert row["confirmed"] and row["override_reason"] is None
+    assert not row["overrides_suggestion"]
+    # "Use this suggestion" is the same as choosing the suggested level.
+    used = _put(client, ids, "p1", "c_escalated", "Developing", other.json()["revision"]).json()
+    assert _entries(used)[ids["c_escalated"]]["level_name"] == "Developing"
+    assert _entries(used)[ids["c_escalated"]]["confirmed"] is True
+
+
+def test_a_sheet_made_before_unsure_suggestions_shows_them_on_read(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    sheet = _sheet(client, ids, "p1").json()
+    assert _entries(sheet)[ids["c_escalated"]]["ai_level_name"] is None
+    # The stored result now carries an agreed verdict, as rows written under
+    # the escalate policy do; the sheet's row stays as it was stored.
+    _make_escalated_unsure(url, ids)
+    again = _sheet(client, ids, "p1").json()
+    entry = _entries(again)[ids["c_escalated"]]
+    assert (entry["ai_level_name"], entry["ai_confidence"]) == ("Developing", "unsure")
+    assert entry["level_name"] is None
+    assert again["revision"] == sheet["revision"]
+    stored = _run_sql(
+        url,
+        "SELECT ai_level_name FROM panel_sheet_entry WHERE sheet_id = $1 AND criterion_id = $2",
+        sheet["sheet_id"],
+        ids["c_escalated"],
+    )
+    assert stored[0]["ai_level_name"] is None
+    # Accept all still leaves it alone.
+    body = _post(client, ids, "p1", "accept-all", again["revision"]).json()
+    assert _entries(body)[ids["c_escalated"]]["level_name"] is None
+
+
+def test_comparison_marks_an_unsure_suggestion(world):
+    client, ids, url = world
+    _make_escalated_unsure(url, ids)
+    _assign(client, ids, "g1", ["p1"])
+    body = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"])).json()
+    rows = {row["criterion_id"]: row for row in body["sections"][0]["criteria"]}
+    assert rows[ids["c_escalated"]]["ai_proposal"] == {
+        "level_name": "Developing",
+        "points": 2.0,
+        "confidence": "unsure",
+    }
+    assert rows[ids["c_decided"]]["ai_proposal"]["confidence"] == "decided"
 
 
 def test_a_changed_level_needs_a_reason_and_going_back_clears_it(world):
@@ -934,7 +1042,11 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
     rows = {row["criterion_id"]: row for row in paper["criteria"]}
 
     decided = rows[ids["c_decided"]]
-    assert decided["ai_proposal"] == {"level_name": "Proficient", "points": 3.0}
+    assert decided["ai_proposal"] == {
+        "level_name": "Proficient",
+        "points": 3.0,
+        "confidence": "decided",
+    }
     assert decided["n_submitted"] == 2
     assert decided["mean_points"] == 2.0  # (3 + 1) / 2
     assert decided["spread"] == 2.0
@@ -955,7 +1067,11 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
 
     regraded = {row["criterion_id"]: row for row in outcomes["criteria"]}[ids["c_regraded"]]
     assert regraded["instructor_level"] == {"level_name": "Exemplary", "points": 4.0}
-    assert regraded["ai_proposal"] == {"level_name": "Developing", "points": 2.0}
+    assert regraded["ai_proposal"] == {
+        "level_name": "Developing",
+        "points": 2.0,
+        "confidence": "decided",
+    }
 
     # Paper rubric: P1 3 + 2 + 3 = 8, P2 1 + 3 + 3 = 7 of 12, pass mark 80.
     totals = {t["panelist_id"]: t for t in paper["totals"]}
