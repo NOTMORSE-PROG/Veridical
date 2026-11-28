@@ -182,3 +182,31 @@ def test_printable_text_keeps_what_the_fonts_cover():
     # A letter typed as a base letter plus a combining accent cannot be placed
     # correctly by the renderer.
     assert printable_comment_text("cafe\u0301", font) == (f"caf{UNPRINTABLE_MARK}", True)
+
+
+def test_a_quote_is_labelled_by_whether_it_was_found_in_the_manuscript():
+    text = _pdf_text(
+        [
+            _comment(place="Page 1", quote="found words", quote_verified=True),
+            _comment(place="Page 2", quote="claimed words", quote_verified=False),
+        ]
+    )
+    assert "Selected text: " + chr(0x201C) + "found words" in text
+    assert (
+        "Text the commenter marked (not found in the manuscript): " + chr(0x201C) + "claimed words"
+        in text
+    )
+    assert "Selected text: " + chr(0x201C) + "claimed words" not in text
+
+
+def test_a_comment_whose_author_was_deleted_reads_as_a_former_panel_member():
+    text = _pdf_text([_comment(author_name="Former panel member", author_role=None)])
+    assert "Page 4: Former panel member Written" in text
+
+
+def test_line_endings_and_tabs_print_as_plain_breaks_and_spaces():
+    carriage_return, tab = chr(13), chr(9)
+    body = f"one{carriage_return}{chr(10)}two{carriage_return}three{tab}four"
+    text = _pdf_text([_comment(body=body)])
+    assert "one two three four" in text
+    assert UNPRINTABLE_MARK not in text

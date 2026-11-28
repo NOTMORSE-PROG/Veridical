@@ -26,8 +26,11 @@ class ManuscriptComment(Base, PkCreatedMixin):
     check_run_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("check_run.id", ondelete="CASCADE")
     )
-    author_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("instructor.id", ondelete="CASCADE"), index=True
+    # NULL once the author's account was deleted. The comment is kept so the
+    # audit trail's ids still point at it; it reads as a former panel member
+    # and only the owning instructor can delete it.
+    author_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("instructor.id", ondelete="SET NULL"), index=True
     )
     page: Mapped[int | None] = mapped_column(Integer)
     anchor: Mapped[dict[str, Any]] = mapped_column(JSONB)

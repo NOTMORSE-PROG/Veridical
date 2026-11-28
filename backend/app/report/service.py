@@ -1208,6 +1208,9 @@ async def report_out_for_check_run(
         originality_scope=originality_scope,
         citation_recency=citation_recency,
         levelled_rating=levelled_rating,
+        # Counts every author's live comments, including other panelists'.
+        # A panelist may see only their own comments, so this number must
+        # never be shown to a panelist.
         comment_count=await count_live_comments(session, check_run_id),
     )
 

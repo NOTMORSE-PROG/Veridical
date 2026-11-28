@@ -82,6 +82,7 @@ async def _seed(url: str, tmp_path, settings):
 
     from app.db import sqlalchemy_url
     from app.ingest.docx import extract_document as extract_docx
+    from app.ingest.pdf import extract_document as extract_pdf
     from app.ingest.service import _write_raw_store, raw_store_path
     from app.models.enums import AccountRole, CheckKind, CheckRunStatus, ResultOutcome
     from app.models.instructor import Instructor
@@ -160,6 +161,10 @@ async def _seed(url: str, tmp_path, settings):
             _write_raw_store(
                 extract_docx(str(docx_path), settings),
                 raw_store_path(settings, manuscripts["docx"].id),
+            )
+            _write_raw_store(
+                extract_pdf(str(pdf_path), settings),
+                raw_store_path(settings, manuscripts["pdf"].id),
             )
             criterion = Criterion(
                 rubric_id=rubric.id,
@@ -291,6 +296,7 @@ def test_instructor_pins_a_comment_to_a_pdf_region(world):
     )
 
     assert created["page"] == 2
+    assert created["quote_verified"] is True
     assert created["body"] == "Needs a citation.\nSee chapter 2."
     assert created["is_mine"] is True
     assert created["edited"] is False and created["edited_at"] is None
@@ -319,6 +325,7 @@ def test_a_dragged_area_has_one_box_and_no_quote(world):
         anchor={"kind": "pdf_region", "page": 1, "rects": [{"x": 0, "y": 0, "w": 1, "h": 1}]},
     )
     assert created["anchor"]["quote"] is None
+    assert created["quote_verified"] is False
     assert created["anchor"]["rects"] == [{"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}]
 
 
@@ -328,19 +335,21 @@ def test_word_file_comment_stores_the_paragraph_not_a_page(world):
         f"/check-runs/{ids['run_docx']}/document/paragraphs", headers=_as(ids["a"])
     ).json()["paragraphs"]
     paragraph = paragraphs[1]["paragraph"]
+    quote = paragraphs[1]["text"][:20]
 
     created = _created(
         client,
         ids["run_docx"],
         ids["a"],
-        anchor={"kind": "docx_paragraph", "paragraph_index": paragraph, "quote": "Body text"},
+        anchor={"kind": "docx_paragraph", "paragraph_index": paragraph, "quote": quote},
     )
 
     assert created["page"] is None
+    assert created["quote_verified"] is True
     assert created["anchor"] == {
         "kind": "docx_paragraph",
         "paragraph_index": paragraph,
-        "quote": "Body text",
+        "quote": quote,
     }
 
 
@@ -835,8 +844,17 @@ def test_export_has_a_comment_section_only_when_there_are_comments(world):
     assert "Comments on the manuscript" in text
     assert "Page 1: Dr. Panel One (Panel member)" in text
     assert "Page 2: Prof A (Instructor)" in text
-    assert "The first page" in text
+    assert "Selected text: \u201cThe first page\u201d" in text
     assert text.index("First page note.") < text.index("Second page note.")
+
+    _created(
+        client, run, ids["a"], anchor=_pdf_anchor(page=2, quote="Words nobody wrote"), body="n"
+    )
+    text = " ".join(_export_text(client, run, ids["a"]).split())
+    assert (
+        "Text the commenter marked (not found in the manuscript): "
+        "\u201cWords nobody wrote\u201d" in text
+    )
 
 
 def test_export_of_a_word_file_names_the_paragraph(world):
@@ -900,6 +918,194 @@ def test_a_prepared_pdf_is_not_reused_after_comments_change(world):
 
     # ...but not once a comment was added.
     assert _prepare_pdf(client, run, ids["a"], revision)["job_id"] != first["job_id"]
+
+
+# ---- the selected text is checked against the manuscript ---------------------------
+
+
+def test_a_quote_not_on_that_page_is_kept_but_not_verified(world):
+    client, ids = world
+    elsewhere = _created(
+        client, ids["run_pdf"], ids["a"], anchor=_pdf_anchor(page=1, quote="second page")
+    )
+    invented = _created(
+        client, ids["run_pdf"], ids["a"], anchor=_pdf_anchor(page=1, quote="Words nobody wrote")
+    )
+    spacing = _created(
+        client,
+        ids["run_pdf"],
+        ids["a"],
+        anchor=_pdf_anchor(page=1, quote="the   FIRST page\nof the manuscript"),
+    )
+
+    assert elsewhere["quote_verified"] is False
+    assert invented["quote_verified"] is False
+    assert invented["anchor"]["quote"] == "Words nobody wrote"
+    # Same whitespace and case rule as evidence quotes.
+    assert spacing["quote_verified"] is True
+
+
+def test_a_client_cannot_mark_its_own_quote_verified(world):
+    client, ids = world
+    anchor = {**_pdf_anchor(quote="Words nobody wrote"), "quote_verified": True}
+    response = _post(client, ids["run_pdf"], ids["a"], anchor=anchor)
+    assert response.status_code == 422
+
+
+def test_moving_a_comment_checks_its_quote_again(world):
+    client, ids = world
+    comment = _created(
+        client, ids["run_pdf"], ids["a"], anchor=_pdf_anchor(page=2, quote="second page")
+    )
+    moved = client.patch(
+        f"/check-runs/{ids['run_pdf']}/comments/{comment['id']}",
+        json={"anchor": _pdf_anchor(page=1, quote="second page")},
+        headers=_as(ids["a"]),
+    ).json()
+    assert comment["quote_verified"] is True
+    assert moved["quote_verified"] is False
+
+
+def test_a_word_quote_from_another_paragraph_is_not_verified(world):
+    client, ids = world
+    paragraphs = client.get(
+        f"/check-runs/{ids['run_docx']}/document/paragraphs", headers=_as(ids["a"])
+    ).json()["paragraphs"]
+    created = _created(
+        client,
+        ids["run_docx"],
+        ids["a"],
+        anchor={
+            "kind": "docx_paragraph",
+            "paragraph_index": paragraphs[0]["paragraph"],
+            "quote": paragraphs[1]["text"][:20],
+        },
+    )
+    assert created["quote_verified"] is False
+
+
+# ---- requests are bounded before full validation -------------------------------------
+
+
+def test_an_oversized_body_or_too_many_boxes_are_refused_by_the_schema(world):
+    client, ids = world
+    settings = get_settings()
+    too_long = _post(
+        client, ids["run_pdf"], ids["a"], body="x" * (settings.comment_body_max_chars + 1)
+    )
+    rects = [{"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.01}] * (settings.comment_rects_max + 1)
+    too_many = _post(client, ids["run_pdf"], ids["a"], anchor=_pdf_anchor(rects=rects))
+
+    for response, kind in ((too_long, "string_too_long"), (too_many, "too_long")):
+        assert response.status_code == 422, response.text
+        assert any(error["type"] == kind for error in response.json()["detail"])
+
+
+# ---- a deleted author account ---------------------------------------------------------
+
+
+def test_deleting_a_panelist_account_keeps_their_comment_as_a_former_member(world):
+    client, ids = world
+    _let_panelists_reach_every_check()
+    theirs = _created(
+        client, ids["run_pdf"], ids["p1"], body="Left before the defense.", panel=True
+    )
+
+    _run_sql(os.environ["DATABASE_URL"], "DELETE FROM instructor WHERE id = $1", ids["p1"])
+
+    rows = _run_sql(
+        os.environ["DATABASE_URL"],
+        "SELECT author_id, deleted_at FROM manuscript_comment WHERE id = $1",
+        theirs["id"],
+    )
+    assert rows[0]["author_id"] is None and rows[0]["deleted_at"] is None
+    listed = client.get(f"/check-runs/{ids['run_pdf']}/comments", headers=_as(ids["a"])).json()
+    assert listed["items"][0]["author"] == {
+        "id": None,
+        "display_name": "Former panel member",
+        "role": None,
+    }
+    assert listed["items"][0]["is_mine"] is False
+    text = " ".join(_export_text(client, ids["run_pdf"], ids["a"]).split())
+    assert "Page 1: Former panel member" in text
+    assert "Left before the defense." in text
+    # Nobody can edit it; the owning instructor can still delete it.
+    url = f"/check-runs/{ids['run_pdf']}/comments/{theirs['id']}"
+    _error(client.patch(url, json={"body": "x"}, headers=_as(ids["a"])), 403, "forbidden")
+    assert client.delete(url, headers=_as(ids["a"])).status_code == 204
+
+
+def test_a_comment_with_no_author_is_hidden_from_panelists(world):
+    client, ids = world
+    _let_panelists_reach_every_check()
+    theirs = _created(client, ids["run_pdf"], ids["p1"], panel=True)
+    _run_sql(os.environ["DATABASE_URL"], "DELETE FROM instructor WHERE id = $1", ids["p1"])
+    url = f"/panel/check-runs/{ids['run_pdf']}/comments"
+
+    assert client.get(url, headers=_as(ids["p2"])).json()["total"] == 0
+    _error(client.delete(f"{url}/{theirs['id']}", headers=_as(ids["p2"])), 404, "not_found")
+
+
+# ---- the prepared-PDF marker ------------------------------------------------------------
+
+
+def _marker(url: str, run_id: int) -> str:
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.comments.service import comments_marker
+    from app.db import sqlalchemy_url
+
+    async def go():
+        engine = create_async_engine(sqlalchemy_url(url))
+        try:
+            async with async_sessionmaker(engine)() as session:
+                return await comments_marker(session, run_id)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
+
+
+def test_the_marker_changes_on_an_edit_or_delete_dated_before_a_newer_comment(world):
+    client, ids = world
+    url, run = os.environ["DATABASE_URL"], ids["run_pdf"]
+    older = _created(client, run, ids["a"])
+    _created(client, run, ids["a"])
+    before = _marker(url, run)
+
+    # An edit whose transaction started before the newer comment was created
+    # carries an earlier time than that comment, as now() would give it.
+    _run_sql(
+        url,
+        "UPDATE manuscript_comment SET body = 'changed', edited_at = created_at WHERE id = $1",
+        older["id"],
+    )
+    after_edit = _marker(url, run)
+    _run_sql(
+        url,
+        "UPDATE manuscript_comment SET deleted_at = created_at WHERE id = $1",
+        older["id"],
+    )
+    after_delete = _marker(url, run)
+
+    assert len({before, after_edit, after_delete}) == 3
+
+
+def test_the_marker_changes_when_an_author_is_renamed(world):
+    client, ids = world
+    url, run = os.environ["DATABASE_URL"], ids["run_pdf"]
+    _created(client, run, ids["a"])
+    before = _marker(url, run)
+    _run_sql(url, "UPDATE instructor SET display_name = 'Prof A. Santos' WHERE id = $1", ids["a"])
+    assert _marker(url, run) != before
+
+
+def test_the_marker_is_stable_when_nothing_changes(world):
+    client, ids = world
+    url, run = os.environ["DATABASE_URL"], ids["run_pdf"]
+    assert _marker(url, run) == _marker(url, run)
+    _created(client, run, ids["a"])
+    assert _marker(url, run) == _marker(url, run)
 
 
 # ---- privacy -------------------------------------------------------------------------

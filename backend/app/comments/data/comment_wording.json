@@ -1,0 +1,13 @@
+{
+  "former_author": "Former panel member",
+  "role_labels": {
+    "instructor": "Instructor",
+    "panelist": "Panel member"
+  },
+  "section_intro": "Notes the instructor and panel members pinned to places in the manuscript, in page order. They are people's own comments, not part of VERIDICAL's assessment.",
+  "quote_verified_label": "Selected text",
+  "quote_unverified_label": "Text the commenter marked (not found in the manuscript)",
+  "written": "Written {when}",
+  "edited_suffix": ", edited later",
+  "unprintable_note": "{mark} marks a character this PDF cannot draw. The comment in VERIDICAL shows it as written."
+}

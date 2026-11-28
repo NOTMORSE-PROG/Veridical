@@ -9,9 +9,11 @@ viewer. Word files have no fixed pages in this product, so their comments
 name a paragraph instead, numbered from 0 like the document view's
 paragraphs.
 
-Limits that an instructor or deployment might want to change (body length,
-quote length, how many rectangles) are checked by the service against
-config; the shapes here only hold what is true of every comment.
+Limits that a deployment might want to change (body length, quote length,
+how many rectangles) are applied twice: here, from the settings read when
+the app starts, so an oversized request is refused before it is validated
+in full; and again in the service against the current settings, which is
+where the typed `comment_invalid` answer comes from.
 """
 
 from datetime import datetime
@@ -19,12 +21,18 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.db_types import DbInt, DbText
+from app.config import get_settings
+from app.db_types import DbInt, db_text
 
 # A rectangle that ends within this much of the page edge is treated as
 # touching it. Browsers report selection boxes in floating point, and a box
 # drawn to the very edge can come out a hair past 1.0 once divided.
 _EDGE_TOLERANCE = 1e-6
+
+_settings = get_settings()
+_BODY_MAX = _settings.comment_body_max_chars
+_QUOTE_MAX = _settings.comment_quote_max_chars
+_RECTS_MAX = _settings.comment_rects_max
 
 Fraction = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Extent = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
@@ -59,8 +67,8 @@ class PdfRegionAnchor(BaseModel):
 
     kind: Literal["pdf_region"]
     page: DbInt = Field(ge=1)
-    rects: list[CommentRect] = Field(min_length=1)
-    quote: DbText | None = None
+    rects: list[CommentRect] = Field(min_length=1, max_length=_RECTS_MAX)
+    quote: db_text(_QUOTE_MAX) | None = None
 
 
 class DocxParagraphAnchor(BaseModel):
@@ -71,7 +79,7 @@ class DocxParagraphAnchor(BaseModel):
 
     kind: Literal["docx_paragraph"]
     paragraph_index: DbInt = Field(ge=0)
-    quote: DbText | None = None
+    quote: db_text(_QUOTE_MAX) | None = None
 
 
 CommentAnchor = Annotated[PdfRegionAnchor | DocxParagraphAnchor, Field(discriminator="kind")]
@@ -83,7 +91,7 @@ class CommentCreateIn(BaseModel):
     anchor: CommentAnchor
     # Plain text. It is stored and returned exactly as typed and must be
     # shown as text, never interpreted as HTML or Markdown.
-    body: DbText
+    body: db_text(_BODY_MAX)
 
 
 class CommentUpdateIn(BaseModel):
@@ -92,13 +100,16 @@ class CommentUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     anchor: CommentAnchor | None = None
-    body: DbText | None = None
+    body: db_text(_BODY_MAX) | None = None
 
 
 class CommentAuthorOut(BaseModel):
-    id: int
+    """`id` and `role` are None once the author's account was deleted; the
+    comment stays and `display_name` is the "former panel member" label."""
+
+    id: int | None
     display_name: str
-    role: Literal["instructor", "panelist"]
+    role: Literal["instructor", "panelist"] | None
 
 
 class CommentOut(BaseModel):
@@ -111,6 +122,11 @@ class CommentOut(BaseModel):
     # The PDF page (from 1); None for a Word file.
     page: int | None
     anchor: CommentAnchor
+    # True when the anchor's quote was found in the manuscript's own text of
+    # that page or paragraph when the comment was saved. False when there is
+    # no quote or it was not found; show an unconfirmed quote as the
+    # commenter's marking, not as manuscript text.
+    quote_verified: bool
     body: str
     created_at: datetime
     edited_at: datetime | None

@@ -11,7 +11,8 @@ import hashlib
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, Text, func, literal, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import messages
@@ -27,6 +28,7 @@ from app.comments.schemas import (
     PdfRegionAnchor,
 )
 from app.comments.target import CommentTarget, comment_target_for
+from app.comments.wording import comment_wording
 from app.config import Settings
 from app.errors import (
     CommentInvalidError,
@@ -41,6 +43,10 @@ from app.models.manuscript import Manuscript
 from app.report.schemas import CommentExportOut
 from app.report.source_location import display_anchor
 from app.storage.access import read_source
+
+# Key under which the anchor JSON keeps whether its quote was found in the
+# manuscript.
+_QUOTE_VERIFIED = "quote_verified"
 
 # Page order, then the place on the page (paragraph for Word files, the top
 # then left edge of the first box for PDFs), then the order of writing.
@@ -74,24 +80,39 @@ def _visible(access: CommentAccess) -> list[Any]:
     return clauses
 
 
-def _with_authors(access: CommentAccess) -> Select[tuple[ManuscriptComment, Instructor]]:
+def _with_authors(access: CommentAccess) -> Select[tuple[ManuscriptComment, Instructor | None]]:
+    # Outer join: a comment outlives its author's account (author_id NULL).
     return (
         select(ManuscriptComment, Instructor)
-        .join(Instructor, Instructor.id == ManuscriptComment.author_id)
+        .outerjoin(Instructor, Instructor.id == ManuscriptComment.author_id)
         .where(*_visible(access))
     )
 
 
-def _to_out(comment: ManuscriptComment, author: Instructor, viewer_id: int) -> CommentOut:
+def _author_out(author: Instructor | None) -> CommentAuthorOut:
+    if author is None:
+        return CommentAuthorOut(id=None, display_name=comment_wording()["former_author"], role=None)
+    return CommentAuthorOut(id=author.id, display_name=author.display_name, role=author.role.value)
+
+
+def _stored_anchor(comment: ManuscriptComment) -> tuple[dict[str, Any], bool]:
+    """The anchor as clients send it, and the server's own quote finding,
+    which is stored beside it but is never something a client may set."""
+    anchor = dict(comment.anchor)
+    verified = bool(anchor.pop(_QUOTE_VERIFIED, False))
+    return anchor, verified
+
+
+def _to_out(comment: ManuscriptComment, author: Instructor | None, viewer_id: int) -> CommentOut:
+    anchor, quote_verified = _stored_anchor(comment)
     return CommentOut(
         id=comment.id,
         check_run_id=comment.check_run_id,
-        author=CommentAuthorOut(
-            id=author.id, display_name=author.display_name, role=author.role.value
-        ),
-        is_mine=comment.author_id == viewer_id,
+        author=_author_out(author),
+        is_mine=comment.author_id is not None and comment.author_id == viewer_id,
         page=comment.page,
-        anchor=comment.anchor,
+        anchor=anchor,
+        quote_verified=quote_verified,
         body=comment.body,
         created_at=comment.created_at,
         edited_at=comment.edited_at,
@@ -153,7 +174,8 @@ def _check_place(anchor: CommentAnchor, target: CommentTarget) -> None:
 
 async def _validated_place(
     session: AsyncSession, access: CommentAccess, anchor: CommentAnchor, settings: Settings
-) -> CommentAnchor:
+) -> dict[str, Any]:
+    """The `page` and `anchor` column values for a checked anchor."""
     anchor = _bounded_anchor(anchor, settings)
     manuscript = await session.get(Manuscript, access.manuscript_id)
     if manuscript is None or manuscript.purged_at is not None:
@@ -161,16 +183,12 @@ async def _validated_place(
     target = await read_source(
         session,
         manuscript,
-        lambda: asyncio.to_thread(comment_target_for, manuscript, settings),
+        lambda: asyncio.to_thread(comment_target_for, manuscript, settings, anchor),
     )
     _check_place(anchor, target)
-    return anchor
-
-
-def _anchor_columns(anchor: CommentAnchor) -> dict[str, Any]:
     return {
         "page": anchor.page if isinstance(anchor, PdfRegionAnchor) else None,
-        "anchor": anchor.model_dump(mode="json"),
+        "anchor": {**anchor.model_dump(mode="json"), _QUOTE_VERIFIED: target.quote_verified},
     }
 
 
@@ -183,7 +201,7 @@ def _author_run_lock_key(check_run_id: int, author_id: int) -> int:
 
 async def _visible_comment(
     session: AsyncSession, access: CommentAccess, comment_id: int
-) -> tuple[ManuscriptComment, Instructor]:
+) -> tuple[ManuscriptComment, Instructor | None]:
     row = (
         await session.execute(
             _with_authors(access)
@@ -238,7 +256,7 @@ async def create_comment(
     if not access.can_write:
         raise NotFoundError(f"No check run with id {check_run_id}.")
     text = _clean_body(body.body, settings)
-    anchor = await _validated_place(session, access, body.anchor, settings)
+    columns = await _validated_place(session, access, body.anchor, settings)
     # Two requests from one author at once could both pass the count below;
     # the transaction lock makes the second wait and then see the first.
     await session.execute(
@@ -260,7 +278,7 @@ async def create_comment(
         check_run_id=access.check_run_id,
         author_id=account.id,
         body=text,
-        **_anchor_columns(anchor),
+        **columns,
     )
     session.add(comment)
     await session.flush()
@@ -287,7 +305,7 @@ async def update_comment(
 ) -> CommentOut:
     access = await _require_access(session, account, check_run_id, reach)
     comment, author = await _visible_comment(session, access, comment_id)
-    if comment.author_id != account.id:
+    if comment.author_id is None or comment.author_id != account.id:
         raise ForbiddenError(messages.COMMENT_EDIT_NOT_AUTHOR)
     if body.body is None and body.anchor is None:
         raise CommentInvalidError(messages.COMMENT_NOTHING_TO_CHANGE, field="body")
@@ -297,7 +315,7 @@ async def update_comment(
         if text != comment.body:
             changes["body"] = text
     if body.anchor is not None:
-        columns = _anchor_columns(await _validated_place(session, access, body.anchor, settings))
+        columns = await _validated_place(session, access, body.anchor, settings)
         if columns["anchor"] != comment.anchor:
             changes.update(columns)
     if not changes:
@@ -332,7 +350,10 @@ async def delete_comment(
 ) -> None:
     access = await _require_access(session, account, check_run_id, reach)
     comment, _ = await _visible_comment(session, access, comment_id)
-    if comment.author_id != account.id and not access.can_delete_any:
+    # A comment whose author's account is gone has no author left to delete
+    # it, so only the owning instructor (can_delete_any) can.
+    mine = comment.author_id is not None and comment.author_id == account.id
+    if not mine and not access.can_delete_any:
         raise ForbiddenError(messages.COMMENT_DELETE_NOT_ALLOWED)
     comment.deleted_at = func.now()
     await write_audit_event(
@@ -363,38 +384,46 @@ async def count_live_comments(session: AsyncSession, check_run_id: int) -> int:
     return count or 0
 
 
-async def comments_marker(session: AsyncSession, check_run_id: int) -> tuple[int, Any]:
-    """Changes whenever a comment on the run is added, edited or deleted, so
-    a prepared PDF is never reused after its comments changed."""
-    row = (
-        await session.execute(
-            select(
-                func.count(),
-                func.max(
-                    func.greatest(
-                        ManuscriptComment.created_at,
-                        ManuscriptComment.edited_at,
-                        ManuscriptComment.deleted_at,
-                    )
-                ),
-            ).where(ManuscriptComment.check_run_id == check_run_id)
-        )
-    ).one()
-    return row[0], row[1]
+async def comments_marker(session: AsyncSession, check_run_id: int) -> str:
+    """A digest of every comment row on the run, deleted ones included, and
+    of each author's current name. A prepared PDF is reused only while this
+    is unchanged. It is built from the rows' content rather than from their
+    timestamps: `now()` is a transaction's start time, so an edit can carry
+    an earlier time than a comment created meanwhile, and a newest-time
+    marker would miss it."""
+    row_text = func.concat_ws(
+        "|",
+        ManuscriptComment.id,
+        ManuscriptComment.author_id,
+        ManuscriptComment.page,
+        ManuscriptComment.anchor.cast(Text),
+        func.md5(ManuscriptComment.body),
+        ManuscriptComment.edited_at,
+        ManuscriptComment.deleted_at,
+        Instructor.display_name,
+    )
+    rows_text = func.string_agg(row_text, aggregate_order_by(literal("\n"), ManuscriptComment.id))
+    digest = await session.scalar(
+        select(func.md5(func.coalesce(rows_text, "")))
+        .select_from(ManuscriptComment)
+        .outerjoin(Instructor, Instructor.id == ManuscriptComment.author_id)
+        .where(ManuscriptComment.check_run_id == check_run_id)
+    )
+    return digest or ""
 
 
 def _place_label(comment: ManuscriptComment) -> str:
     anchor = comment.anchor
     if anchor.get("kind") == "docx_paragraph":
-        return display_anchor(f"¶{anchor['paragraph_index']}")
+        return display_anchor(f"\u00b6{anchor['paragraph_index']}")
     return f"Page {comment.page}"
 
 
 async def comments_for_export(session: AsyncSession, check_run_id: int) -> list[CommentExportOut]:
-    rows: Sequence[tuple[ManuscriptComment, Instructor]] = (
+    rows: Sequence[tuple[ManuscriptComment, Instructor | None]] = (
         await session.execute(
             select(ManuscriptComment, Instructor)
-            .join(Instructor, Instructor.id == ManuscriptComment.author_id)
+            .outerjoin(Instructor, Instructor.id == ManuscriptComment.author_id)
             .where(
                 ManuscriptComment.check_run_id == check_run_id,
                 ManuscriptComment.deleted_at.is_(None),
@@ -404,10 +433,11 @@ async def comments_for_export(session: AsyncSession, check_run_id: int) -> list[
     ).all()
     return [
         CommentExportOut(
-            author_name=author.display_name,
-            author_role=author.role.value,
+            author_name=_author_out(author).display_name,
+            author_role=author.role.value if author is not None else None,
             place=_place_label(comment),
             quote=comment.anchor.get("quote"),
+            quote_verified=bool(comment.anchor.get(_QUOTE_VERIFIED, False)),
             body=comment.body,
             created_at=comment.created_at,
             edited=comment.edited_at is not None,

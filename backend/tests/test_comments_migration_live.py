@@ -84,7 +84,7 @@ def test_0057_upgrades_and_downgrades(scratch_url):
         "id": ("bigint", "NO"),
         "created_at": ("timestamp with time zone", "NO"),
         "check_run_id": ("bigint", "NO"),
-        "author_id": ("bigint", "NO"),
+        "author_id": ("bigint", "YES"),
         "page": ("integer", "YES"),
         "anchor": ("jsonb", "NO"),
         "body": ("text", "NO"),
@@ -93,10 +93,11 @@ def test_0057_upgrades_and_downgrades(scratch_url):
     }
     assert "(check_run_id, page)" in table["indexes"]["ix_manuscript_comment_check_run_id_page"]
     assert "(author_id)" in table["indexes"]["ix_manuscript_comment_author_id"]
-    # Both references remove the comment with what it belongs to ("c" = cascade).
+    # A comment goes with its check run ("c" = cascade) but outlives its
+    # author's account ("n" = set null).
     assert table["foreign_keys"] == {
         "check_run_id": ("check_run", "c"),
-        "author_id": ("instructor", "c"),
+        "author_id": ("instructor", "n"),
     }
 
     command.downgrade(config, "0054")

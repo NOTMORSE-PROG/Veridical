@@ -1070,13 +1070,16 @@ class SourceEvidencePrintOut(BaseModel):
 class CommentExportOut(BaseModel):
     """V-104: one comment as the PDF export prints it, already in page
     order. `place` is a reader-facing label ("Page 3", "Extracted paragraph
-    12"); `quote` is the selected manuscript text when the comment has one.
-    Text fields are plain text and are escaped when printed."""
+    12"); `quote` is the text the commenter selected, and `quote_verified`
+    says whether it was found in the manuscript when the comment was saved.
+    `author_role` is None when the author's account was deleted. Text fields
+    are plain text and are escaped when printed."""
 
     author_name: str
-    author_role: Literal["instructor", "panelist"]
+    author_role: Literal["instructor", "panelist"] | None
     place: str
     quote: str | None
+    quote_verified: bool = False
     body: str
     created_at: datetime
     edited: bool

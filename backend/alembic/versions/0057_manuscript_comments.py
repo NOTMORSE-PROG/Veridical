@@ -3,7 +3,8 @@
 One row per comment. `anchor` holds the place (a PDF page region or a Word
 paragraph), `page` repeats the PDF page for ordering, and `deleted_at`
 marks a deleted comment without removing the row. Comments go with their
-check run and with their author's account.
+check run; when an author's account is deleted the comment stays with no
+author.
 
 Revision ID: 0057
 Revises: 0054
@@ -30,7 +31,9 @@ def upgrade() -> None:
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),
         sa.Column("check_run_id", sa.BigInteger(), nullable=False),
-        sa.Column("author_id", sa.BigInteger(), nullable=False),
+        # NULL once the author's account is deleted: the comment and the
+        # audit trail's reference to it stay, shown as a former panel member.
+        sa.Column("author_id", sa.BigInteger(), nullable=True),
         sa.Column("page", sa.Integer(), nullable=True),
         sa.Column("anchor", postgresql.JSONB(), nullable=False),
         sa.Column("body", sa.Text(), nullable=False),
@@ -47,7 +50,7 @@ def upgrade() -> None:
             ["author_id"],
             ["instructor.id"],
             name=op.f("fk_manuscript_comment_author_id_instructor"),
-            ondelete="CASCADE",
+            ondelete="SET NULL",
         ),
     )
     op.create_index(
