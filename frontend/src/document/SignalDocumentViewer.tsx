@@ -66,7 +66,9 @@ import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { tabId, tabPanelProps } from "../ui/tabIds";
-import { buildProcessSteps } from "../domain/processSteps";
+import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
+import { CommentsRail } from "../panel/comments/CommentsRail";
+import { useCommentWorkspace } from "../panel/comments/useCommentWorkspace";
 import { SignalDecisionPanel } from "../report/SignalDecisionPanel";
 import { RubricPointsPanel } from "../report/RubricSections";
 import { useSelectedSourceReveal } from "./useSelectedSourceReveal";
@@ -650,6 +652,12 @@ export function SignalDocumentViewerPage() {
   useEffect(() => () => capacityFocus.current?.ownership.dispose(), []);
   const singlePaneLayout = !workspace.split;
   const paragraphsQuery = useManuscriptParagraphs(id, isDocx);
+  // Comments on the paper live beside the four review tabs (4w comment layer).
+  const commentsOpen = searchParams.get("comments") === "1";
+  const commentWorkspace = useCommentWorkspace({
+    audience: "instructor", checkRunId: id, sourceFormat: viewer?.source_format,
+    onShowRail: () => openComments(), onShowManuscript: () => { if (singlePaneLayout) selectPane("manuscript"); },
+  });
   const anchorRegion = parsedAnchorRegion && viewer?.available && (
     parsedAnchorRegion.page !== null
       ? viewer.source_format === "pdf" && (viewer.page_count === null || parsedAnchorRegion.page <= viewer.page_count)
@@ -687,7 +695,7 @@ export function SignalDocumentViewerPage() {
     manuscript: { state: "ready", href: "/dashboard" },
     check: { status: "done", href: `/checks/${id}` },
     review: { pendingCriteria: stepReport.pending_review_count, openFindings: openFindingCount, href: `/report/${id}/document` },
-    panel: null,
+    panel: panelProcessFacts(stepReport.panel_summary, id),
     result: { decision: stepReport.decision, href: stepReport.decision ? `/report/${id}` : workspaceStepPath(id, "decision") },
   }), [validId, id, stepReport, openFindingCount]);
   const navigationType = useNavigationType();
@@ -1100,7 +1108,7 @@ export function SignalDocumentViewerPage() {
       next.set("view", target === "findings" ? "queue" : "decision");
       if (target === "findings") next.delete(WORKSPACE_STEP_PARAM); else next.set(WORKSPACE_STEP_PARAM, target);
       next.set("pane", "review");
-      for (const key of ["finding", "flag", "location", "anchor", "panel", "match"]) next.delete(key);
+      for (const key of ["finding", "flag", "location", "anchor", "panel", "match", "comments"]) next.delete(key);
     });
     ownLeadContinuation(next, STEP_FOCUS_TARGET[target]);
     setSearchParams(next);
@@ -1122,6 +1130,14 @@ export function SignalDocumentViewerPage() {
 
   function setMatch(value: string | null) {
     updateTask((next) => { if (value) { next.set("match", value); next.delete("pane"); } else next.delete("match"); });
+  }
+
+  function openComments() {
+    if (searchParams.get("comments") === "1" && searchParams.get("pane") === "review") return;
+    const next = new URLSearchParams(searchParams);
+    next.set("comments", "1");
+    next.set("pane", "review");
+    setSearchParams(next, { state: location.state });
   }
 
   function selectPane(pane: "manuscript" | "review") {
@@ -1253,7 +1269,7 @@ export function SignalDocumentViewerPage() {
                   regions={visibleRegions} flags={flags ?? []} selectedFlagId={selectedRegionId} onSelectFlag={selectFinding} requestedPage={requestedPage}
                   findingNumbers={numbersByFlagId} comparisonLeads={optional.snapshot} focusSelection={false}
                   requestedParagraph={anchorRegion?.paragraph ?? null} onPlaceRequestedParagraph={criterionInspectionRun.current === id && isDecision ? placeCriterionSource : undefined}
-                  requestedParagraphAttempt={criterionSource?.attempt} scrollInParent={false} />
+                  requestedParagraphAttempt={criterionSource?.attempt} scrollInParent={false} commentLayer={commentWorkspace.layer} />
                 </div>
               </div>
               <aside ref={inspectorRef} tabIndex={-1} id="review-panel" role="tabpanel" aria-labelledby="review-tab" data-active={activeTab === "review"} className="signal-document-inspector">
@@ -1261,7 +1277,8 @@ export function SignalDocumentViewerPage() {
                   pendingCriteria: stepReport?.pending_review_count, openFindings: openFindingCount,
                   recordedGrades: stepReport?.results.filter((row) => row.outcome !== "escalated").length,
                   instructorGrades: stepReport?.results.filter((row) => row.outcome !== "escalated" && row.resolution).length,
-                  decision: stepReport ? stepReport.decision : undefined }} />
+                  decision: stepReport ? stepReport.decision : undefined }}
+                  comments={{ count: commentWorkspace.query.data ? commentWorkspace.comments.length : undefined, selected: commentsOpen, onSelect: openComments }} />
                 <div ref={setWorkspaceBar} className="signal-review-bar">
                   {(isExploring || selectedFinding) && <nav aria-label="Workspace return" className="signal-review-bar__nav">
                     {/* Opened from the report's findings, the way back is that list, where
@@ -1271,7 +1288,8 @@ export function SignalDocumentViewerPage() {
                       : <Button variant="secondary" className="signal-workspace-back" onClick={showQueue}><LeadingChevronIcon />Back to findings list</Button>}
                   </nav>}
                 </div>
-                <div className="signal-workspace-tabpanel" {...(step ? tabPanelProps(WORKSPACE_TABS_ID, step) : {})}>
+                <div className="signal-workspace-tabpanel" {...(commentsOpen ? tabPanelProps(WORKSPACE_TABS_ID, "comments") : step ? tabPanelProps(WORKSPACE_TABS_ID, step) : {})}>
+                {commentsOpen ? <CommentsRail workspace={commentWorkspace} /> : <>
                 {!isExploring && !isDecision && !selectedFinding && <div className="signal-document-module-overview">
                   <IntegrityModuleNavigation selected={selectedModule} controls="workspace-module-records" modules={reportQuery.data?.integrity_modules}
                     stateLabels={originalityCoverageNote(reportQuery.data) ? { originality_reuse: originalityCoverageNote(reportQuery.data)!.tag } : undefined}
@@ -1291,11 +1309,13 @@ export function SignalDocumentViewerPage() {
                       : findingsListClosed ? null : <ReviewHome onClose={closeFindingsList} moduleKind={selectedModule} showComparisons={selectedModule === "originality_reuse"} checkRunId={id} report={reportQuery.data} reportPending={reportQuery.isPending} reportRetrying={reportQuery.fetchStatus === "fetching"} reportError={reportQuery.error} onReportRetry={() => reportQuery.refetch()} findings={moduleFindings} legacyUndecided={legacyUndecided} regions={viewer?.regions ?? []} sourceAvailability={sourceAvailability} collection={optional} viewedIds={viewedIds} onFlagsRetry={() => { void flagsQuery.refetch(); }} filter={filter} invalidSelection={invalidSelection} onFilter={setFilter} onSelect={selectFinding} onExplore={openExplore} />}
                 </div>
                 {step && !isExploring && !selectedFinding && !searchParams.has("criterion") && <WorkspaceStepFooter current={step} onSelect={goToStep} />}
+                </>}
                 </div>
               </aside>
             </div>
           </section>
           </WorkspaceBarContext.Provider>
+          {commentWorkspace.selectionPopover}
         </>)}
     </div>
   );

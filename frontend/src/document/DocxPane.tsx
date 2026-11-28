@@ -17,6 +17,7 @@ import { DocxSourceMedia } from "./DocxSourceMedia";
 import { COMPARISON_LEAD_COPY, comparisonLeadIdentity, isOptionalComparisonLead, sourceRecordPresentation, type ComparisonLeadSnapshot } from "../domain/comparisonLeadIdentity";
 import { claimFocusContinuation, type FocusContinuation } from "../routing/focusContinuation";
 import { recordSourceReadingPlacement, useDocxReadingPosition } from "./useDocxReadingPosition";
+import { COMMENT_ROOT_ATTRIBUTE, type SourceCommentLayer } from "./sourceCommentLayer";
 
 function SpinnerIcon() {
   return (
@@ -56,6 +57,7 @@ export function DocxPane({
   documentKind = "manuscript",
   sourceQuery,
   loadImage,
+  commentLayer,
 }: {
   paragraphs: DocumentParagraphOut[] | undefined;
   paragraphsPending: boolean;
@@ -90,6 +92,7 @@ export function DocxPane({
   documentKind?: "manuscript" | "required_format";
   sourceQuery?: string;
   loadImage?: (path: string) => Promise<Blob>;
+  commentLayer?: SourceCommentLayer;
 }) {
   const formatDocument = documentKind === "required_format";
   const documentLabel = formatDocument ? "Original rubric" : "Full manuscript";
@@ -205,10 +208,14 @@ export function DocxPane({
           <strong>{documentLabel}</strong>
           <span>Reconstructed DOCX. Layout may differ.{comparisonMarkers && " · L markers are comparison leads (not scored)"}</span>
         </div>
-        <div className="signal-document-toolbar__controls"><button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen((value) => !value)}>Source view details</button></div>
+        <div className="signal-document-toolbar__controls"><button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen((value) => !value)}>Source view details</button>
+          {commentLayer && <div className="signal-document-toolbar__group" role="group" aria-label="Comments">{commentLayer.toolbar(null)}</div>}
+        </div>
       </div>
+      {commentLayer?.statusStrip}
 
-      <div ref={scrollRef} data-reading-position={scrollInParent ? undefined : "managed"} role={scrollInParent ? undefined : "region"} tabIndex={scrollInParent ? undefined : 0} aria-label={scrollInParent ? undefined : `${documentLabel}, scrollable`} className="signal-document-scroll signal-document-scroll--docx">
+      <div ref={scrollRef} data-reading-position={scrollInParent ? undefined : "managed"} role={scrollInParent ? undefined : "region"} tabIndex={scrollInParent ? undefined : 0} aria-label={scrollInParent ? undefined : `${documentLabel}, scrollable`} className="signal-document-scroll signal-document-scroll--docx"
+        {...(commentLayer ? { [COMMENT_ROOT_ATTRIBUTE]: "" } : {})}>
         <SourceViewDetails id={detailsId} open={detailsOpen} format="docx" comparisonMarkers={comparisonMarkers} freshFormatView={formatDocument}>
           {formatDocument && !paragraphsError && paragraphs && <p>{paragraphs.length} paragraphs · {tables.length} tables · {images.length} drawing occurrences. {nativeMathInventoryLabel(nativeMath)} · Main document body.</p>}
         </SourceViewDetails>
@@ -386,8 +393,10 @@ export function DocxPane({
             );
             };
             const mediaFlags = !p ? visibleFlagIdsFor(flagIdsByParagraph.get(position) ?? []) : [];
-            return <section key={position} className="signal-docx-source-item"
-              data-source-paragraph={!p ? position : undefined} tabIndex={!p ? -1 : undefined}>
+            const commentClass = commentLayer?.paragraphClassName?.(position);
+            return <section key={position} className={commentClass ? `signal-docx-source-item ${commentClass}` : "signal-docx-source-item"}
+              data-source-paragraph={!p ? position : undefined} data-comment-paragraph={position} tabIndex={!p ? -1 : undefined}>
+              {commentLayer?.paragraphAside?.(position)}
               {renderText()}
               {gapContainers.length > 0 && <div className="signal-document-reconstruction-note">
                 {gapContainers.map((container, index) => <p key={index}>

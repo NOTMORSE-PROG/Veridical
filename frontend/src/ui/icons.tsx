@@ -28,7 +28,9 @@ export type SignalIconName =
   | "neutral-circle"
   | "clock"
   | "more"
-  | "location";
+  | "location"
+  | "pencil"
+  | "comment";
 
 const PATHS: Record<SignalIconName, ReactNode> = {
   overview: <><rect x="3.5" y="3.5" width="7" height="8" rx="1" /><rect x="13.5" y="3.5" width="7" height="5" rx="1" /><rect x="13.5" y="11.5" width="7" height="9" rx="1" /><rect x="3.5" y="14.5" width="7" height="6" rx="1" /></>,
@@ -56,6 +58,8 @@ const PATHS: Record<SignalIconName, ReactNode> = {
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
   more: <><path d="M6 12h.01" /><path d="M12 12h.01" /><path d="M18 12h.01" /></>,
   location: <><path d="M12 21s6.5-5.6 6.5-10.75a6.5 6.5 0 0 0-13 0C5.5 15.4 12 21 12 21Z" /><circle cx="12" cy="10.25" r="2.25" /></>,
+  pencil: <><path d="m4.5 19.5 1-4 10-10 3 3-10 10z" /><path d="m13.5 7.5 3 3" /></>,
+  comment: <path d="M5 5.5h14v10H11l-4 3.5v-3.5H5z" />,
 };
 
 export function SignalIcon({ name, size = 20 }: { name: SignalIconName; size?: 14 | 16 | 20 | 24 }) {
