@@ -32,7 +32,7 @@ function EarlierChecks({ row }: { row: Row }) {
       <ul className="signal-panel-home__earlier">
         {row.earlier.map((check) => (
           <li key={check.check_run_id}>
-            <span>Check {check.check_run_id}{check.finished_at ? `, ${formatDate(check.finished_at)}` : ""}</span>
+            <span>{check.manuscript_original_filename ?? "Manuscript"}, check {check.check_run_id}{check.finished_at ? `, ${formatDate(check.finished_at)}` : ""}</span>
             {stateCell(check)}
             {rowAction({ group: row.group, check }, "quiet")}
           </li>
