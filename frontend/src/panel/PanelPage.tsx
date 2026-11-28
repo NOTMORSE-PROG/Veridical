@@ -1,0 +1,600 @@
+// Panel screen (/panel, V-109, spec 4.11; backend V-100 and V-103). The
+// instructor organises groups and their panelists, invites panelists with a
+// one-time link, and follows who has submitted a score sheet. Nothing here
+// shows a panelist's levels: those live on the comparison page.
+import { type FormEvent, useId, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { ApiError } from "../api/client";
+import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
+import { formatDate } from "../domain/localDate";
+import { useRouteFocus } from "../routing/useRouteFocus";
+import { ActionLink } from "../ui/ActionLink";
+import { Alert } from "../ui/Alert";
+import { Button } from "../ui/Button";
+import { StackedBar } from "../ui/charts";
+import { Dialog } from "../ui/Dialog";
+import { EmptyState } from "../ui/EmptyState";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
+import { Skeleton } from "../ui/Skeleton";
+import { CountBadge } from "../ui/StatusChip";
+import { Tabs } from "../ui/Tabs";
+import { tabPanelProps } from "../ui/tabIds";
+import { InviteLinkDialog, type IssuedLink } from "./InviteLinkDialog";
+import { InviteChip } from "./InviteChip";
+import { inviteLook, plural, SHEET_STATE_WORD, sheetStateLine } from "./panelWords";
+import {
+  useCreatePanelist, usePanelists, usePanelOverview, useReissueInvite, useRevokeInvite, useSetGroupPanel, useSetPanelistActive,
+} from "./usePanel";
+
+type PanelTab = "groups" | "panelists";
+const TABS_ID = "panel-tabs";
+const PURPOSE = "Assign panelists to groups and follow their score sheets.";
+
+type Task =
+  | { kind: "invite"; groupId?: number }
+  | { kind: "reissue"; panelist: PanelistOut }
+  | { kind: "revoke"; panelist: PanelistOut }
+  | { kind: "active"; panelist: PanelistOut; active: boolean }
+  | { kind: "assign"; group: OverviewGroupOut }
+  | { kind: "remove"; group: OverviewGroupOut; panelistId: number; name: string; state: SheetState };
+
+function issued(out: PanelistInviteOut, reissued: boolean): IssuedLink {
+  return { name: out.panelist.display_name, url: out.invite_url, expiresAt: out.invite_expires_at, reissued };
+}
+
+function errorMessage(error: unknown): string | null {
+  if (!error) return null;
+  return error instanceof ApiError ? error.message : "Nothing was changed. Try again.";
+}
+
+export function PanelPage() {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useRouteFocus("Panel - VERIDICAL", headingRef);
+  const [params, setParams] = useSearchParams();
+  const tab: PanelTab = params.get("tab") === "panelists" ? "panelists" : "groups";
+  const overview = usePanelOverview();
+  const panelists = usePanelists();
+  const [task, setTask] = useState<Task | null>(null);
+  // The link is kept here only while its dialog is open.
+  const [link, setLink] = useState<IssuedLink | null>(null);
+  const [status, setStatus] = useState("");
+
+  const groups = useMemo(() => overview.data?.items ?? [], [overview.data]);
+  const accounts = useMemo(() => panelists.data?.items ?? [], [panelists.data]);
+  const byId = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+
+  function selectTab(next: PanelTab) {
+    const nextParams = new URLSearchParams(params);
+    if (next === "groups") nextParams.delete("tab"); else nextParams.set("tab", next);
+    setParams(nextParams);
+  }
+
+  const firstUse = panelists.isSuccess && accounts.length === 0;
+  // On first use the explanation panel holds the one invite button.
+  const header = (
+    <PageHeader
+      title="Panel"
+      headingRef={headingRef}
+      purpose={<p>{PURPOSE}</p>}
+      actions={firstUse ? undefined : <Button variant="primary" onClick={() => setTask({ kind: "invite" })}>Invite panelist</Button>}
+    />
+  );
+
+  return (
+    <div className="signal-route signal-page-flow signal-panel-page">
+      {header}
+      <p role="status" aria-live="polite" className={status ? "signal-field-hint" : "signal-visually-hidden"}>{status}</p>
+      {firstUse && (
+        <Panel title="No panelists yet" flow="none">
+          <div className="signal-panel-first-use">
+            <div className="signal-copy-flow">
+              <p>Invite each panel member with a one-time link. They set a password and get their own score sheets for the groups you assign them.</p>
+              <p>VERIDICAL does not send email. You copy the link and pass it on yourself.</p>
+              <div><Button variant="primary" onClick={() => setTask({ kind: "invite" })}>Invite panelist</Button></div>
+            </div>
+          </div>
+        </Panel>
+      )}
+      <Tabs
+        tabs={[
+          { id: "groups", label: "Groups", count: overview.data?.total },
+          { id: "panelists", label: "Panelists", count: panelists.data?.total },
+        ]}
+        value={tab}
+        onChange={selectTab}
+        label="Panel views"
+        idPrefix={TABS_ID}
+      />
+      <div {...tabPanelProps(TABS_ID, tab)}>
+        {tab === "groups"
+          ? <GroupsTab overview={overview} accounts={accounts} byId={byId} onTask={setTask} />
+          : <PanelistsTab panelists={panelists} groups={groups} onTask={setTask} />}
+      </div>
+
+      {task?.kind === "invite" && (
+        <InviteDialog groups={groups} initialGroupId={task.groupId} onClose={() => setTask(null)}
+          onCreated={(out, groupName) => {
+            setTask(null);
+            setLink(issued(out, false));
+            setStatus(`${out.panelist.display_name} was invited${groupName ? ` and assigned to ${groupName}` : ""}.`);
+          }} />
+      )}
+      {task?.kind === "reissue" && (
+        <ReissueDialog panelist={task.panelist} onClose={() => setTask(null)}
+          onIssued={(out) => { setTask(null); setLink(issued(out, true)); setStatus(`A new link was issued for ${out.panelist.display_name}.`); }} />
+      )}
+      {task?.kind === "revoke" && (
+        <RevokeDialog panelist={task.panelist} onClose={() => setTask(null)}
+          onDone={(name) => { setTask(null); setStatus(`The invite for ${name} was revoked.`); }} />
+      )}
+      {task?.kind === "active" && (
+        <ActiveDialog panelist={task.panelist} active={task.active} onClose={() => setTask(null)}
+          onDone={(message) => { setTask(null); setStatus(message); }} />
+      )}
+      {task?.kind === "assign" && (
+        <AssignDialog group={task.group} accounts={accounts} onClose={() => setTask(null)}
+          onInvite={() => setTask({ kind: "invite", groupId: task.group.group_id })}
+          onDone={(message) => { setTask(null); setStatus(message); }} />
+      )}
+      {task?.kind === "remove" && (
+        <RemoveDialog group={task.group} panelistId={task.panelistId} name={task.name} state={task.state}
+          onClose={() => setTask(null)} onDone={(message) => { setTask(null); setStatus(message); }} />
+      )}
+      {link && <InviteLinkDialog link={link} onClose={() => setLink(null)} />}
+    </div>
+  );
+}
+
+// ---- groups ----------------------------------------------------------------
+
+function GroupsTab({ overview, accounts, byId, onTask }: {
+  overview: ReturnType<typeof usePanelOverview>;
+  accounts: PanelistOut[];
+  byId: ReadonlyMap<number, PanelistOut>;
+  onTask: (task: Task) => void;
+}) {
+  const [params, setParams] = useSearchParams();
+  const [query, setQuery] = useState("");
+  const searchId = useId();
+  if (overview.isPending) return <Panel><Skeleton label="Loading groups" lines={4} /></Panel>;
+  if (overview.isError) {
+    return (
+      <Alert title="Groups could not be loaded" tone="error" role="alert">
+        <p>Your work has not changed.</p>
+        <Button variant="secondary" onClick={() => { void overview.refetch(); }}>Try again</Button>
+      </Alert>
+    );
+  }
+  const groups = overview.data.items;
+  if (groups.length === 0) {
+    return (
+      <Panel flow="none">
+        <EmptyState title="No groups yet" action={<ActionLink to="/dashboard" variant="secondary">Open Manuscripts</ActionLink>}>
+          <p>Groups are created when you add a manuscript.</p>
+        </EmptyState>
+      </Panel>
+    );
+  }
+  const filtered = query.trim()
+    ? groups.filter((group) => group.group_name.toLowerCase().includes(query.trim().toLowerCase()))
+    : groups;
+  const requested = Number(params.get("group"));
+  const selected = groups.find((group) => group.group_id === requested) ?? filtered[0] ?? groups[0];
+
+  function select(groupId: number) {
+    const next = new URLSearchParams(params);
+    next.set("group", String(groupId));
+    setParams(next, { replace: true });
+  }
+
+  return (
+    <div className="signal-panel-groups">
+      <Panel title="Groups" headingLevel={2} flush className="signal-panel-groups__list">
+        <div className="signal-panel-groups__search">
+          <label htmlFor={searchId} className="signal-text-label">Search groups</label>
+          <input id={searchId} type="search" className="signal-input" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        {filtered.length === 0 ? (
+          <p className="signal-panel-groups__none">No group matches "{query.trim()}". <button type="button" className="signal-link-button" onClick={() => setQuery("")}>Clear search</button></p>
+        ) : (
+          <ul className="signal-panel-groups__items">
+            {filtered.map((group) => {
+              const submitted = group.latest_check?.sheets.filter((sheet) => sheet.state === "submitted").length ?? 0;
+              const current = group.group_id === selected.group_id;
+              return (
+                <li key={group.group_id}>
+                  <button type="button" className="signal-panel-groups__item" aria-current={current ? "true" : undefined} onClick={() => select(group.group_id)}>
+                    <span className="signal-panel-groups__name">{group.group_name}</span>
+                    <span className="signal-field-hint">
+                      {group.panelists.length === 0 ? "No panelists yet"
+                        : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · ${submitted} of ${group.panelists.length} in` : ""}`}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+      <GroupDetail group={selected} accounts={accounts} byId={byId} onTask={onTask} />
+    </div>
+  );
+}
+
+function GroupDetail({ group, byId, onTask }: {
+  group: OverviewGroupOut;
+  accounts: PanelistOut[];
+  byId: ReadonlyMap<number, PanelistOut>;
+  onTask: (task: Task) => void;
+}) {
+  const latest = group.latest_check;
+  const states = new Map(latest?.sheets.map((sheet) => [sheet.panelist_id, sheet.state]) ?? []);
+  const counts = { submitted: 0, started: 0, notStarted: 0 };
+  for (const member of group.panelists) {
+    const state = states.get(member.panelist_id) ?? "not_started";
+    if (state === "submitted") counts.submitted += 1;
+    else if (state === "not_started") counts.notStarted += 1;
+    else counts.started += 1;
+  }
+  const allIn = group.panelists.length > 0 && counts.submitted === group.panelists.length;
+  return (
+    <section className="signal-panel-groups__detail signal-section-flow" aria-labelledby={`group-${group.group_id}-title`}>
+      <Panel
+        title={group.group_name}
+        headingId={`group-${group.group_id}-title`}
+        headingLevel={2}
+        actions={<Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>}
+      >
+        <p className="signal-field-hint">
+          {latest ? `Latest finished check: Check ${latest.check_run_id}${latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}` : "No finished check yet"}
+        </p>
+        <h3 className="signal-panel-subhead">Panelists</h3>
+        {group.panelists.length === 0 ? (
+          <p>No panelists are assigned to this group yet. Assign one of your panelists, or invite a new one.</p>
+        ) : (
+          <ul className="signal-panel-members">
+            {group.panelists.map((member) => {
+              const account = byId.get(member.panelist_id);
+              const state = states.get(member.panelist_id) ?? "not_started";
+              return (
+                <li key={member.panelist_id} className="signal-panel-members__row">
+                  <span className="signal-panel-members__name">{member.display_name}</span>
+                  {account ? <InviteChip panelist={account} /> : <span />}
+                  <span>{latest ? sheetStateLine(state) : "Sheet: opens after the check finishes"}</span>
+                  <Button variant="quiet" aria-label={`Remove ${member.display_name} from ${group.group_name}`}
+                    onClick={() => onTask({ kind: "remove", group, panelistId: member.panelist_id, name: member.display_name, state })}>
+                    Remove
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+      <Panel title={latest ? `Score sheets for check ${latest.check_run_id}` : "Score sheets"} headingLevel={3}>
+        {!latest ? <p>Score sheets open when this group's check has finished.</p>
+          : group.panelists.length === 0 ? <p>No panelists are assigned, so no score sheets are expected.</p>
+            : <>
+              <StackedBar
+                label={`${counts.submitted} of ${group.panelists.length} submitted`}
+                segments={[
+                  { label: SHEET_STATE_WORD.submitted, value: counts.submitted, series: "a" },
+                  { label: SHEET_STATE_WORD.draft, value: counts.started, series: "b" },
+                  { label: SHEET_STATE_WORD.not_started, value: counts.notStarted, series: "c" },
+                ]}
+              />
+              <div>
+                <ActionLink to={`/panel/checks/${latest.check_run_id}`} variant={allIn ? "primary" : "secondary"}>Open panel comparison</ActionLink>
+              </div>
+            </>}
+      </Panel>
+    </section>
+  );
+}
+
+// ---- panelists -------------------------------------------------------------
+
+function PanelistsTab({ panelists, groups, onTask }: {
+  panelists: ReturnType<typeof usePanelists>;
+  groups: OverviewGroupOut[];
+  onTask: (task: Task) => void;
+}) {
+  if (panelists.isPending) return <Panel><Skeleton label="Loading panelists" lines={4} /></Panel>;
+  if (panelists.isError) {
+    return (
+      <Alert title="Panelists could not be loaded" tone="error" role="alert">
+        <p>Your work has not changed.</p>
+        <Button variant="secondary" onClick={() => { void panelists.refetch(); }}>Try again</Button>
+      </Alert>
+    );
+  }
+  const items = panelists.data.items;
+  if (items.length === 0) {
+    return (
+      <Panel flow="none">
+        <EmptyState title="No panelists yet" action={<Button variant="secondary" onClick={() => onTask({ kind: "invite" })}>Invite panelist</Button>}>
+          <p>Invite each panel member with a one-time link.</p>
+        </EmptyState>
+      </Panel>
+    );
+  }
+  return (
+    <Panel flush title="Panelists" headingLevel={2} count={<CountBadge value={items.length} label={`, ${plural(items.length, "panelist", "panelists")}`} />}>
+      <div className="signal-points-table__scroll" role="region" aria-label="Panelists table" tabIndex={0}>
+        <table className="signal-points-table signal-panel-table">
+          <caption className="signal-visually-hidden">Your panelists, their invite state and groups</caption>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Invite</th>
+              <th scope="col">Groups</th>
+              <th scope="col"><span className="signal-visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((panelist) => {
+              const look = inviteLook(panelist);
+              const memberOf = groups.filter((group) => group.panelists.some((member) => member.panelist_id === panelist.id));
+              return (
+                <tr key={panelist.id}>
+                  <th scope="row">{panelist.display_name}</th>
+                  <td className="signal-panel-table__wrap">{panelist.email}</td>
+                  <td>
+                    <InviteChip panelist={panelist} />
+                    {look.detail && <span className="signal-panel-table__detail">{look.detail}</span>}
+                  </td>
+                  <td>{memberOf.length ? memberOf.map((group) => group.group_name).join(", ") : "None"}</td>
+                  <td>
+                    <div className="signal-control-cluster signal-panel-row-actions">
+                      {panelist.deactivated_at ? (
+                        <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: true })}>Reactivate account</Button>
+                      ) : <>
+                        <Button variant="quiet" onClick={() => onTask({ kind: "reissue", panelist })}>Issue a new link</Button>
+                        {panelist.invite_state === "pending" && (
+                          <Button variant="quiet" onClick={() => onTask({ kind: "revoke", panelist })}>Revoke link</Button>
+                        )}
+                        <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: false })}>Deactivate account</Button>
+                      </>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+// ---- dialogs ---------------------------------------------------------------
+
+function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
+  groups: OverviewGroupOut[];
+  initialGroupId?: number;
+  onClose: () => void;
+  onCreated: (out: PanelistInviteOut, groupName: string | null) => void;
+}) {
+  const create = useCreatePanelist();
+  const ids = useId();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [groupId, setGroupId] = useState<number | "">(initialGroupId ?? "");
+  const [attempted, setAttempted] = useState(false);
+  const [assignError, setAssignError] = useState<string | null>(null);
+  const group = groups.find((item) => item.group_id === groupId);
+  const assign = useSetGroupPanel(group?.group_id ?? 0);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+
+  const emailInUse = create.error instanceof ApiError && create.error.code === "email_in_use";
+  const nameError = attempted && !name.trim() ? "Enter the panelist's name." : null;
+  const emailError = attempted && !email.trim() ? "Enter the panelist's email address."
+    : emailInUse ? "This email already belongs to an account."
+      : create.error instanceof ApiError && create.error.fields.includes("email") ? create.error.fieldMessages.get("email") ?? null : null;
+  const otherError = create.error && !emailInUse && !(create.error instanceof ApiError && create.error.fields.includes("email"))
+    ? errorMessage(create.error) : null;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    setAttempted(true);
+    if (!name.trim()) return nameRef.current?.focus();
+    if (!email.trim()) return emailRef.current?.focus();
+    create.mutate({ display_name: name.trim(), email: email.trim() }, {
+      onSuccess: (out) => {
+        if (!group) return onCreated(out, null);
+        // The account and its link exist; the group is a second request.
+        assign.mutate([...group.panelists.map((member) => member.panelist_id), out.panelist.id], {
+          onSuccess: () => onCreated(out, group.group_name),
+          onError: (error) => {
+            setAssignError(errorMessage(error));
+            onCreated(out, null);
+          },
+        });
+      },
+      onError: (error) => { if (error instanceof ApiError && error.code === "email_in_use") emailRef.current?.focus(); },
+    });
+  }
+
+  return (
+    <Dialog
+      title="Invite panelist"
+      onClose={create.isPending ? undefined : onClose}
+      initialFocus="first-field"
+      footerNote="VERIDICAL does not send email. You get a one-time link to pass on yourself."
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={create.isPending}>Cancel</Button>
+        <Button variant="primary" type="submit" form={`${ids}-form`} busy={create.isPending || assign.isPending}>Create invite</Button>
+      </>}
+    >
+      {otherError && <Alert title={otherError} tone="error" role="alert" />}
+      {assignError && <Alert title={`The panelist was invited but not assigned to the group: ${assignError}`} tone="warning" role="alert" />}
+      <form id={`${ids}-form`} noValidate onSubmit={submit} className="signal-form">
+        <div className="signal-field">
+          <label htmlFor={`${ids}-name`}>Name</label>
+          <input ref={nameRef} id={`${ids}-name`} type="text" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}
+            aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? `${ids}-name-error` : undefined} />
+          {nameError && <p id={`${ids}-name-error`} className="signal-field__error" role="alert">{nameError}</p>}
+        </div>
+        <div className="signal-field">
+          <label htmlFor={`${ids}-email`}>Email</label>
+          <input ref={emailRef} id={`${ids}-email`} type="email" autoComplete="off" value={email}
+            onChange={(event) => { setEmail(event.target.value); if (create.isError) create.reset(); }}
+            aria-invalid={emailError ? true : undefined} aria-describedby={`${ids}-email-help${emailError ? ` ${ids}-email-error` : ""}`} />
+          <p id={`${ids}-email-help`} className="signal-field-hint">The panelist signs in with this address.</p>
+          {emailError && <p id={`${ids}-email-error`} className="signal-field__error" role="alert">{emailError}</p>}
+        </div>
+        {groups.length > 0 && (
+          <div className="signal-field">
+            <label htmlFor={`${ids}-group`}>Assign to group (optional)</label>
+            <select id={`${ids}-group`} className="signal-input" value={groupId} onChange={(event) => setGroupId(event.target.value ? Number(event.target.value) : "")}>
+              <option value="">No group yet</option>
+              {groups.map((item) => <option key={item.group_id} value={item.group_id}>{item.group_name}</option>)}
+            </select>
+          </div>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
+function ReissueDialog({ panelist, onClose, onIssued }: { panelist: PanelistOut; onClose: () => void; onIssued: (out: PanelistInviteOut) => void }) {
+  const reissue = useReissueInvite();
+  return (
+    <Dialog
+      title={`Issue a new link for ${panelist.display_name}?`}
+      onClose={reissue.isPending ? undefined : onClose}
+      initialFocus="safe-action"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={reissue.isPending}>Keep the current link</Button>
+        <Button variant="primary" busy={reissue.isPending} onClick={() => reissue.mutate(panelist.id, { onSuccess: onIssued })}>Issue a new link</Button>
+      </>}
+    >
+      {reissue.error && <Alert title={errorMessage(reissue.error) ?? ""} tone="error" role="alert" />}
+      <p>Any earlier link for {panelist.display_name} stops working at once.</p>
+      {panelist.has_password && <p>Use this when they forgot their password: the new link lets them choose a new one. Their current password keeps working until they use it.</p>}
+    </Dialog>
+  );
+}
+
+function RevokeDialog({ panelist, onClose, onDone }: { panelist: PanelistOut; onClose: () => void; onDone: (name: string) => void }) {
+  const revoke = useRevokeInvite();
+  return (
+    <Dialog
+      title="Revoke link"
+      onClose={revoke.isPending ? undefined : onClose}
+      initialFocus="safe-action"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={revoke.isPending}>Keep invite</Button>
+        <Button variant="danger" busy={revoke.isPending} onClick={() => revoke.mutate(panelist.id, { onSuccess: () => onDone(panelist.display_name) })}>Revoke link</Button>
+      </>}
+    >
+      {revoke.error && <Alert title={errorMessage(revoke.error) ?? ""} tone="error" role="alert" />}
+      <p>Revoke the invite for {panelist.display_name}? The link stops working at once.</p>
+    </Dialog>
+  );
+}
+
+function ActiveDialog({ panelist, active, onClose, onDone }: { panelist: PanelistOut; active: boolean; onClose: () => void; onDone: (message: string) => void }) {
+  const change = useSetPanelistActive();
+  const name = panelist.display_name;
+  return (
+    <Dialog
+      title={active ? `Reactivate ${name}?` : `Deactivate ${name}?`}
+      onClose={change.isPending ? undefined : onClose}
+      initialFocus="safe-action"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={change.isPending}>{active ? "Keep deactivated" : "Keep active"}</Button>
+        <Button variant={active ? "primary" : "danger"} busy={change.isPending}
+          onClick={() => change.mutate({ panelistId: panelist.id, active }, {
+            onSuccess: () => onDone(active ? `${name} can sign in again.` : `${name} can no longer sign in.`),
+          })}>
+          {active ? "Reactivate account" : "Deactivate account"}
+        </Button>
+      </>}
+    >
+      {change.error && <Alert title={errorMessage(change.error) ?? ""} tone="error" role="alert" />}
+      {active
+        ? <p>{name} can sign in again and reach the score sheets of the groups they are assigned to.</p>
+        : <p>{name} is signed out and cannot sign in or open any score sheet. Any open invite link stops working. Score sheets they already saved are kept.</p>}
+    </Dialog>
+  );
+}
+
+function AssignDialog({ group, accounts, onClose, onInvite, onDone }: {
+  group: OverviewGroupOut;
+  accounts: PanelistOut[];
+  onClose: () => void;
+  onInvite: () => void;
+  onDone: (message: string) => void;
+}) {
+  const assign = useSetGroupPanel(group.group_id);
+  const ids = useId();
+  const assigned = new Set(group.panelists.map((member) => member.panelist_id));
+  const options = accounts.filter((account) => !account.deactivated_at && !assigned.has(account.id));
+  const [choice, setChoice] = useState<number | "">(options[0]?.id ?? "");
+  const chosen = options.find((account) => account.id === choice);
+
+  return (
+    <Dialog
+      title={`Assign a panelist to ${group.group_name}`}
+      onClose={assign.isPending ? undefined : onClose}
+      initialFocus="first-field"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={assign.isPending}>Cancel</Button>
+        <Button variant="primary" busy={assign.isPending} disabled={!chosen}
+          onClick={() => chosen && assign.mutate([...assigned, chosen.id], {
+            onSuccess: () => onDone(`${chosen.display_name} was assigned to ${group.group_name}.`),
+          })}>
+          Assign panelist
+        </Button>
+      </>}
+    >
+      {assign.error && <Alert title={errorMessage(assign.error) ?? ""} tone="error" role="alert" />}
+      {options.length === 0 ? (
+        <p>Every active panelist is already on this group's panel.</p>
+      ) : (
+        <div className="signal-field">
+          <label htmlFor={`${ids}-panelist`}>Panelist</label>
+          <select id={`${ids}-panelist`} className="signal-input" value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
+            {options.map((account) => <option key={account.id} value={account.id}>{account.display_name} ({account.email})</option>)}
+          </select>
+          <p className="signal-field-hint">They can open this group's score sheets once its check has finished.</p>
+        </div>
+      )}
+      <p><button type="button" className="signal-link-button" onClick={onInvite}>Invite a new panelist</button></p>
+    </Dialog>
+  );
+}
+
+function RemoveDialog({ group, panelistId, name, state, onClose, onDone }: {
+  group: OverviewGroupOut;
+  panelistId: number;
+  name: string;
+  state: SheetState;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const assign = useSetGroupPanel(group.group_id);
+  const remaining = group.panelists.map((member) => member.panelist_id).filter((id) => id !== panelistId);
+  return (
+    <Dialog
+      title="Remove panelist"
+      onClose={assign.isPending ? undefined : onClose}
+      initialFocus="safe-action"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={assign.isPending}>Keep panelist</Button>
+        <Button variant="danger" busy={assign.isPending}
+          onClick={() => assign.mutate(remaining, { onSuccess: () => onDone(`${name} was removed from ${group.group_name}.`) })}>
+          Remove panelist
+        </Button>
+      </>}
+    >
+      {assign.error && <Alert title={errorMessage(assign.error) ?? ""} tone="error" role="alert" />}
+      <p>Remove {name} from {group.group_name}?{state !== "not_started" ? " Their score sheet is kept in the record." : ""}</p>
+      <p>They can no longer open this group's score sheets. Assigning them again lets them carry on.</p>
+    </Dialog>
+  );
+}

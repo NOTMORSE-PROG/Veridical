@@ -1,0 +1,172 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "../test/renderWithProviders";
+import { apiError, routeFetch } from "../test/routeFetch";
+import { InviteLinkDialog } from "./InviteLinkDialog";
+import { InvitePage } from "./InvitePage";
+import { PanelPage } from "./PanelPage";
+
+const TOKEN = "tok_secret_123";
+const PREVIEW = { display_name: "Prof. Ana Cruz", email: "cruz@example.edu", expires_at: "2026-12-01T07:52:00Z" };
+const SIGNED_OUT = { instructor: null };
+
+function renderInvite() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter([
+    { path: "/invite/:token?", element: <InvitePage /> },
+    { path: "/my-sheets", element: <h1>My score sheets home</h1> },
+    { path: "/signin", element: <h1>Sign in page</h1> },
+  ], { initialEntries: [`/invite/${TOKEN}`] });
+  render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  return router;
+}
+
+describe("invite set-password page (V-109, 4.12)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows who the link is for, takes the token out of the address, and signs the panelist in", async () => {
+    const { fetcher, requests } = routeFetch({
+      "/auth/session": SIGNED_OUT,
+      [`/auth/invite/${TOKEN}`]: PREVIEW,
+      [`POST /auth/invite/${TOKEN}`]: { id: 9, email: PREVIEW.email, display_name: PREVIEW.display_name, role: "panelist", onboarding_dismissed_at: null },
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const router = renderInvite();
+    expect(await screen.findByRole("heading", { level: 1, name: "Set your password" })).toBeInTheDocument();
+    expect(screen.getByText("cruz@example.edu")).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/invite"));
+    expect(router.state.location.pathname).not.toContain(TOKEN);
+    expect(screen.getByText("At least 8 characters.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a-long-password" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "a-long-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
+    expect(await screen.findByRole("heading", { name: "My score sheets home" })).toBeInTheDocument();
+    expect(requests.find((request) => request.method === "POST")?.body).toEqual({ password: "a-long-password" });
+  });
+
+  it("checks the password rule and the confirmation before sending anything", async () => {
+    const { fetcher, requests } = routeFetch({ "/auth/session": SIGNED_OUT, [`/auth/invite/${TOKEN}`]: PREVIEW });
+    vi.stubGlobal("fetch", fetcher);
+    renderInvite();
+    await screen.findByRole("heading", { name: "Set your password" });
+    fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
+    expect(await screen.findByText("Enter a password.")).toBeInTheDocument();
+    expect(screen.getByLabelText("New password")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
+    expect(await screen.findByText("Use at least 8 characters.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "long-enough-1" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "long-enough-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
+    expect(await screen.findByText("The two passwords do not match.")).toBeInTheDocument();
+    expect(requests.some((request) => request.method === "POST")).toBe(false);
+  });
+
+  it("gives one message for a link that cannot be used", async () => {
+    vi.stubGlobal("fetch", routeFetch({
+      "/auth/session": SIGNED_OUT,
+      [`/auth/invite/${TOKEN}`]: apiError(410, "invite_invalid", "This invite link cannot be used."),
+    }).fetcher);
+    renderInvite();
+    expect(await screen.findByRole("heading", { level: 1, name: "This invite link cannot be used" })).toBeInTheDocument();
+    expect(screen.getByText(/Ask the instructor who invited you for a new link/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to sign in" })).toHaveAttribute("href", "/signin");
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+
+  it("says to wait when attempts are rate limited", async () => {
+    vi.stubGlobal("fetch", routeFetch({
+      "/auth/session": SIGNED_OUT,
+      [`/auth/invite/${TOKEN}`]: apiError(429, "rate_limited", "Too many attempts."),
+    }).fetcher);
+    renderInvite();
+    expect(await screen.findByText("Too many attempts. Wait a few minutes and try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("asks someone signed in as another account to sign out first", async () => {
+    vi.stubGlobal("fetch", routeFetch({
+      "/auth/session": { instructor: { id: 1, email: "t@example.edu", display_name: "Demo Instructor", role: "instructor", onboarding_dismissed_at: null } },
+      [`/auth/invite/${TOKEN}`]: PREVIEW,
+    }).fetcher);
+    renderInvite();
+    expect(await screen.findByRole("heading", { name: "You are signed in as Demo Instructor" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out and continue" })).toBeInTheDocument();
+  });
+});
+
+describe("one-time link dialog (V-109, 4.11)", () => {
+  let setItem: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { setItem = vi.spyOn(Storage.prototype, "setItem"); });
+  afterEach(() => { setItem.mockRestore(); vi.unstubAllGlobals(); });
+
+  const link = { name: "Prof. Ana Cruz", url: `http://localhost:5173/invite/${TOKEN}`, expiresAt: "2026-12-01T07:52:00Z", reissued: false };
+
+  it("copies the link, says so, and never writes it to browser storage", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const onClose = vi.fn();
+    render(<InviteLinkDialog link={link} onClose={onClose} />);
+    expect(screen.getByRole("textbox", { name: "One-time invite link" })).toHaveValue(link.url);
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Copy link" })[0]);
+    expect(await screen.findByText("Link copied.")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(link.url);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("warns before closing when the link was not copied", () => {
+    const onClose = vi.fn();
+    render(<InviteLinkDialog link={{ ...link, reissued: true }} onClose={onClose} />);
+    expect(screen.getByText("The earlier link for Prof. Ana Cruz no longer works.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("You have not copied the link")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close without copying" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("drops the link from the Panel page once its dialog closes", async () => {
+    const overview = { items: [{ group_id: 1, group_name: "Group Alpha", panelists: [], latest_check: null }], total: 1, page: 1, page_size: 200 };
+    const panelist = { id: 9, email: "cruz@example.edu", display_name: "Prof. Ana Cruz", created_at: "2026-11-28T00:00:00Z", deactivated_at: null, has_password: false, invite_state: "pending", invite_expires_at: "2026-12-01T00:00:00Z" };
+    const { fetcher, requests } = routeFetch({
+      "/panel-overview": overview,
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+      "POST /panelists": [201, { panelist, invite_url: link.url, invite_expires_at: link.expiresAt }],
+    });
+    vi.stubGlobal("fetch", fetcher);
+    renderWithProviders(<PanelPage />, { route: "/panel" });
+    fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite panelist" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Prof. Ana Cruz" } });
+    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "cruz@example.edu" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite" }));
+    const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Prof. Ana Cruz" });
+    expect(within(linkDialog).getByRole("textbox", { name: "One-time invite link" })).toHaveValue(link.url);
+    expect(requests.find((request) => request.method === "POST")?.body).toEqual({ display_name: "Prof. Ana Cruz", email: "cruz@example.edu" });
+    expect(window.location.href).not.toContain(TOKEN);
+    fireEvent.click(within(linkDialog).getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close without copying" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's email-in-use refusal under the Email field", async () => {
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": { items: [], total: 0, page: 1, page_size: 200 },
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+      "POST /panelists": apiError(409, "email_in_use", "This email already belongs to an account."),
+    }).fetcher);
+    renderWithProviders(<PanelPage />, { route: "/panel" });
+    fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite panelist" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "A" } });
+    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "taken@example.edu" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite" }));
+    expect(await within(dialog).findByText("This email already belongs to an account.")).toBeInTheDocument();
+  });
+});

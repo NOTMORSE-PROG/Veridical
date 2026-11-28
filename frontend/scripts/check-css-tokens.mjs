@@ -52,8 +52,18 @@ const SIGNAL_ROUTE_FILES = new Set([
   "overview/OverviewCards.tsx",
   "overview/OriginalitySection.tsx",
   "flags/StatCorrection.tsx",
+  "panel/PanelPage.tsx",
+  "panel/InviteLinkDialog.tsx",
+  "panel/InvitePage.tsx",
+  "panel/PanelistHome.tsx",
+  "panel/ScoreSheetPage.tsx",
+  "panel/SheetRow.tsx",
+  "panel/PanelComparisonPage.tsx",
+  "panel/RoleGate.tsx",
+  "panel/comments/CommentsRail.tsx",
+  "shell/ChangePasswordDialog.tsx",
 ]);
-const SIGNAL_SELF_BOUNDARY_FILES = new Set(["pages/Landing.tsx", "pages/SignIn.tsx"]);
+const SIGNAL_SELF_BOUNDARY_FILES = new Set(["pages/Landing.tsx", "pages/SignIn.tsx", "panel/InvitePage.tsx"]);
 const SIGNAL_PAGE_FLOW_FILES = new Set([
   "pages/Dashboard.tsx",
   "overview/Overview.tsx",
@@ -69,6 +79,10 @@ const SIGNAL_PAGE_FLOW_FILES = new Set([
   "library/SignalLibraryCompare.tsx",
   "settings/Settings.tsx",
   "audit/AuditLog.tsx",
+  "panel/PanelPage.tsx",
+  "panel/PanelistHome.tsx",
+  "panel/ScoreSheetPage.tsx",
+  "panel/PanelComparisonPage.tsx",
 ]);
 
 const sourceFiles = readdirSync(SRC_DIR, { recursive: true })

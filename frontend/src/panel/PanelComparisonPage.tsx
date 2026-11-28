@@ -1,0 +1,309 @@
+// Panel comparison (/panel/checks/:checkRunId, V-109, spec 4.15; backend
+// V-103). The instructor reads, per rubric and criterion, the AI proposal,
+// their own recorded level and each panelist's submitted level side by side,
+// with the server's mean, spread and disagreement flag. Rubric points only
+// (D-038): no readiness band and no percentage appear here.
+import { useId, useRef, useState } from "react";
+import { Link, useParams } from "react-router";
+import { ApiError } from "../api/client";
+import type { ComparisonCriterionOut, ComparisonPanelistOut, ComparisonSectionOut } from "../api/types";
+import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
+import { formatDateTime } from "../domain/localDate";
+import { useReport } from "../report/useReport";
+import { workspaceStepPath } from "../report/reviewStep";
+import { useRouteFocus } from "../routing/useRouteFocus";
+import { ActionLink } from "../ui/ActionLink";
+import { Alert } from "../ui/Alert";
+import { Button } from "../ui/Button";
+import { DotStrip } from "../ui/charts";
+import { Dialog } from "../ui/Dialog";
+import { EmptyState } from "../ui/EmptyState";
+import { SignalIcon } from "../ui/icons";
+import { PageHeader } from "../ui/PageHeader";
+import { Panel } from "../ui/Panel";
+import { ProcessStepper } from "../ui/ProcessStepper";
+import { Skeleton } from "../ui/Skeleton";
+import { StatusChip } from "../ui/StatusChip";
+import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, submittedCount, totalFor } from "./comparisonView";
+import { initialsOf, points, pointsNeeded, SHEET_STATE_WORD } from "./panelWords";
+import { usePanelComparison, useReopenSheet } from "./usePanel";
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export function PanelComparisonPage() {
+  const { checkRunId } = useParams<{ checkRunId: string }>();
+  const id = Number(checkRunId);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useRouteFocus("Panel comparison - VERIDICAL", headingRef);
+  const comparison = usePanelComparison(id);
+  const report = useReport(id);
+  const [rubricId, setRubricId] = useState<number | null>(null);
+  const [onlyDisagreement, setOnlyDisagreement] = useState(false);
+  const [reopening, setReopening] = useState<ComparisonPanelistOut | null>(null);
+  const [status, setStatus] = useState("");
+  const ids = useId();
+
+  const data = comparison.data;
+  const counts = data ? submittedCount(data) : null;
+  const groupName = data?.group_name ?? report.data?.manuscript_group_label ?? null;
+  const fileName = report.data?.manuscript_original_filename;
+  const section = data?.sections.find((item) => item.rubric_id === rubricId) ?? data?.sections[0];
+
+  const header = (
+    <PageHeader
+      title="Panel comparison"
+      headingRef={headingRef}
+      breadcrumb={[<Link key="m" to="/dashboard">Manuscripts</Link>, <span key="g">{groupName ?? `Check ${id}`}</span>]}
+      meta={<p className="signal-field-hint">
+        {[fileName, `Check ${id}`, counts && `${counts.submitted} of ${counts.onPanel} score sheets submitted`].filter(Boolean).join(" · ")}
+      </p>}
+      actions={<>
+        <ActionLink to={`/report/${id}/document`} variant="secondary">Open review</ActionLink>
+        {data && section && <Button variant="secondary" onClick={() => download(`panel-comparison-check-${id}.csv`, comparisonCsv(section, data.panelists))}>Export table</Button>}
+      </>}
+    />
+  );
+
+  const stepper = report.data && (
+    <Panel label="Where this manuscript stands" flow="none">
+      <ProcessStepper density="full" steps={buildProcessSteps({
+        rubric: { confirmed: true, href: "/rubric" },
+        manuscript: { state: "ready", href: "/dashboard" },
+        check: { status: "done", href: `/checks/${id}` },
+        review: { pendingCriteria: report.data.pending_review_count, href: `/report/${id}/document` },
+        panel: panelProcessFacts(report.data.panel_summary, id),
+        result: { decision: report.data.decision, href: report.data.decision ? `/report/${id}` : workspaceStepPath(id, "decision") },
+      })} />
+    </Panel>
+  );
+
+  if (comparison.isPending) {
+    return <div className="signal-route signal-page-flow">{header}<Panel><Skeleton label="Loading the comparison" lines={6} /></Panel></div>;
+  }
+  if (comparison.isError || !data) {
+    const unfinished = comparison.error instanceof ApiError && comparison.error.status === 409;
+    return (
+      <div className="signal-route signal-page-flow">
+        {header}
+        <Alert title={unfinished ? "This check has not finished yet" : "The comparison could not be loaded"} tone={unfinished ? "info" : "error"} role="alert">
+          <p>{unfinished ? "Score sheets open when the check has finished." : comparison.error instanceof ApiError && comparison.error.status === 404 ? "No check is recorded at this address, or it belongs to another account." : "Your work has not changed."}</p>
+          {!unfinished && <Button variant="secondary" onClick={() => { void comparison.refetch(); }}>Try again</Button>}
+        </Alert>
+      </div>
+    );
+  }
+
+  if (data.panelists.length === 0) {
+    return (
+      <div className="signal-route signal-page-flow">
+        {header}
+        {stepper}
+        <Panel flow="none">
+          <EmptyState title="No panelists are assigned to this group" action={<ActionLink to="/panel" variant="secondary">Open Panel</ActionLink>}>
+            <p>Assign panelists to {groupName ?? "this group"} on the Panel page. Their score sheets appear here once they submit.</p>
+          </EmptyState>
+        </Panel>
+      </div>
+    );
+  }
+
+  const columns = data.panelists;
+  const criteria = section ? section.criteria.filter((criterion) => !onlyDisagreement || criterion.disagreement) : [];
+
+  return (
+    <div className="signal-route signal-page-flow signal-panel-comparison">
+      {header}
+      {stepper}
+      <p role="status" aria-live="polite" className={status ? "signal-field-hint" : "signal-visually-hidden"}>{status}</p>
+      {counts && counts.submitted === 0 && <Alert title="No score sheet has been submitted yet" tone="info"><p>Every panelist column reads "Not in yet" until that panelist submits.</p></Alert>}
+      <div className="signal-panel-comparison__controls">
+        {data.sections.length > 1 && (
+          <div className="signal-field">
+            <label htmlFor={`${ids}-rubric`}>Rubric</label>
+            <select id={`${ids}-rubric`} className="signal-input signal-input--auto" value={section?.rubric_id} onChange={(event) => setRubricId(Number(event.target.value))}>
+              {data.sections.map((item) => <option key={item.rubric_id} value={item.rubric_id}>{item.title}</option>)}
+            </select>
+          </div>
+        )}
+        <label className="signal-check-row">
+          <input type="checkbox" checked={onlyDisagreement} onChange={(event) => setOnlyDisagreement(event.target.checked)} />
+          <span>Show only where panelists disagree</span>
+        </label>
+      </div>
+      {section && <ComparisonTable section={section} criteria={criteria} columns={columns} onReopen={setReopening} />}
+      <div className="signal-copy-flow signal-field-hint">
+        <p><SignalIcon name="pencil" size={16} /> Changed from the suggestion. Select the cell to read the reason.</p>
+        {counts && <p>The mean uses submitted sheets only ({counts.submitted} of {counts.onPanel}). A sheet of someone no longer on the panel is listed but left out of every mean.</p>}
+        <p>Disagreement means the submitted points are further apart than the review rule allows for that criterion.</p>
+      </div>
+      {reopening && (
+        <ReopenDialog checkRunId={id} panelist={reopening} onClose={() => setReopening(null)}
+          onDone={() => { setStatus(`${reopening.display_name}'s score sheet was reopened.`); setReopening(null); }} />
+      )}
+    </div>
+  );
+}
+
+function ComparisonTable({ section, criteria, columns, onReopen }: {
+  section: ComparisonSectionOut;
+  criteria: ComparisonCriterionOut[];
+  columns: ComparisonPanelistOut[];
+  onReopen: (panelist: ComparisonPanelistOut) => void;
+}) {
+  const [openCell, setOpenCell] = useState<string | null>(null);
+  const needed = pointsNeeded(section.pass_mark, section.max_points);
+  return (
+    <Panel flush title={section.title} headingLevel={2}>
+      <div className="signal-points-table__scroll signal-comparison-scroll" role="region" aria-label="Panel comparison table" tabIndex={0}>
+        <table className="signal-points-table signal-comparison-table">
+          <caption className="signal-visually-hidden">Panel comparison for {section.title}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="signal-comparison-table__sticky">Criterion</th>
+              <th scope="col"><SignalIcon name="info" size={16} /> AI suggestion</th>
+              <th scope="col">Your level</th>
+              {columns.map((panelist) => (
+                <th key={panelist.sheet_id ?? `p-${panelist.panelist_id}`} scope="col" className={isIn(panelist) ? undefined : "signal-comparison-table__out"}>
+                  <span className="signal-comparison-table__name" title={panelist.display_name}>{panelist.display_name}</span>
+                  <span className="signal-panel-table__detail">
+                    {SHEET_STATE_WORD[panelist.state]}{!panelist.on_panel ? ", not on the panel" : ""}
+                    {panelist.submitted_at ? `, ${formatDateTime(panelist.submitted_at)}` : ""}
+                  </span>
+                  {isIn(panelist) && panelist.on_panel && panelist.panelist_id !== null && panelist.sheet_id !== null && (
+                    <Button variant="quiet" onClick={() => onReopen(panelist)} aria-label={`Reopen ${panelist.display_name}'s sheet`}>Reopen this sheet</Button>
+                  )}
+                </th>
+              ))}
+              <th scope="col">Mean</th>
+              <th scope="col">Agreement</th>
+            </tr>
+          </thead>
+          <tbody>
+            {criteria.length === 0 && (
+              <tr><td colSpan={columns.length + 5}>No criterion in this rubric has panelists disagreeing.</td></tr>
+            )}
+            {criteria.map((criterion, index) => {
+              const levels = dotStripLevels(criterion, columns);
+              return (
+                <tr key={criterion.criterion_id} className={criterion.disagreement ? "signal-comparison-table__row--disagree" : undefined}>
+                  <th scope="row" className="signal-comparison-table__sticky signal-points-table__criterion">
+                    <span>{index + 1}. {criterion.text}</span>
+                    {criterion.scope === "presentation" && <StatusChip tone="neutral" icon="panel">Presentation</StatusChip>}
+                  </th>
+                  <td>{criterion.ai_proposal ? `${criterion.ai_proposal.level_name}, ${points(criterion.ai_proposal.points)}` : "None"}</td>
+                  <td>{criterion.instructor_level ? `${criterion.instructor_level.level_name}, ${points(criterion.instructor_level.points)}` : "Not recorded"}</td>
+                  {columns.map((panelist) => {
+                    const key = `${criterion.criterion_id}-${panelist.sheet_id}`;
+                    if (!isIn(panelist)) return <td key={key} className="signal-comparison-table__out">Not in yet</td>;
+                    const entry = entryFor(criterion, panelist);
+                    if (!entry?.level_name) return <td key={key}>Not scored</td>;
+                    const text = `${entry.level_name}, ${points(entry.points ?? 0)}`;
+                    if (!isChanged(criterion, entry)) return <td key={key}>{text}</td>;
+                    const open = openCell === key;
+                    return (
+                      <td key={key}>
+                        <button type="button" className="signal-comparison-cell" aria-expanded={open} onClick={() => setOpenCell(open ? null : key)}>
+                          <SignalIcon name="pencil" size={16} />
+                          <span>{text}</span>
+                          <span className="signal-visually-hidden">, changed from the suggestion</span>
+                        </button>
+                        {open && (
+                          <div className="signal-comparison-cell__reason">
+                            <p>Changed from {criterion.ai_proposal?.level_name} to {entry.level_name}.</p>
+                            <p>{entry.override_reason || "No reason was recorded."}</p>
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td className="signal-comparison-table__number">{criterion.mean_points === null ? "None yet" : points(criterion.mean_points)}</td>
+                  <td>
+                    <span className={criterion.disagreement ? "signal-comparison-table__disagree" : undefined}>
+                      {criterion.disagreement && <SignalIcon name="warning" size={16} />}
+                      {criterion.disagreement ? "Disagreement: " : ""}{agreementWords(criterion)}
+                    </span>
+                    {levels.length > 0 && criterion.n_submitted > 0 && (
+                      <DotStrip
+                        className="signal-comparison-table__dots"
+                        levels={levels}
+                        marks={columns.filter((panelist) => isIn(panelist) && panelist.on_panel).flatMap((panelist) => {
+                          const entry = entryFor(criterion, panelist);
+                          return entry?.level_name ? [{ initials: initialsOf(panelist.display_name), level: entry.level_name }] : [];
+                        })}
+                        suggested={criterion.ai_proposal?.level_name}
+                        label={`Criterion ${index + 1}`}
+                        showLegend={false}
+                      />
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" className="signal-comparison-table__sticky">Points</th>
+              <td />
+              <td />
+              {columns.map((panelist) => {
+                const total = totalFor(section, panelist);
+                return <td key={`total-${panelist.sheet_id}`} className={isIn(panelist) ? "signal-comparison-table__number" : "signal-comparison-table__out"}>
+                  {isIn(panelist) && total ? `${points(total.total_points)} of ${points(total.max_points)}` : "Not in yet"}
+                </td>;
+              })}
+              <td className="signal-comparison-table__number">{section.panel_mean_total === null ? "None yet" : `${points(section.panel_mean_total)} of ${points(section.max_points)}`}</td>
+              <td />
+            </tr>
+            <tr>
+              <th scope="row" className="signal-comparison-table__sticky">Pass mark {points(needed)} points</th>
+              <td />
+              <td />
+              {columns.map((panelist) => {
+                const met = totalFor(section, panelist)?.meets_pass_mark;
+                return <td key={`pass-${panelist.sheet_id}`}>
+                  {!isIn(panelist) || met === null || met === undefined ? "" : <PassChip met={met} />}
+                </td>;
+              })}
+              <td>{section.meets_pass_mark_by_panel_mean === null ? "Waiting for every sheet" : <PassChip met={section.meets_pass_mark_by_panel_mean} />}</td>
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function PassChip({ met }: { met: boolean }) {
+  return met
+    ? <span className="signal-score-chip"><SignalIcon name="check" size={16} />Met</span>
+    : <span className="signal-score-chip signal-score-chip--below"><SignalIcon name="cross-circle" size={16} />Below</span>;
+}
+
+function ReopenDialog({ checkRunId, panelist, onClose, onDone }: { checkRunId: number; panelist: ComparisonPanelistOut; onClose: () => void; onDone: () => void }) {
+  const reopen = useReopenSheet(checkRunId);
+  return (
+    <Dialog
+      title={`Reopen ${panelist.display_name}'s score sheet?`}
+      onClose={reopen.isPending ? undefined : onClose}
+      initialFocus="safe-action"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={reopen.isPending}>Keep it submitted</Button>
+        <Button variant="primary" busy={reopen.isPending}
+          onClick={() => panelist.sheet_id !== null && reopen.mutate({ sheetId: panelist.sheet_id, revision: panelist.revision ?? 0 }, { onSuccess: onDone })}>
+          Reopen this sheet
+        </Button>
+      </>}
+    >
+      {reopen.error && <Alert title={reopen.error instanceof ApiError ? reopen.error.message : "The sheet was not reopened. Try again."} tone="error" role="alert" />}
+      <p>{panelist.display_name} can change it and must submit it again. Until then it is left out of the means and totals. The reopening is recorded in the activity log.</p>
+    </Dialog>
+  );
+}
