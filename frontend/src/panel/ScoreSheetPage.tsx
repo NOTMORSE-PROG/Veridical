@@ -230,7 +230,7 @@ export function ScoreSheetPage() {
   const tabs = [
     ...(layout.split ? [] : [{ id: "manuscript" as const, label: "Manuscript" }]),
     { id: "sheet" as const, label: "Score sheet", count: progress.scored, countLabel: `of ${progress.total} scored` },
-    { id: "comments" as const, label: "Comments", count: comments.query.data ? comments.comments.length : undefined, countLabel: "comments", end: true },
+    { id: "comments" as const, label: "Comments", count: comments.query.data ? comments.comments.length : undefined, countLabel: comments.comments.length === 1 ? "comment" : "comments", end: true },
   ];
   const activeTab: View = layout.split ? inspectorView : view;
   let rowNumber = 0;
@@ -362,7 +362,12 @@ export function ScoreSheetPage() {
           </table>
           {(() => {
             const counts = submitSummary(data);
-            return <p>{counts.kept} {counts.kept === 1 ? "suggestion" : "suggestions"} kept, {counts.changed} {counts.changed === 1 ? "level" : "levels"} changed, {counts.presentation} presentation {counts.presentation === 1 ? "criterion" : "criteria"} scored.</p>;
+            return <ul className="signal-score-sheet__summary-list">
+              <li>{counts.accepted} {counts.accepted === 1 ? "suggestion" : "suggestions"} accepted</li>
+              <li>{counts.changed} {counts.changed === 1 ? "level" : "levels"} you chose instead of the suggestion</li>
+              {counts.chosen > 0 && <li>{counts.chosen} {counts.chosen === 1 ? "level" : "levels"} you chose where there was no suggestion</li>}
+              <li>{counts.presentation} presentation {counts.presentation === 1 ? "criterion" : "criteria"} scored</li>
+            </ul>;
           })()}
           <p>After you submit you cannot change this sheet unless the instructor reopens it.</p>
         </Dialog>

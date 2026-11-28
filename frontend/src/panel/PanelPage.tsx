@@ -7,6 +7,7 @@ import { useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
 import { formatDate } from "../domain/localDate";
+import { UNGROUPED_LABEL } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
@@ -25,7 +26,7 @@ import { EmailText } from "./EmailText";
 import { InviteChip } from "./InviteChip";
 import { inviteLook, plural, SHEET_STATE_WORD, sheetStateLine } from "./panelWords";
 import {
-  useCreatePanelist, usePanelists, usePanelOverview, useReissueInvite, useRevokeInvite, useSetGroupPanel, useSetPanelistActive,
+  type CheckSheetCounts, useCreatePanelist, useGroupCheckSheets, usePanelists, usePanelOverview, useReissueInvite, useRevokeInvite, useSetGroupPanel, useSetPanelistActive,
 } from "./usePanel";
 
 type PanelTab = "groups" | "panelists";
@@ -39,6 +40,12 @@ type Task =
   | { kind: "active"; panelist: PanelistOut; active: boolean }
   | { kind: "assign"; group: OverviewGroupOut }
   | { kind: "remove"; group: OverviewGroupOut; panelistId: number; name: string; state: SheetState };
+
+/** The bucket for manuscripts whose group was never confirmed. It is listed
+ * so its sheets stay visible, but never offered as a group to choose. */
+function isNoGroup(group: OverviewGroupOut): boolean {
+  return group.group_name === UNGROUPED_LABEL;
+}
 
 function issued(out: PanelistInviteOut, reissued: boolean): IssuedLink {
   return { name: out.panelist.display_name, url: out.invite_url, expiresAt: out.invite_expires_at, reissued };
@@ -55,6 +62,7 @@ export function PanelPage() {
   const [params, setParams] = useSearchParams();
   const tab: PanelTab = params.get("tab") === "panelists" ? "panelists" : "groups";
   const overview = usePanelOverview();
+  const checkSheets = useGroupCheckSheets();
   const panelists = usePanelists();
   const [task, setTask] = useState<Task | null>(null);
   // The link is kept here only while its dialog is open.
@@ -116,7 +124,7 @@ export function PanelPage() {
       />
       <div {...tabPanelProps(TABS_ID, tab)}>
         {tab === "groups"
-          ? <GroupsTab overview={overview} accounts={accounts} byId={byId} onTask={setTask} />
+          ? <GroupsTab overview={overview} accounts={accounts} byId={byId} checks={checkSheets} onTask={setTask} />
           : <PanelistsTab panelists={panelists} groups={groups} onTask={setTask} />}
       </div>
 
@@ -157,10 +165,11 @@ export function PanelPage() {
 
 // ---- groups ----------------------------------------------------------------
 
-function GroupsTab({ overview, accounts, byId, onTask }: {
+function GroupsTab({ overview, accounts, byId, checks, onTask }: {
   overview: ReturnType<typeof usePanelOverview>;
   accounts: PanelistOut[];
   byId: ReadonlyMap<number, PanelistOut>;
+  checks: ReturnType<typeof useGroupCheckSheets>;
   onTask: (task: Task) => void;
 }) {
   const [params, setParams] = useSearchParams();
@@ -210,14 +219,16 @@ function GroupsTab({ overview, accounts, byId, onTask }: {
           <ul className="signal-panel-groups__items">
             {filtered.map((group) => {
               const submitted = group.latest_check?.sheets.filter((sheet) => sheet.state === "submitted").length ?? 0;
+              const earlierWithSheets = (checks.byGroup.get(group.group_id) ?? [])
+                .filter((check) => check.checkRunId !== group.latest_check?.check_run_id && check.sheets > 0).length;
               const current = group.group_id === selected.group_id;
               return (
                 <li key={group.group_id}>
                   <button type="button" className="signal-panel-groups__item" aria-current={current ? "true" : undefined} onClick={() => select(group.group_id)}>
-                    <span className="signal-panel-groups__name">{group.group_name}</span>
+                    <span className="signal-panel-groups__name">{isNoGroup(group) ? "Manuscripts with no group" : group.group_name}</span>
                     <span className="signal-field-hint">
                       {group.panelists.length === 0 ? "No panelists yet"
-                        : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · ${submitted} of ${group.panelists.length} sheets submitted` : ""}`}
+                        : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · latest check: ${submitted} of ${group.panelists.length} sheets submitted` : ""}${earlierWithSheets > 0 ? ` · sheets on ${plural(earlierWithSheets, "earlier check", "earlier checks")}` : ""}`}
                     </span>
                   </button>
                 </li>
@@ -226,15 +237,17 @@ function GroupsTab({ overview, accounts, byId, onTask }: {
           </ul>
         )}
       </Panel>
-      <GroupDetail group={selected} accounts={accounts} byId={byId} onTask={onTask} />
+      <GroupDetail group={selected} accounts={accounts} byId={byId} checks={checks.byGroup.get(selected.group_id) ?? []} checksPending={checks.isPending} onTask={onTask} />
     </div>
   );
 }
 
-function GroupDetail({ group, byId, onTask }: {
+function GroupDetail({ group, byId, checks, checksPending, onTask }: {
   group: OverviewGroupOut;
   accounts: PanelistOut[];
   byId: ReadonlyMap<number, PanelistOut>;
+  checks: CheckSheetCounts[];
+  checksPending: boolean;
   onTask: (task: Task) => void;
 }) {
   const latest = group.latest_check;
@@ -250,11 +263,12 @@ function GroupDetail({ group, byId, onTask }: {
   return (
     <section className="signal-panel-groups__detail signal-section-flow" aria-labelledby={`group-${group.group_id}-title`}>
       <Panel
-        title={group.group_name}
+        title={isNoGroup(group) ? "Manuscripts with no group" : group.group_name}
         headingId={`group-${group.group_id}-title`}
         headingLevel={2}
-        actions={<Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>}
+        actions={isNoGroup(group) ? undefined : <Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>}
       >
+        {isNoGroup(group) && <p>These manuscripts have no confirmed group, so no panel can be assigned to them. Confirm each manuscript's group under Manuscripts first.</p>}
         <p className="signal-field-hint">
           {latest ? `Latest finished check: Check ${latest.check_run_id}${latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}` : "No finished check yet"}
         </p>
@@ -281,24 +295,56 @@ function GroupDetail({ group, byId, onTask }: {
           </ul>
         )}
       </Panel>
-      <Panel title={latest ? `Score sheets for check ${latest.check_run_id}` : "Score sheets"} headingLevel={3}>
+      <Panel title="Score sheets" headingLevel={3}>
         {!latest ? <p>Score sheets open when this group's check has finished.</p>
-          : group.panelists.length === 0 ? <p>No panelists are assigned, so no score sheets are expected.</p>
+          : group.panelists.length === 0 && checks.every((check) => check.sheets === 0) ? <p>No panelists are assigned, so no score sheets are expected.</p>
             : <>
               <StackedBar
-                label={`${counts.submitted} of ${group.panelists.length} submitted`}
+                label={`Latest check ${latest.check_run_id}: ${counts.submitted} of ${group.panelists.length} sheets submitted`}
                 segments={[
                   { label: SHEET_STATE_WORD.submitted, value: counts.submitted, series: "a" },
                   { label: SHEET_STATE_WORD.draft, value: counts.started, series: "b" },
                   { label: SHEET_STATE_WORD.not_started, value: counts.notStarted, series: "c" },
                 ]}
               />
-              <div>
-                <ActionLink to={`/panel/checks/${latest.check_run_id}`} variant={allIn ? "primary" : "secondary"}>Open panel comparison</ActionLink>
-              </div>
+              <CheckSheetList latestId={latest.check_run_id} checks={checks} pending={checksPending} allInLatest={allIn} />
             </>}
       </Panel>
     </section>
+  );
+}
+
+/** Every finished check of the group that has score sheets, newest first,
+ * with its counts and a way to its comparison. The latest check is listed
+ * even before anyone opens a sheet. */
+function CheckSheetList({ latestId, checks, pending, allInLatest }: {
+  latestId: number;
+  checks: CheckSheetCounts[];
+  pending: boolean;
+  allInLatest: boolean;
+}) {
+  const shown = checks.filter((check) => check.checkRunId === latestId || check.sheets > 0);
+  if (!shown.some((check) => check.checkRunId === latestId)) {
+    shown.unshift({ checkRunId: latestId, finishedAt: null, onPanel: 0, submitted: 0, drafts: 0, sheets: 0 });
+  }
+  return (
+    <>
+      {pending && <p className="signal-field-hint" role="status">Reading the sheets of earlier checks</p>}
+      <ul className="signal-panel-checks">
+        {shown.map((check) => (
+          <li key={check.checkRunId}>
+            <span className="signal-panel-checks__name">
+              Check {check.checkRunId}{check.checkRunId === latestId ? " (latest)" : ""}{check.finishedAt ? `, ${formatDate(check.finishedAt)}` : ""}
+            </span>
+            <span>{check.submitted} of {check.onPanel} {check.onPanel === 1 ? "sheet" : "sheets"} submitted{check.drafts > 0 ? `, ${check.drafts} started` : ""}</span>
+            <ActionLink to={`/panel/checks/${check.checkRunId}`} variant={check.checkRunId === latestId && allInLatest ? "primary" : "secondary"}
+              aria-label={`Open panel comparison for check ${check.checkRunId}`}>
+              Open panel comparison
+            </ActionLink>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -479,12 +525,13 @@ function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
           <p id={`${ids}-email-help`} className="signal-field-hint">The panelist signs in with this address.</p>
           {emailError && <p id={`${ids}-email-error`} className="signal-field__error" role="alert">{emailError}</p>}
         </div>
-        {groups.length > 0 && (
+        {groups.some((item) => !isNoGroup(item)) && (
           <div className="signal-field">
             <label htmlFor={`${ids}-group`}>Assign to group (optional)</label>
             <select id={`${ids}-group`} className="signal-input" value={groupId} onChange={(event) => setGroupId(event.target.value ? Number(event.target.value) : "")}>
               <option value="">No group yet</option>
-              {groups.map((item) => <option key={item.group_id} value={item.group_id}>{item.group_name}</option>)}
+              {/* "Ungrouped" is where manuscripts without a group wait; it is not a group to assign. */}
+              {groups.filter((item) => !isNoGroup(item)).map((item) => <option key={item.group_id} value={item.group_id}>{item.group_name}</option>)}
             </select>
           </div>
         )}

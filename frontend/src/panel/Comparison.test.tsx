@@ -157,15 +157,15 @@ describe("Panel step of the process stepper (V-109)", () => {
     }).find((step) => step.id === "panel")!;
   }
 
-  it("is not needed without anyone on the panel", () => {
-    expect(panelStep(null).state).toBe("not_needed");
-    expect(panelStep({ assigned: 0, submitted: 0, drafts: 0, sections: [] }).state).toBe("not_needed");
+  it("says there is no panel yet without anyone on it", () => {
+    expect(panelStep(null)).toMatchObject({ state: "not_needed", status: "No panel yet" });
+    expect(panelStep({ assigned: 0, submitted: 0, drafts: 0, sections: [] }).status).toBe("No panel yet");
   });
 
-  it("waits behind review, is in progress with a count, and is done once every sheet is in", () => {
-    expect(panelStep({ assigned: 3, submitted: 1, drafts: 1, sections: [] }, 2).state).toBe("waiting");
-    const current = panelStep({ assigned: 3, submitted: 1, drafts: 1, sections: [] });
-    expect(current).toMatchObject({ state: "current", status: "1 of 3 sheets submitted", href: "/panel/checks/5" });
-    expect(panelStep({ assigned: 3, submitted: 3, drafts: 0, sections: [] }).state).toBe("done");
+  it("uses the same words whether review is finished or not", () => {
+    // Behind review the step waits, but still says how many sheets are in.
+    expect(panelStep({ assigned: 3, submitted: 2, drafts: 1, sections: [] }, 2)).toMatchObject({ state: "waiting", status: "Waiting for sheets (2 of 3 in)" });
+    expect(panelStep({ assigned: 3, submitted: 2, drafts: 1, sections: [] })).toMatchObject({ state: "current", status: "Waiting for sheets (2 of 3 in)", href: "/panel/checks/5" });
+    expect(panelStep({ assigned: 3, submitted: 3, drafts: 0, sections: [] })).toMatchObject({ state: "done", status: "All sheets in" });
   });
 });

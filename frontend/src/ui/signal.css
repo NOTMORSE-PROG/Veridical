@@ -11683,6 +11683,28 @@
     gap: var(--signal-space-2);
     align-items: center;
   }
+  .signal-panel-checks {
+    display: grid;
+    gap: var(--signal-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-panel-checks li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    align-items: center;
+    padding-block: var(--signal-space-2);
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+  .signal-panel-checks__name {
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-score-sheet__summary-list {
+    margin: 0;
+    padding-inline-start: var(--signal-space-5);
+  }
   .signal-score-sheet__blockers {
     display: grid;
     gap: var(--signal-space-1);

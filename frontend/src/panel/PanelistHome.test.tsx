@@ -27,6 +27,8 @@ describe("panelist home (V-109, 4.13)", () => {
     expect(screen.getByRole("link", { name: "Continue score sheet, Group Alpha, check 11" })).toBeInTheDocument();
     expect(screen.getByText("Reopened by the instructor")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View sheet, Group Alpha, check 10" })).toBeInTheDocument();
+    // Each earlier check names its manuscript.
+    expect(screen.getByText(/alpha\.pdf, check 11/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /Submitted/ }));
     expect(await screen.findByText("No submitted score sheets")).toBeInTheDocument();
   });

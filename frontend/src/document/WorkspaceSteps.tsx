@@ -64,7 +64,7 @@ export function WorkspaceStepNavigation({ current, counts, onSelect, comments }:
     {/* An address that names no view opens the first one that still needs
         the instructor; until that is known no tab is selected. */}
     <Tabs<WorkspaceTab>
-      tabs={[...tabItems(counts), ...(comments ? [{ id: "comments" as const, label: "Comments", count: comments.count, countLabel: "comments", end: true }] : [])]}
+      tabs={[...tabItems(counts), ...(comments ? [{ id: "comments" as const, label: "Comments", count: comments.count, countLabel: comments.count === 1 ? "comment" : "comments", end: true }] : [])]}
       value={comments?.selected ? "comments" : current ?? REPORT_STEPS[0].id}
       onChange={(next) => { if (next === "comments") comments?.onSelect(); else onSelect(next); }}
       label="Review"

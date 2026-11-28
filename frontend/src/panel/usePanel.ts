@@ -9,7 +9,7 @@
 // observes them (gcTime 0), and their callers reset them when the dialog or
 // page that used them is done, so the link or the new password does not stay
 // in the mutation cache either.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type {
   DocumentParagraphsOut,
@@ -27,10 +27,11 @@ import type {
   PanelistOut,
   PanelistReportOut,
   PanelSheetOut,
+  CheckRun,
   ComparisonPanelistOut,
   SheetEntryIn,
 } from "../api/types";
-import { PANEL_LIST_PAGE_SIZE } from "../config/ui";
+import { PANEL_CHECK_SCAN_LIMIT, PANEL_LIST_PAGE_SIZE } from "../config/ui";
 
 const PANELISTS_KEY = ["panel", "panelists"] as const;
 const OVERVIEW_KEY = ["panel", "overview"] as const;
@@ -155,6 +156,58 @@ export function useReopenSheet(checkRunId: number) {
       void queryClient.invalidateQueries({ queryKey: ["report", checkRunId] });
     },
   });
+}
+
+/** Score sheet counts of one finished check, as the comparison reports them. */
+export interface CheckSheetCounts {
+  checkRunId: number;
+  finishedAt: string | null;
+  // Panelists on the group's panel now.
+  onPanel: number;
+  submitted: number;
+  // Opened or reopened, not submitted.
+  drafts: number;
+  // Every sheet that exists for the check, on the panel or not.
+  sheets: number;
+}
+
+/**
+ * Score sheets per group across the newest finished checks, newest first,
+ * so a sheet submitted on an older check is never hidden behind the latest
+ * one. Reads the instructor's checks, then the comparison of each.
+ */
+export function useGroupCheckSheets() {
+  const runs = useQuery({ queryKey: ["check-runs"], queryFn: () => api.get<CheckRun[]>("/check-runs") });
+  const done = (runs.data ?? [])
+    .filter((run) => run.status === "done")
+    .sort((a, b) => (b.finished_at ?? "").localeCompare(a.finished_at ?? "") || b.id - a.id)
+    .slice(0, PANEL_CHECK_SCAN_LIMIT);
+  const comparisons = useQueries({
+    queries: done.map((run) => ({
+      queryKey: comparisonKey(run.id),
+      queryFn: () => api.get<PanelComparisonOut>(`/check-runs/${run.id}/panel`),
+    })),
+  });
+  const byGroup = new Map<number, CheckSheetCounts[]>();
+  done.forEach((run, index) => {
+    const data = comparisons[index]?.data;
+    if (!data || data.group_id === null) return;
+    const onPanel = data.panelists.filter((panelist) => panelist.on_panel);
+    const counts: CheckSheetCounts = {
+      checkRunId: run.id,
+      finishedAt: run.finished_at,
+      onPanel: onPanel.length,
+      submitted: onPanel.filter((panelist) => panelist.state === "submitted").length,
+      drafts: onPanel.filter((panelist) => panelist.state === "draft" || panelist.state === "reopened").length,
+      sheets: data.panelists.filter((panelist) => panelist.sheet_id !== null).length,
+    };
+    byGroup.set(data.group_id, [...(byGroup.get(data.group_id) ?? []), counts]);
+  });
+  return {
+    byGroup,
+    isPending: runs.isPending || comparisons.some((query) => query.isPending),
+    isError: runs.isError,
+  };
 }
 
 // ---- invite (public) -------------------------------------------------------

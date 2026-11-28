@@ -202,7 +202,7 @@ export function ManageRubricPage() {
   const historyHeadingRef = useRef<HTMLHeadingElement>(null);
   useRouteFocus("Rubrics - VERIDICAL", headingRef);
 
-  const { data: families, isPending, isError, refetch } = useRubricFamilies();
+  const { data: families, isPending, isError, refetch, isFetching } = useRubricFamilies();
   const defaultFamily = (families ?? []).find((item) => item.is_active) ?? families?.[0];
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedFamilyId = searchParams.get("family");
@@ -232,14 +232,18 @@ export function ManageRubricPage() {
   const [recentActivation, setRecentActivation] = useState<number>();
 
   const familyId = family?.rubric_family_id;
+  // A rubric the instructor came from may be newer than the cached list (just
+  // confirmed); the address keeps naming it until the list has been read again.
+  const waitingForRequested = Boolean(selectedFamilyId) && isFetching
+    && !(families ?? []).some((item) => item.rubric_family_id === selectedFamilyId);
   useEffect(() => {
-    if (!familyId || selectedFamilyId === familyId) return;
+    if (!familyId || selectedFamilyId === familyId || waitingForRequested) return;
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set("family", familyId);
       return next;
     }, { replace: true });
-  }, [familyId, selectedFamilyId, setSearchParams]);
+  }, [familyId, selectedFamilyId, setSearchParams, waitingForRequested]);
 
   async function activateVersion(version: RubricListItem) {
     setActionError(undefined);

@@ -1,11 +1,11 @@
 // Words and figures for the Overview, worked out from the API responses only.
 // Nothing here invents a number: a figure the API does not send is left out
 // and the card says so.
-import type { OriginalityBand, OriginalityOverview, QuotaStatus } from "../api/types";
+import type { OriginalityBand, OriginalityOverview, OverviewGroupOut, QuotaStatus } from "../api/types";
 import type { DashboardStats } from "../dashboard/useDashboard";
 import type { ReviewDeskQueue } from "../dashboard/useReviewDesk";
 import { UNSET_PROGRAM_FILTER } from "../config/ui";
-import { CHART_BAND_LABELS, CHART_BAND_ORDER, type ChartBand } from "../ui/charts";
+import { CHART_BAND_ORDER, type ChartBand } from "../ui/charts";
 
 export const OVERVIEW_COPY = {
   title: "Overview",
@@ -34,8 +34,9 @@ export const OVERVIEW_COPY = {
   openBudget: "Open AI budget",
   testMode: "Test mode is on. These figures are not live provider usage.",
   notAvailable: "Not available yet",
-  rubricUnavailable: "VERIDICAL does not count pass marks across manuscripts yet. Each report shows its own rubric points.",
-  panelUnavailable: "VERIDICAL does not count panel score sheets across manuscripts yet.",
+  rubricUnavailable: "This card will show, for each rubric, how many checked manuscripts met its pass mark and how many fell below it. VERIDICAL does not count that across manuscripts yet; each report shows its own rubric points.",
+  noPanelSheets: "No panelists are assigned to a group with a finished check yet.",
+  openPanel: "Open Panel",
   firstUseRubricTitle: "Start with a rubric",
   firstUseRubricBody: "VERIDICAL reads your rubric into criteria, checks a manuscript against them, and shows you the evidence. You make every judgment and the final decision.",
   firstUseRubricAction: "Upload a rubric",
@@ -91,15 +92,61 @@ const BAND_COUNT: Record<ChartBand, (stats: DashboardStats) => number> = {
   needs_review: (stats) => stats.needs_review_count,
 };
 
+// What a band says about a manuscript, as a plain verb phrase. The band's
+// own name stays on the chart's legend.
+const BAND_PHRASE: Record<ChartBand, { one: string; many: string }> = {
+  ready: { one: "is ready", many: "are ready" },
+  conditionally_ready: { one: "is conditionally ready", many: "are conditionally ready" },
+  not_ready: { one: "is not ready", many: "are not ready" },
+  needs_review: { one: "needs review", many: "need review" },
+};
+
 export function readinessFigures(stats: DashboardStats): ReadinessFigures {
   const segments = CHART_BAND_ORDER.map((band) => ({ band, value: Math.max(0, BAND_COUNT[band](stats)) }));
   const checked = Math.max(0, stats.manuscripts_checked);
   // "Most" means more than half, so a near tie is never called a majority.
   const majority = segments.find((segment) => segment.value * 2 > checked);
-  const takeaway = majority
-    ? `${checked} checked. Most are ${CHART_BAND_LABELS[majority.band]}.`
-    : `${checked} checked. No band holds most of them.`;
+  const lead = `${checked} ${manuscriptsWord(checked)} checked`;
+  const takeaway = !majority
+    ? `${lead}; no single band holds most of them.`
+    : checked === 1
+      ? `${lead}; it ${BAND_PHRASE[majority.band].one}.`
+      : `${lead}; ${majority.value === checked ? "all" : "most"} ${BAND_PHRASE[majority.band].many}.`;
   return { checked, segments, takeaway };
+}
+
+export interface PanelCompletion {
+  // Sheets expected on each group's latest finished check: one per
+  // panelist on its panel.
+  assigned: number;
+  submitted: number;
+  drafts: number;
+  notStarted: number;
+  groups: number;
+  takeaway: string;
+}
+
+/** Score sheets across each group's latest finished check, from the panel
+ * overview: assigned, submitted and started. Nothing is estimated. */
+export function panelCompletion(groups: readonly OverviewGroupOut[]): PanelCompletion {
+  let assigned = 0;
+  let submitted = 0;
+  let drafts = 0;
+  let counted = 0;
+  for (const group of groups) {
+    if (!group.latest_check || group.panelists.length === 0) continue;
+    counted += 1;
+    const states = new Map(group.latest_check.sheets.map((sheet) => [sheet.panelist_id, sheet.state]));
+    for (const member of group.panelists) {
+      assigned += 1;
+      const state = states.get(member.panelist_id);
+      if (state === "submitted") submitted += 1;
+      else if (state === "draft" || state === "reopened") drafts += 1;
+    }
+  }
+  const takeaway = assigned === 0 ? ""
+    : `${submitted} of ${assigned} ${plural(assigned, "sheet", "sheets")} submitted on the latest checks of ${counted} ${plural(counted, "group", "groups")}.`;
+  return { assigned, submitted, drafts, notStarted: assigned - submitted - drafts, groups: counted, takeaway };
 }
 
 export function notCheckedNote(stats: DashboardStats): string | null {
