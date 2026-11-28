@@ -99,7 +99,7 @@ def _run_reference_count(criterion, ctx: RuleContext) -> RuleOutcome:
             detail={
                 "reason": (
                     f"Found a numeric bound ('{bound.low} {bound.unit}') in this criterion's "
-                    "wording, but it doesn't clearly describe the total reference count -- "
+                    "wording, but it doesn't clearly describe the total reference count, so "
                     "applying it to the reference list would risk checking the wrong quantity. "
                     "Needs manual review."
                 ),

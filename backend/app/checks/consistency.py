@@ -701,7 +701,7 @@ async def run_semantic_checks_with_consistency(
                     "reason": (
                         f"No section matching '{target}' was found in the manuscript's parsed "
                         "structure. This may mean the section is genuinely missing, or that it "
-                        "exists under wording VERIDICAL doesn't yet recognize -- check the "
+                        "exists under wording VERIDICAL doesn't yet recognize. Check the "
                         "manuscript directly before deciding."
                     ),
                 },
