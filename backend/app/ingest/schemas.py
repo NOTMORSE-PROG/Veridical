@@ -443,6 +443,15 @@ class ManuscriptListItem(BaseModel):
     # real quota (D-001) with no indication anywhere in the row. Sourced
     # from the SAME latest-done run as `latest_done_check_run_id`.
     latest_done_rubric_family_id: str | None = None
+    # V-099: every rubric the latest done run applied, in order (the field
+    # above is the first one), so a bulk re-run can re-apply the whole set
+    # and not only the primary rubric.
+    latest_done_rubric_ids: list[int] = Field(default_factory=list)
+    latest_done_rubric_family_ids: list[str] = Field(default_factory=list)
+    # Each of those rubrics' role in that run, by rubric id: "counts" toward
+    # the readiness band or "reported_only". A re-run sends these back so
+    # the new check keeps the same roles.
+    latest_done_rubric_roles: dict[int, str] = Field(default_factory=dict)
     # V-071 (AC1): how many of the latest done run's criteria are escalated
     # and awaiting the instructor's review -- lets the dashboard point
     # directly at the manuscript holding them instead of just a total count

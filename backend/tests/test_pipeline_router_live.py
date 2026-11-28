@@ -259,7 +259,10 @@ def test_rerun_estimate_route_is_not_swallowed_by_the_int_path_param(logged_in):
     assert resp.status_code == 200
     body = resp.json()
     # A manuscript with no prior DONE run has nothing to estimate from.
-    assert body["items"] == [{"manuscript_id": manuscript_id, "estimated_calls": None}]
+    # (V-099 added per-item fields; the two this test is about are unchanged.)
+    assert [(item["manuscript_id"], item["estimated_calls"]) for item in body["items"]] == [
+        (manuscript_id, None)
+    ]
     assert body["total_estimated_calls"] == 0
     assert body["manuscripts_with_no_estimate"] == 1
 

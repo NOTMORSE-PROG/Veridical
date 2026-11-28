@@ -18,6 +18,7 @@ from sqlalchemy import (
     ForeignKey,
     Numeric,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -73,6 +74,35 @@ class CheckRun(Base, PkCreatedMixin):
 
     results: Mapped[list["CheckResult"]] = relationship(back_populates="check_run")
     report: Mapped["ReadinessReport | None"] = relationship(back_populates="check_run")
+
+
+class CheckRunRubric(Base, PkCreatedMixin):
+    """One rubric a check applies (V-099, D-040), in the order the instructor
+    chose. `CheckRun.rubric_id` stays as the primary rubric (position 0) so
+    code that needs one rubric (the citation recency setting, the version
+    comparison) keeps a single answer. A run saved before this table existed
+    has its one row from the 0051 backfill."""
+
+    __tablename__ = "check_run_rubric"
+    __table_args__ = (
+        UniqueConstraint("check_run_id", "rubric_id", name="uq_check_run_rubric_check_run_id"),
+        UniqueConstraint("check_run_id", "position", name="uq_check_run_rubric_position"),
+    )
+
+    check_run_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("check_run.id", ondelete="CASCADE"), index=True
+    )
+    rubric_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("rubric.id"), index=True)
+    position: Mapped[int]
+    # The pass mark in force for this rubric when the check was started (the
+    # rubric's own, or the configured default then). Reports read it from
+    # here, so changing the default later never rewrites an old report.
+    pass_mark: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    # The rubric's role in this check, fixed when the check starts: it either
+    # counts toward the readiness band or is reported only (its section,
+    # points and pass mark are shown, and it never moves the band). Reports
+    # read the role from here, never from the rubric's kind as it is today.
+    counts_toward_readiness: Mapped[bool] = mapped_column(Boolean)
 
 
 class CheckResult(Base, PkCreatedMixin):

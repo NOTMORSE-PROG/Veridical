@@ -587,7 +587,39 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         "statistical_check_scope",
         # BUG-676: what each check left out, as codes, page numbers and counts.
         "integrity_coverage",
+        # V-099: deliberately published, like `levelled_rating`: each
+        # applied rubric's own points and pass mark, with public rows only.
+        "rubric_sections",
+        # V-099: one sentence naming the rubrics the band is based on; null
+        # for a one-rubric check like this one.
+        "readiness_basis",
     }
+    section = shared["report"]["rubric_sections"][0]
+    # Keyed by position: the internal rubric id is not published, and
+    # neither is the suggested result of unconfirmed automatic points.
+    assert set(section.keys()) == {
+        "title",
+        "kind",
+        "position",
+        "counts_toward_readiness",
+        "achieved_points",
+        "max_points",
+        "rating_percent",
+        "rating_basis",
+        "rating_basis_label",
+        "pass_mark",
+        "meets_pass_mark",
+        "n_decided",
+        "n_levelled",
+        "pending_presentation_points",
+        "n_presentation_criteria",
+        "is_current",
+        "needs_review",
+        "criteria",
+    }
+    # A section's rows are the same public rows as the flat list, so the
+    # instructor's private resolution cannot be read through a section.
+    assert section["criteria"] == shared["report"]["results"]
     assert type(shared["report"]["assessment_incomplete"]) is bool
     for coverage in shared["report"]["integrity_coverage"]:
         assert set(coverage) == {

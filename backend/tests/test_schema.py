@@ -49,6 +49,7 @@ EXPECTED_TABLES = {
     "upload_attempt",  # V-081 (migration 0044)
     "flag_stat_correction",  # V-105 (migration 0056)
     "account_invite",  # V-100 (migration 0054)
+    "check_run_rubric",  # V-099 (migration 0051)
 }
 
 

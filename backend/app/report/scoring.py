@@ -35,6 +35,13 @@ class ScorableResult:
     weight: float
     outcome: ResultOutcome
     score: float | None  # 0-100; None for any non-decidable outcome
+    # V-099: which rubric the criterion belongs to, when a check applies
+    # several. Left as None by callers that score one rubric; results that
+    # share a value (None included) are averaged together as one rubric.
+    rubric_id: int | None = None
+    # False for a criterion of a rubric that is reported only in this check:
+    # its own rubric score is still worked out, and it never moves the band.
+    counts_toward_readiness: bool = True
 
 
 def flag_ai_verdict_summary(detail: dict[str, Any] | None) -> str | None:
@@ -106,6 +113,17 @@ class CriterionContribution:
 
 
 @dataclass(frozen=True)
+class RubricScore:
+    """One applied rubric's own weighted mean on the 0-100 scale, before flag
+    deductions. None when none of its criteria is decided; such a rubric is
+    left out of the composite."""
+
+    rubric_id: int | None
+    score: float | None
+    counts_toward_readiness: bool = True
+
+
+@dataclass(frozen=True)
 class ScoringResult:
     composite_score: float | None
     status: ReadinessStatus
@@ -114,10 +132,17 @@ class ScoringResult:
     flag_deduction: float
     unresolved_high_flag_count: int
     contributions: list[CriterionContribution]
+    # V-099: what `combine_rubric_scores` was given, so the composite can be
+    # recomputed from the audit record.
+    rubric_scores: tuple[RubricScore, ...] = ()
+
+
+def _decided(result: ScorableResult) -> bool:
+    return result.outcome in _DECIDABLE_OUTCOMES and result.score is not None
 
 
 def _contribution(result: ScorableResult) -> CriterionContribution:
-    counted = result.outcome in _DECIDABLE_OUTCOMES and result.score is not None
+    counted = _decided(result) and result.counts_toward_readiness
     weighted = (result.weight * result.score / 100.0) if counted else None
     return CriterionContribution(
         criterion_id=result.criterion_id,
@@ -203,6 +228,59 @@ def _flag_deduction(flags: list[ScorableFlag], settings: Settings) -> tuple[floa
     return capped, high_count
 
 
+def _weighted_score(decided: list[ScorableResult]) -> float:
+    """Weighted mean of decided criteria on the 0-100 scale. Callers pass
+    only lists whose weights sum to more than zero."""
+    weight_sum = sum(r.weight for r in decided)
+    return sum(r.weight * r.score / 100.0 for r in decided) / weight_sum * 100.0
+
+
+RUBRIC_WEIGHTING_RULE = "equal_per_rubric"
+
+
+def combine_rubric_scores(scores: list[float]) -> float:
+    """THE rule for how several rubrics share one readiness score (V-099):
+    every COUNTING rubric that has a score counts equally, whatever its
+    number of criteria or the size of its weights, because weights are
+    relative inside a rubric and mean nothing across rubrics. Rubrics that
+    are reported only are never passed in. This function is the only place
+    that rule lives; `RUBRIC_WEIGHTING_RULE` names it in the audit record.
+    Change both together if the owner decides rubrics should weigh otherwise.
+
+    One score is returned untouched, so a one-rubric check is the weighted
+    mean exactly as it was before several rubrics existed."""
+    if len(scores) == 1:
+        return scores[0]
+    return sum(scores) / len(scores)
+
+
+def _rubric_scores(results: list[ScorableResult]) -> tuple[RubricScore, ...]:
+    """Each rubric's own weighted mean, in the order its criteria appear,
+    with its role. A rubric with nothing decided gets None, like an undecided
+    criterion; it is never counted as zero. Reported-only rubrics get their
+    score too (it is recorded), though it never reaches the composite."""
+    order: list[int | None] = []
+    decided: dict[int | None, list[ScorableResult]] = {}
+    counts: dict[int | None, bool] = {}
+    for result in results:
+        if result.rubric_id not in decided:
+            order.append(result.rubric_id)
+            decided[result.rubric_id] = []
+            counts[result.rubric_id] = result.counts_toward_readiness
+        if _decided(result):
+            decided[result.rubric_id].append(result)
+    return tuple(
+        RubricScore(
+            rubric_id,
+            _weighted_score(group)
+            if (group := decided[rubric_id]) and sum(r.weight for r in group) > 0
+            else None,
+            counts[rubric_id],
+        )
+        for rubric_id in order
+    )
+
+
 def score_check_run(
     results: list[ScorableResult],
     flags: list[ScorableFlag],
@@ -216,6 +294,7 @@ def score_check_run(
         "not_ready_max_score": settings.scoring_not_ready_max_score,
     }
     contributions = [_contribution(r) for r in results]
+    rubric_scores = _rubric_scores(results)
     deduction, high_flag_count = _flag_deduction(flags, settings)
 
     counted = [c for c in contributions if c.counted]
@@ -233,9 +312,12 @@ def score_check_run(
             flag_deduction=deduction,
             unresolved_high_flag_count=high_flag_count,
             contributions=contributions,
+            rubric_scores=rubric_scores,
         )
 
-    raw_score = sum(c.weighted_contribution for c in counted) / weight_sum * 100.0
+    raw_score = combine_rubric_scores(
+        [r.score for r in rubric_scores if r.counts_toward_readiness and r.score is not None]
+    )
     composite = max(0.0, min(100.0, raw_score - deduction))
 
     if assessment_incomplete:
@@ -269,6 +351,7 @@ def score_check_run(
         flag_deduction=deduction,
         unresolved_high_flag_count=high_flag_count,
         contributions=contributions,
+        rubric_scores=rubric_scores,
     )
 
 

@@ -33,6 +33,23 @@ class CriterionType(StrEnum):
     not_assessable = "not_assessable"
 
 
+class RubricKind(StrEnum):
+    """What a rubric grades (V-099, D-040): the manuscript in general, or a
+    set of student outcomes. Data the instructor sets, never inferred."""
+
+    general = "general"
+    student_outcome = "student_outcome"
+
+
+class CriterionScope(StrEnum):
+    """Whether a criterion is about the written paper or the oral
+    presentation (V-099). The system reads only the paper, so a presentation
+    criterion is never graded automatically."""
+
+    paper = "paper"
+    presentation = "presentation"
+
+
 class IngestStatus(StrEnum):
     pending = "pending"
     processing = "processing"

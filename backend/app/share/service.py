@@ -23,6 +23,7 @@ from app.report.schemas import (
     CriterionResultOut,
     PublicCriterionResultOut,
     PublicReportOut,
+    PublicRubricSectionOut,
     ReportOut,
 )
 from app.report.service import flags_for_check_run, report_out_for_check_run
@@ -250,6 +251,43 @@ def _automatic_grade_fields(row: CriterionResultOut) -> dict:
     }
 
 
+def _to_public_row(r: CriterionResultOut) -> PublicCriterionResultOut:
+    """One criterion row as the public link shows it. The report's flat list
+    and its per-rubric sections both use this, so a field kept private in
+    one can never be published through the other."""
+    return PublicCriterionResultOut(
+        criterion_id=r.criterion_id,
+        text=r.text,
+        type=r.type,
+        weight=r.weight,
+        weight_importance=r.weight_importance,
+        kind=r.kind,
+        outcome=r.outcome,
+        score=r.score,
+        basis=r.basis,
+        anchor=r.anchor,
+        reasoning=r.reasoning,
+        reason=r.reason,
+        evidence=r.evidence,
+        rule_facts=r.rule_facts,
+        rule_scope_unconfirmed=r.rule_scope_unconfirmed,
+        # V-069 AC5: the level IS the judgment for this row
+        # (owner-approved treatment) -- deliberately published,
+        # same reasoning BUG-052 already applied to
+        # rubric_needs_review below.
+        level=r.level,
+        # V-069 (UX review finding, live-reproduced): the bare
+        # FACT of being resolved is safe to publish even though
+        # the private reasoning (`r.resolution`) isn't -- without
+        # this, the public row had no way to tell "AI-graded" from
+        # "instructor resolved this by hand," and fell back to
+        # showing the AI's own superseded evidence as if it were
+        # final.
+        resolved=r.resolution is not None,
+        **_automatic_grade_fields(r),
+    )
+
+
 def _to_public_report(report: ReportOut) -> PublicReportOut:
     """BUG-044 fix: an explicit field-by-field projection, not a reuse of
     `ReportOut` or a blind `.model_dump()` reconstruction — every field
@@ -274,40 +312,33 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
         flag_deduction=report.flag_deduction,
         unresolved_high_flag_count=report.unresolved_high_flag_count,
         llm_mode=report.llm_mode,
-        results=[
-            PublicCriterionResultOut(
-                criterion_id=r.criterion_id,
-                text=r.text,
-                type=r.type,
-                weight=r.weight,
-                weight_importance=r.weight_importance,
-                kind=r.kind,
-                outcome=r.outcome,
-                score=r.score,
-                basis=r.basis,
-                anchor=r.anchor,
-                reasoning=r.reasoning,
-                reason=r.reason,
-                evidence=r.evidence,
-                rule_facts=r.rule_facts,
-                rule_scope_unconfirmed=r.rule_scope_unconfirmed,
-                # V-069 AC5: the level IS the judgment for this row
-                # (owner-approved treatment) -- deliberately published,
-                # same reasoning BUG-052 already applied to
-                # rubric_needs_review below.
-                level=r.level,
-                # V-069 (UX review finding, live-reproduced): the bare
-                # FACT of being resolved is safe to publish even though
-                # the private reasoning (`r.resolution`) isn't -- without
-                # this, the public row had no way to tell "AI-graded" from
-                # "instructor resolved this by hand," and fell back to
-                # showing the AI's own superseded evidence as if it were
-                # final.
-                resolved=r.resolution is not None,
-                **_automatic_grade_fields(r),
+        results=[_to_public_row(r) for r in report.results],
+        rubric_sections=[
+            # Named field by field, like the report itself: a field added to
+            # the instructor's section later is not published until chosen.
+            PublicRubricSectionOut(
+                title=section.title,
+                kind=section.kind,
+                position=section.position,
+                counts_toward_readiness=section.counts_toward_readiness,
+                achieved_points=section.achieved_points,
+                max_points=section.max_points,
+                rating_percent=section.rating_percent,
+                rating_basis=section.rating_basis,
+                rating_basis_label=section.rating_basis_label,
+                pass_mark=section.pass_mark,
+                meets_pass_mark=section.meets_pass_mark,
+                n_decided=section.n_decided,
+                n_levelled=section.n_levelled,
+                pending_presentation_points=section.pending_presentation_points,
+                n_presentation_criteria=section.n_presentation_criteria,
+                is_current=section.is_current,
+                needs_review=section.needs_review,
+                criteria=[_to_public_row(r) for r in section.criteria],
             )
-            for r in report.results
+            for section in report.rubric_sections
         ],
+        readiness_basis=report.readiness_basis,
         decision=report.decision,
         decided_at=report.decided_at,
         decision_note=report.decision_note,

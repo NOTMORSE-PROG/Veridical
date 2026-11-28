@@ -1,0 +1,18 @@
+{
+  "formula_label_alone": "Rubric formula detail",
+  "formula_label_named": "Rubric formula detail, {title}",
+  "basis_recorded": "Recorded points",
+  "basis_automatic": "Suggested points from automatic grades, not yet confirmed by the instructor",
+  "pass_mark_met": "Pass mark for this rubric: {pass_mark}%. The recorded rating reaches it.",
+  "pass_mark_not_met": "Pass mark for this rubric: {pass_mark}%. The recorded rating is below it.",
+  "pass_mark_awaiting_confirmation": "Pass mark for this rubric: {pass_mark}%. No result is stated until the instructor confirms these grades or records a decision.",
+  "pass_mark_undetermined_one": "Pass mark for this rubric: {pass_mark}%. Not yet determined, because {n_undecided} of {n_levelled} levelled criteria has no recorded grade.",
+  "pass_mark_undetermined_many": "Pass mark for this rubric: {pass_mark}%. Not yet determined, because {n_undecided} of {n_levelled} levelled criteria have no recorded grade.",
+  "presentation_pending": "Presentation criteria are graded by people at the defense, not by VERIDICAL: {points} points are still pending and are not part of this rating.",
+  "presentation_pending_no_points_one": "This rubric has {count} presentation criterion. It is graded by people at the defense, not by VERIDICAL.",
+  "presentation_pending_no_points_many": "This rubric has {count} presentation criteria. They are graded by people at the defense, not by VERIDICAL.",
+  "no_points_scale": "{title}: this rubric has no points scale for the written paper, so no rating is shown for it.",
+  "glance_heading": "Rubric: {title}",
+  "readiness_basis_counting": "The readiness band is based on: {titles}.",
+  "readiness_basis_reported_only": "Reported only, not part of the readiness band: {titles}."
+}

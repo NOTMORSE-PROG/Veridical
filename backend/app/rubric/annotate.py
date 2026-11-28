@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,7 +22,7 @@ from app.ingest.service import detect_format, select_extractor
 from app.models.audit import AuditLog
 from app.models.enums import RubricParseStatus
 from app.models.rubric import Rubric
-from app.models.run import CheckRun
+from app.models.run import CheckRun, CheckRunRubric
 from app.rubric.documents import RubricSource, _source_path
 from app.rubric.issues import parsed_criterion
 from app.rubric.source import build_decomposition_source
@@ -55,7 +55,18 @@ async def annotate_rubric(
     check_run_ids = list(
         (
             await session.scalars(
-                select(CheckRun.id).where(CheckRun.rubric_id == rubric_id).order_by(CheckRun.id)
+                select(CheckRun.id)
+                .where(
+                    or_(
+                        CheckRun.rubric_id == rubric_id,
+                        CheckRun.id.in_(
+                            select(CheckRunRubric.check_run_id).where(
+                                CheckRunRubric.rubric_id == rubric_id
+                            )
+                        ),
+                    )
+                )
+                .order_by(CheckRun.id)
             )
         ).all()
     )

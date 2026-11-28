@@ -1,16 +1,56 @@
 """Check-run HTTP contracts (screens 4f/4g)."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.db import DbInt
 
+RubricRole = Literal["counts", "reported_only"]
+
 
 class CreateCheckRunRequest(BaseModel):
+    """`rubric_ids` lists every rubric the check applies, in the order their
+    sections are shown; the first is the primary rubric. A body with only
+    the older single `rubric_id` means a one-rubric check. How many rubrics
+    a check may apply, and that none repeats, is checked by the service so
+    the limit stays configuration.
+
+    `rubric_roles` optionally says, per rubric id, whether that rubric
+    "counts" toward the readiness band or is "reported_only". A rubric left
+    out takes the default for its kind."""
+
     manuscript_id: DbInt
-    rubric_id: DbInt
+    rubric_id: DbInt | None = None
+    rubric_ids: list[DbInt] | None = Field(default=None, min_length=1)
+    rubric_roles: dict[DbInt, RubricRole] | None = None
+
+    @model_validator(mode="after")
+    def _names_its_rubrics(self) -> "CreateCheckRunRequest":
+        if self.rubric_ids is None and self.rubric_id is None:
+            raise ValueError("Provide rubric_ids, or the older single rubric_id.")
+        if (
+            self.rubric_ids is not None
+            and self.rubric_id is not None
+            and self.rubric_ids[0] != self.rubric_id
+        ):
+            raise ValueError("rubric_id must be the first of rubric_ids when both are sent.")
+        return self
+
+    def selected_rubric_ids(self) -> list[int]:
+        if self.rubric_ids is not None:
+            return list(self.rubric_ids)
+        return [self.rubric_id] if self.rubric_id is not None else []
+
+
+class CheckRunRubricOut(BaseModel):
+    id: int
+    title: str
+    kind: str
+    position: int
+    # False: reported only in this check, not part of the readiness band.
+    counts_toward_readiness: bool = True
 
 
 class CheckRunOut(BaseModel):
@@ -38,6 +78,9 @@ class CheckRunOut(BaseModel):
     manuscript_original_filename: str | None = None
     manuscript_uploaded_at: datetime | None = None
     rubric_title: str | None = None
+    # V-099: every rubric this check applies, in order. `rubric_id` and
+    # `rubric_title` above stay as the first (primary) one.
+    rubrics: list[CheckRunRubricOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -47,6 +90,30 @@ class RerunEstimateItem(BaseModel):
     # None when this manuscript has no prior DONE run to estimate from —
     # never a fabricated number (charter rule 9).
     estimated_calls: int | None
+    # V-099. "measured": priced from this manuscript's last finished check
+    # under the first rubric's format, whose calls include the integrity
+    # checks. "modelled": no such check, so priced from the rubrics' criteria
+    # alone, and the integrity checks' calls are NOT in the numbers.
+    estimate_basis: Literal["measured", "modelled"] = "modelled"
+    integrity_checks_included: bool = False
+    predicted_calls_typical: int = 0
+    predicted_calls_worst_case: int = 0
+
+
+class RubricCallEstimate(BaseModel):
+    """What grading one rubric on one manuscript is expected to cost."""
+
+    rubric_id: int
+    title: str
+    # Criteria the model would grade, after routing; rule-checked criteria
+    # and presentation criteria cost no calls.
+    ai_graded_criteria: int
+    presentation_criteria: int
+    # The role this rubric would have in the check being priced (the override
+    # sent, or the default for its kind). Send it back when starting the check.
+    counts_toward_readiness: bool = True
+    predicted_grading_calls: int
+    predicted_grading_calls_worst_case: int = 0
 
 
 class RerunEstimateOut(BaseModel):
@@ -63,3 +130,35 @@ class RerunEstimateOut(BaseModel):
     # Disclosed, not hidden: how many of the requested manuscripts had no
     # prior run to estimate from (excluded from the total above).
     manuscripts_with_no_estimate: int
+    # V-099: the selection priced against what is left today, so a picker can
+    # refuse a selection that does not fit before anything is spent.
+    # `predicted_calls` covers every listed manuscript (one, when none is
+    # listed). A manuscript checked before under the first rubric's format
+    # uses that run's measured calls, which include the integrity checks, and
+    # adds the predicted grading calls of each further rubric. A manuscript
+    # with no such run is priced on predicted grading calls alone, so its
+    # integrity checks are not in the number; `manuscripts_with_no_estimate`
+    # says how many those are.
+    rubrics: list[RubricCallEstimate] = Field(default_factory=list)
+    # Typical: what a check usually costs (measured history where there is
+    # one, otherwise a few calls per grading batch). `predicted_calls` is the
+    # same number under its first name.
+    predicted_calls_typical: int = 0
+    predicted_calls: int = 0
+    # Worst case: every grading batch uses every pass, validation retry,
+    # criterion repair, tie-break and support call the grading code allows.
+    # It counts requests the pipeline asks for; a request the provider fails
+    # and the queue retries is not multiplied in.
+    predicted_calls_worst_case: int = 0
+    # False when any priced manuscript is "modelled" (or none is named): the
+    # integrity checks' calls are then missing from the numbers above.
+    integrity_checks_included: bool = False
+    manuscripts_without_integrity_calls: int = 0
+    # None when today's remaining calls could not be read. The fit is then
+    # unknown, never assumed.
+    calls_remaining: int | None = None
+    daily_limit: int | None = None
+    # Whether the WORST case fits what is left today; `fits_typical` is the
+    # same question for the typical number.
+    fits_remaining_quota: bool | None = None
+    fits_typical: bool | None = None

@@ -410,6 +410,50 @@ class IntegrityModuleOut(BaseModel):
     coverage_reason: str | None = None
 
 
+class RubricSectionOut(BaseModel):
+    """One applied rubric's part of the report (V-099, D-038, D-040): its own
+    points, rating and pass mark, and its criterion rows. The numbers are the
+    rubric's printed scale over recorded levels. They are never the readiness
+    band and are not merged with it."""
+
+    rubric_id: int
+    title: str
+    kind: Literal["general", "student_outcome"]
+    position: int
+    # False when this rubric is reported only in this check: its section is
+    # complete, and it does not move the readiness band.
+    counts_toward_readiness: bool = True
+    # None when the rubric has no levelled paper criteria: it has no points
+    # formula to transcribe, and no rating is invented for it.
+    achieved_points: float | None = None
+    max_points: float | None = None
+    rating_percent: float | None = None
+    # "recorded": a person stands behind every counted level (the instructor
+    # set each one, or recorded the report's final decision). "automatic":
+    # the points are a suggestion from automatic grades. None with no rating.
+    # `rating_basis_label` is the wording to show beside the points.
+    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis_label: str | None = None
+    # The pass mark written down when the check started.
+    pass_mark: float
+    # Stated only for recorded points, and only once every levelled paper
+    # criterion has a level. Null for automatic points, whatever they add
+    # up to, and for a partial sum.
+    meets_pass_mark: bool | None = None
+    # What the automatic points would give, for the instructor to see before
+    # confirming. Null once the points are recorded. Never a final result.
+    provisional_meets_pass_mark: bool | None = None
+    n_decided: int = 0
+    n_levelled: int = 0
+    # Points of the presentation criteria, which people grade at the
+    # defense. Not part of `max_points` or the rating above.
+    pending_presentation_points: float = 0.0
+    n_presentation_criteria: int = 0
+    is_current: bool = True
+    needs_review: bool = False
+    criteria: list[CriterionResultOut] = Field(default_factory=list)
+
+
 class ReportOut(BaseModel):
     check_run_id: int
     subject: ReportSubjectOut = Field(default_factory=ReportSubjectOut)
@@ -501,6 +545,13 @@ class ReportOut(BaseModel):
     # V-092: None for runs made before the recency note existed, or with no
     # citation-integrity result yet.
     citation_recency: CitationRecencySummaryOut | None = None
+    # V-099: one section per rubric this check applied, in order. `results`
+    # above still lists every criterion row, and `levelled_rating` and the
+    # `rubric_*` fields still describe the first (primary) rubric.
+    rubric_sections: list[RubricSectionOut] = Field(default_factory=list)
+    # Which rubrics the readiness band is based on and which are reported
+    # only, as one sentence. None for a one-rubric check.
+    readiness_basis: str | None = None
 
 
 class PublicCriterionResultOut(BaseModel):
@@ -597,6 +648,39 @@ class PublicCoverageOut(BaseModel):
     n_equations_unchecked: int = Field(default=0, ge=0)
 
 
+class PublicRubricSectionOut(BaseModel):
+    """`RubricSectionOut` for the public share link: the same numbers, with
+    the public criterion rows (no instructor-private reasoning). Keyed by
+    `position`; the internal rubric id is not published."""
+
+    title: str
+    kind: Literal["general", "student_outcome"]
+    position: int
+    # False when this rubric is reported only in this check: its section is
+    # complete, and it does not move the readiness band.
+    counts_toward_readiness: bool = True
+    # None when the rubric has no levelled paper criteria: it has no points
+    # formula to transcribe, and no rating is invented for it.
+    achieved_points: float | None = None
+    max_points: float | None = None
+    rating_percent: float | None = None
+    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis_label: str | None = None
+    pass_mark: float
+    # Stated only for recorded points. The suggested result of automatic
+    # points is not published at all.
+    meets_pass_mark: bool | None = None
+    n_decided: int = 0
+    n_levelled: int = 0
+    # Points of the presentation criteria, which people grade at the
+    # defense. Not part of `max_points` or the rating above.
+    pending_presentation_points: float = 0.0
+    n_presentation_criteria: int = 0
+    is_current: bool = True
+    needs_review: bool = False
+    criteria: list[PublicCriterionResultOut] = Field(default_factory=list)
+
+
 class PublicReportOut(BaseModel):
     """BUG-044 fix: the public, unauthenticated adviser view's report
     payload — deliberately NOT `ReportOut`. Excludes `previous_status`/
@@ -635,6 +719,10 @@ class PublicReportOut(BaseModel):
     rubric_needs_review: bool = False
     rubric_parse_issues: list[str] | None = None
     levelled_rating: LevelledRatingOut | None = None
+    # V-099: published like `levelled_rating`: a rubric's points and pass
+    # mark are what was graded, not private reasoning.
+    rubric_sections: list[PublicRubricSectionOut] = Field(default_factory=list)
+    readiness_basis: str | None = None
     # V-077: published deliberately (unlike `integrity_check_status`): it
     # identifies no one, and without it an adviser could read "no reuse
     # found" over an empty Library as a clean result.

@@ -6,23 +6,37 @@ router's job (`BackgroundTasks`), not this module's — this stays pure
 DB logic (CODING.md §2: services never import FastAPI).
 """
 
+import logging
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.archive.service import withdraw_manuscript_if_orphaned
 from app.audit.service import write_audit_event
+from app.checks.router import route_criteria
 from app.config import Settings, get_settings
-from app.errors import ConflictError, NotFoundError
+from app.errors import ConflictError, NotFoundError, RubricSelectionError
+from app.llm import get_quota_status_for
 from app.models.audit import AuditLog
-from app.models.enums import CheckRunStatus, IngestStatus, LLMMode, ManuscriptOrigin
+from app.models.enums import CheckKind, CheckRunStatus, IngestStatus, LLMMode, ManuscriptOrigin
 from app.models.group import Group, Program
 from app.models.manuscript import Manuscript
 from app.models.rubric import Rubric
-from app.models.run import CheckRun, ReadinessReport
-from app.pipeline.schemas import RerunEstimateItem, RerunEstimateOut
+from app.models.run import CheckRun, CheckRunRubric, ReadinessReport
+from app.pipeline.applied_rubrics import (
+    applied_rubric_ids,
+    applied_rubrics_by_run,
+    effective_pass_mark,
+    is_presentation,
+    paper_criteria,
+)
+from app.pipeline.schemas import RerunEstimateItem, RerunEstimateOut, RubricCallEstimate
 from app.report.subject_identity import record_check_subject
+
+_logger = logging.getLogger(__name__)
 
 _LLM_CALL_EVENT_TYPES = ("llm_call", "llm_cache_hit")
 
@@ -36,48 +50,73 @@ _ACTIVE_STATUSES = (
 )
 
 
-async def create_check_run(
-    session: AsyncSession,
-    instructor_id: int,
-    manuscript_id: int,
-    rubric_id: int,
-    settings: Settings | None = None,
-) -> CheckRun:
-    manuscript = await session.scalar(
-        select(Manuscript)
-        .where(
-            Manuscript.id == manuscript_id,
-            Manuscript.instructor_id == instructor_id,
-            Manuscript.origin == ManuscriptOrigin.check_upload,
+def _validated_selection(rubric_ids: Sequence[int], settings: Settings) -> list[int]:
+    """The rubrics of one check, in the order sent. Refused before any row is
+    read: a repeated rubric would be graded and counted twice, and the limit
+    bounds what one check can spend."""
+    selected = list(rubric_ids)
+    if not selected:
+        raise RubricSelectionError(
+            "Choose at least one rubric to check against.", reason="no_rubric", rubric_ids=[]
         )
-        .with_for_update()
-    )
-    # V-077 (D-028): a Library submission is stored for comparison only and
-    # can never be checked; it is indistinguishable here from "not found".
-    if (
-        manuscript is None
-        or manuscript.instructor_id != instructor_id
-        or manuscript.origin != ManuscriptOrigin.check_upload
-    ):
-        raise NotFoundError(f"No manuscript with id {manuscript_id}.")
-    if manuscript.ingest_status != IngestStatus.done:
-        raise ConflictError(
-            "This manuscript hasn't finished ingestion yet. Try again once it's ready."
+    repeated = sorted({rubric_id for rubric_id in selected if selected.count(rubric_id) > 1})
+    if repeated:
+        raise RubricSelectionError(
+            "The same rubric is listed more than once. Choose each rubric once.",
+            reason="duplicate_rubric",
+            rubric_ids=repeated,
         )
-    # backend review finding (V-042, P1): a purged manuscript's stored
-    # files are gone (archive/service.py::purge_manuscript), but nothing
-    # here checked for that -- a re-check attempt (the natural next move
-    # after a purge, or a V-041 re-run) would run, fail deep in the
-    # pipeline with a raw FileNotFoundError, and the frontend's generic
-    # failure copy ("Something went wrong... Try running it again")
-    # would tell the instructor to retry an action that can never
-    # succeed. Caught here instead, with an honest, specific reason.
-    if manuscript.purged_at is not None:
-        raise ConflictError(
-            "This manuscript's stored content was purged and can no longer be checked. "
-            "Upload it again to check it."
+    if len(selected) > settings.check_run_max_rubrics:
+        raise RubricSelectionError(
+            f"One check can apply at most {settings.check_run_max_rubrics} rubrics. "
+            "Choose fewer, or run a second check for the rest.",
+            reason="too_many_rubrics",
+            rubric_ids=selected,
         )
+    return selected
 
+
+def resolve_rubric_roles(
+    selected: Sequence[int],
+    rubrics_by_id: Mapping[int, Rubric],
+    overrides: Mapping[int, str] | None,
+    settings: Settings,
+) -> dict[int, bool]:
+    """Rubric id to whether it counts toward the readiness band in this
+    check. An override wins; otherwise the rubric's kind decides, from
+    configuration. A check on a single rubric with no override always counts
+    it: a check has to have something its band is based on."""
+    overrides = dict(overrides or {})
+    unknown = sorted(set(overrides) - set(selected))
+    if unknown:
+        raise RubricSelectionError(
+            "A role was given for a rubric that is not part of this check.",
+            reason="role_for_unselected_rubric",
+            rubric_ids=unknown,
+        )
+    reported_only_kinds = set(settings.check_run_reported_only_rubric_kinds)
+    alone = len(selected) == 1
+    roles = {
+        rubric_id: (
+            overrides[rubric_id] == "counts"
+            if rubric_id in overrides
+            else alone or rubrics_by_id[rubric_id].kind.value not in reported_only_kinds
+        )
+        for rubric_id in selected
+    }
+    if not any(roles.values()):
+        raise RubricSelectionError(
+            "At least one rubric must count toward the readiness band. "
+            "Set one of the chosen rubrics to count.",
+            reason="no_counting_rubric",
+            rubric_ids=list(selected),
+        )
+    return roles
+
+
+async def _checkable_rubric(
+    session: AsyncSession, instructor_id: int, rubric_id: int, manuscript: Manuscript
+) -> Rubric:
     # Hold compatible reader locks until creation commits; criterion writers
     # acquire the family's rows before checking whether any run pins this version.
     rubric = await session.scalar(
@@ -120,28 +159,108 @@ async def create_check_run(
                 f"this rubric's program ({rubric_program_name}). Choose a rubric for "
                 "the right program, or one with no program set."
             )
+    return rubric
 
+
+async def create_check_run(
+    session: AsyncSession,
+    instructor_id: int,
+    manuscript_id: int,
+    rubric_id: int | None = None,
+    settings: Settings | None = None,
+    *,
+    rubric_ids: Sequence[int] | None = None,
+    rubric_roles: Mapping[int, str] | None = None,
+) -> CheckRun:
+    """Starts one check of a manuscript against one or more rubrics (V-099).
+    `rubric_ids` gives them in section order, the first being the primary
+    rubric; the single `rubric_id` is the older one-rubric call.
+    `rubric_roles` overrides, per rubric, whether it counts toward the
+    readiness band; the role is written down with the check and never read
+    from the rubric again."""
     settings = settings or get_settings()
+    if rubric_ids is None:
+        rubric_ids = [rubric_id] if rubric_id is not None else []
+    selected = _validated_selection(rubric_ids, settings)
+    manuscript = await session.scalar(
+        select(Manuscript)
+        .where(
+            Manuscript.id == manuscript_id,
+            Manuscript.instructor_id == instructor_id,
+            Manuscript.origin == ManuscriptOrigin.check_upload,
+        )
+        .with_for_update()
+    )
+    # V-077 (D-028): a Library submission is stored for comparison only and
+    # can never be checked; it is indistinguishable here from "not found".
+    if (
+        manuscript is None
+        or manuscript.instructor_id != instructor_id
+        or manuscript.origin != ManuscriptOrigin.check_upload
+    ):
+        raise NotFoundError(f"No manuscript with id {manuscript_id}.")
+    if manuscript.ingest_status != IngestStatus.done:
+        raise ConflictError(
+            "This manuscript hasn't finished ingestion yet. Try again once it's ready."
+        )
+    # backend review finding (V-042, P1): a purged manuscript's stored
+    # files are gone (archive/service.py::purge_manuscript), but nothing
+    # here checked for that -- a re-check attempt (the natural next move
+    # after a purge, or a V-041 re-run) would run, fail deep in the
+    # pipeline with a raw FileNotFoundError, and the frontend's generic
+    # failure copy ("Something went wrong... Try running it again")
+    # would tell the instructor to retry an action that can never
+    # succeed. Caught here instead, with an honest, specific reason.
+    if manuscript.purged_at is not None:
+        raise ConflictError(
+            "This manuscript's stored content was purged and can no longer be checked. "
+            "Upload it again to check it."
+        )
+
+    # Locked in id order, whatever order they were chosen in, so two checks
+    # naming the same rubrics the other way round cannot wait on each other.
+    rubrics_by_id = {
+        selected_id: await _checkable_rubric(session, instructor_id, selected_id, manuscript)
+        for selected_id in sorted(selected)
+    }
+    roles = resolve_rubric_roles(selected, rubrics_by_id, rubric_roles, settings)
+
     # BUG-049: persisted at creation, not inferred later -- without this,
     # a fake-LLM-mode run's report/PDF/public link could never be told
     # apart from a real one after the fact.
     llm_mode = LLMMode.fake if settings.veridical_fake_llm else LLMMode.real
-    existing = await session.scalar(
-        select(CheckRun)
-        .where(
-            CheckRun.manuscript_id == manuscript_id,
-            CheckRun.rubric_id == rubric_id,
-            CheckRun.llm_mode == llm_mode,
-            CheckRun.status.in_(_ACTIVE_STATUSES),
+    # Asking again for a check that is still running returns that check. Two
+    # requests are the same check when they apply the same set of rubrics.
+    active = (
+        await session.scalars(
+            select(CheckRun)
+            .where(
+                CheckRun.manuscript_id == manuscript_id,
+                CheckRun.llm_mode == llm_mode,
+                CheckRun.status.in_(_ACTIVE_STATUSES),
+            )
+            .order_by(CheckRun.id)
         )
-        .order_by(CheckRun.id)
-        .limit(1)
-    )
-    if existing is not None:
-        await session.commit()
-        return existing
-    check_run = CheckRun(manuscript_id=manuscript_id, rubric_id=rubric_id, llm_mode=llm_mode)
+    ).all()
+    for candidate in active:
+        if set(await applied_rubric_ids(session, candidate)) == set(selected):
+            await session.commit()
+            return candidate
+    check_run = CheckRun(manuscript_id=manuscript_id, rubric_id=selected[0], llm_mode=llm_mode)
     session.add(check_run)
+    await session.flush()
+    session.add_all(
+        [
+            CheckRunRubric(
+                check_run_id=check_run.id,
+                rubric_id=selected_id,
+                position=position,
+                pass_mark=effective_pass_mark(rubrics_by_id[selected_id], settings),
+                counts_toward_readiness=roles[selected_id],
+            )
+            for position, selected_id in enumerate(selected)
+        ]
+    )
     await session.flush()
     await record_check_subject(session, check_run, manuscript)
     await session.commit()
@@ -312,8 +431,70 @@ async def queue_position(session: AsyncSession, check_run: CheckRun) -> int | No
     return None
 
 
+def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate:
+    """Prices one rubric on one manuscript from its criteria alone. The same
+    routing the pipeline uses decides which criteria the model grades; they
+    are graded in batches. The typical figure is a few calls per batch; the
+    worst case lets every batch use every call the grading code allows."""
+    gradable = paper_criteria(rubric)
+    ai_graded = sum(
+        1
+        for decision in route_criteria(gradable)
+        if decision.kind == CheckKind.semantic and not decision.unroutable
+    )
+    size = settings.semantic_batch_max_criteria
+    batch_sizes = [min(size, ai_graded - start) for start in range(0, ai_graded, size)]
+    worst = sum(
+        settings.check_run_estimate_grading_passes
+        * (
+            settings.semantic_batch_validation_attempts
+            + min(criteria, settings.semantic_item_recovery_max_criteria)
+        )
+        # One tie-break call for each criterion the passes disagree on.
+        + criteria
+        + settings.check_run_estimate_support_calls_per_batch
+        for criteria in batch_sizes
+    )
+    return RubricCallEstimate(
+        rubric_id=rubric.id,
+        title=rubric.title,
+        ai_graded_criteria=ai_graded,
+        presentation_criteria=sum(1 for c in rubric.criteria if is_presentation(c)),
+        predicted_grading_calls=len(batch_sizes) * settings.check_run_estimate_calls_per_batch,
+        predicted_grading_calls_worst_case=worst,
+    )
+
+
+async def remaining_calls_today(
+    session: AsyncSession, settings: Settings, instructor_id: int
+) -> tuple[int | None, int | None]:
+    """(calls left today, daily limit) for the key this instructor's checks
+    use, or (None, None) when the budget cannot be read. An estimate is
+    advice shown before a check; failing to read the budget must leave the
+    fit unknown, not break the screen that asks."""
+    try:
+        status, _key_source = await get_quota_status_for(session, settings, instructor_id)
+    except Exception:
+        _logger.warning("Today's remaining model calls could not be read.", exc_info=True)
+        return None, None
+    remaining, limit = status.get("calls_remaining"), status.get("daily_limit")
+    return (
+        remaining if type(remaining) is int else None,
+        limit if type(limit) is int else None,
+    )
+
+
 async def estimate_rerun_calls(
-    session: AsyncSession, instructor_id: int, manuscript_ids: list[int], rubric_id: int
+    session: AsyncSession,
+    instructor_id: int,
+    manuscript_ids: list[int],
+    rubric_id: int | None = None,
+    *,
+    rubric_ids: Sequence[int] | None = None,
+    rubric_roles: Mapping[int, str] | None = None,
+    calls_remaining: int | None = None,
+    daily_limit: int | None = None,
+    settings: Settings | None = None,
 ) -> RerunEstimateOut:
     """V-041 (D-001 quota discipline): shown BEFORE confirming a bulk
     re-run against `rubric_id`. See `RerunEstimateOut`'s own docstring
@@ -331,10 +512,40 @@ async def estimate_rerun_calls(
     under this format") is safer than a number that could be off by much
     more than the ticket's own 20% bar with no way for the instructor to
     know why.
+
+    V-099: `rubric_ids` prices a selection of several rubrics. The measured
+    history above stays tied to the first (primary) rubric's format. A
+    selected rubric whose format that measured run already applied is
+    covered by its count; each other rubric adds its predicted grading calls,
+    since the integrity checks run once per check. `calls_remaining` is what
+    is left of today's budget (`remaining_calls_today`); without it the fit
+    is reported as unknown.
     """
-    target_rubric = await session.get(Rubric, rubric_id)
-    if target_rubric is None or target_rubric.instructor_id != instructor_id:
-        raise NotFoundError(f"No rubric with id {rubric_id}.")
+    settings = settings or get_settings()
+    if rubric_ids is None:
+        rubric_ids = [rubric_id] if rubric_id is not None else []
+    selected = _validated_selection(rubric_ids, settings)
+    rubrics_by_id = {
+        rubric.id: rubric
+        for rubric in await session.scalars(
+            select(Rubric)
+            .where(Rubric.id.in_(selected), Rubric.instructor_id == instructor_id)
+            .options(selectinload(Rubric.criteria))
+        )
+    }
+    for selected_id in selected:
+        if selected_id not in rubrics_by_id:
+            raise NotFoundError(f"No rubric with id {selected_id}.")
+    target_rubric = rubrics_by_id[selected[0]]
+    # The same roles the check would get, so the picker can show them and
+    # send them back; a selection no check would accept is refused here too.
+    roles = resolve_rubric_roles(selected, rubrics_by_id, rubric_roles, settings)
+    rubric_estimates = [
+        _predicted_grading(rubrics_by_id[i], settings).model_copy(
+            update={"counts_toward_readiness": roles[i]}
+        )
+        for i in selected
+    ]
 
     owned_manuscript_ids = set(
         (
@@ -350,6 +561,9 @@ async def estimate_rerun_calls(
     )
 
     latest_done_by_manuscript: dict[int, int] = {}
+    # Families the measured run already graded: its calls cover them, so a
+    # selected rubric of one of those families is not priced a second time.
+    covered_families_by_run: dict[int, frozenset] = {}
     if owned_manuscript_ids:
         family_rubric_ids = select(Rubric.id).where(
             Rubric.rubric_family_id == target_rubric.rubric_family_id
@@ -365,8 +579,15 @@ async def estimate_rerun_calls(
                 .order_by(CheckRun.manuscript_id, CheckRun.id.desc())
             )
         ).all()
+        latest_runs = []
         for run in runs:
-            latest_done_by_manuscript.setdefault(run.manuscript_id, run.id)
+            if run.manuscript_id not in latest_done_by_manuscript:
+                latest_done_by_manuscript[run.manuscript_id] = run.id
+                latest_runs.append(run)
+        covered_families_by_run = {
+            run_id: frozenset(rubric.rubric_family_id for rubric in rubrics)
+            for run_id, rubrics in (await applied_rubrics_by_run(session, latest_runs)).items()
+        }
 
     call_counts_by_run: dict[int, int] = {}
     run_ids = list(latest_done_by_manuscript.values())
@@ -390,6 +611,11 @@ async def estimate_rerun_calls(
     items: list[RerunEstimateItem] = []
     total = 0
     no_estimate = 0
+    families = [rubrics_by_id[selected_id].rubric_family_id for selected_id in selected]
+    modelled_typical = sum(e.predicted_grading_calls for e in rubric_estimates)
+    modelled_worst = sum(e.predicted_grading_calls_worst_case for e in rubric_estimates)
+    typical = 0
+    worst = 0
     for manuscript_id in manuscript_ids:
         if manuscript_id not in owned_manuscript_ids:
             continue
@@ -397,10 +623,53 @@ async def estimate_rerun_calls(
         calls = call_counts_by_run.get(run_id) if run_id is not None else None
         if calls is None:
             no_estimate += 1
+            item_typical, item_worst = modelled_typical, modelled_worst
         else:
             total += calls
-        items.append(RerunEstimateItem(manuscript_id=manuscript_id, estimated_calls=calls))
+            covered = covered_families_by_run.get(run_id, frozenset())
+            new = [
+                e
+                for e, family in zip(rubric_estimates, families, strict=True)
+                if family not in covered
+            ]
+            seen = [
+                e for e, family in zip(rubric_estimates, families, strict=True) if family in covered
+            ]
+            item_typical = calls + sum(e.predicted_grading_calls for e in new)
+            # The measured run may have been cheap (cache hits, early
+            # agreement); the worst case of the rubrics it covered still holds.
+            item_worst = max(calls, sum(e.predicted_grading_calls_worst_case for e in seen)) + sum(
+                e.predicted_grading_calls_worst_case for e in new
+            )
+        typical += item_typical
+        worst += item_worst
+        items.append(
+            RerunEstimateItem(
+                manuscript_id=manuscript_id,
+                estimated_calls=calls,
+                estimate_basis="measured" if calls is not None else "modelled",
+                integrity_checks_included=calls is not None,
+                predicted_calls_typical=item_typical,
+                predicted_calls_worst_case=item_worst,
+            )
+        )
+    unnamed = not items
+    if unnamed:
+        # No manuscript priced (the picker before an upload): price one.
+        typical, worst = modelled_typical, modelled_worst
 
     return RerunEstimateOut(
-        items=items, total_estimated_calls=total, manuscripts_with_no_estimate=no_estimate
+        items=items,
+        total_estimated_calls=total,
+        manuscripts_with_no_estimate=no_estimate,
+        rubrics=rubric_estimates,
+        predicted_calls_typical=typical,
+        predicted_calls=typical,
+        predicted_calls_worst_case=worst,
+        integrity_checks_included=not unnamed and no_estimate == 0,
+        manuscripts_without_integrity_calls=1 if unnamed else no_estimate,
+        calls_remaining=calls_remaining,
+        daily_limit=daily_limit,
+        fits_remaining_quota=(worst <= calls_remaining if calls_remaining is not None else None),
+        fits_typical=(typical <= calls_remaining if calls_remaining is not None else None),
     )

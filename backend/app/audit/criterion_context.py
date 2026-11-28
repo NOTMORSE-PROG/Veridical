@@ -10,6 +10,7 @@ from app.models.enums import CheckKind
 from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun
+from app.pipeline.applied_rubrics import criterion_belongs_to_run
 
 _JUDGMENT_EVENTS = frozenset({"escalation_resolved", "judgment_recorded", "judgment_revised"})
 _ID_FIELDS = ("check_run_id", "criterion_id", "check_result_id")
@@ -70,7 +71,7 @@ async def get_criterion_context(
                 CheckRun.id == event.check_run_id,
                 CheckResult.id == result_id,
                 Criterion.id == criterion_id,
-                Criterion.rubric_id == CheckRun.rubric_id,
+                criterion_belongs_to_run(),
                 CheckResult.kind.in_((CheckKind.structural, CheckKind.semantic)),
                 Manuscript.instructor_id == instructor_id,
                 Rubric.instructor_id == instructor_id,

@@ -616,3 +616,35 @@ async def test_a_new_version_uploaded_into_a_scoped_family_inherits_its_program(
 
         v2_reloaded = await get_rubric(session, v2.id, instructor_id)
     assert v2_reloaded.program == "CS"  # not None -- inherited, not reset
+
+
+async def test_a_new_version_starts_with_the_kind_and_pass_mark_of_the_one_before(
+    session_factory, tmp_path, monkeypatch, instructor_id
+):
+    """V-099: uploading a corrected format must not silently turn a student
+    outcome rubric back into a general one, or drop its pass mark."""
+    from decimal import Decimal
+
+    from app.models.enums import RubricKind
+    from app.rubric.service import get_rubric
+
+    v1 = await _upload(session_factory, tmp_path, monkeypatch, instructor_id, title="V1")
+    async with session_factory() as session:
+        row = await session.get(Rubric, v1.id)
+        row.kind = RubricKind.student_outcome
+        row.pass_mark = Decimal("75")
+        await session.commit()
+
+    v2 = await _upload(
+        session_factory,
+        tmp_path,
+        monkeypatch,
+        instructor_id,
+        family_id=v1.rubric_family_id,
+        title="V2",
+    )
+
+    async with session_factory() as session:
+        v2_reloaded = await get_rubric(session, v2.id, instructor_id)
+    assert v2_reloaded.kind == RubricKind.student_outcome
+    assert float(v2_reloaded.pass_mark) == 75.0
