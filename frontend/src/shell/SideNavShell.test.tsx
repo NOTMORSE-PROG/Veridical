@@ -49,9 +49,11 @@ describe("navigation data", () => {
       ["Manuscripts", "/dashboard"],
       ["Rubrics", "/rubric"],
       ["Student Outcomes", "/outcomes"],
+      ["Panel", "/panel"],
       ["Library", "/library"],
       ["History", "/audit"],
       ["Settings", "/settings"],
+      ["My score sheets", "/my-sheets"],
     ]);
     const sections = SIGNAL_NAVIGATION_SECTIONS.map((section) => section.id);
     for (const item of SIGNAL_NAVIGATION) expect(sections).toContain(item.section);

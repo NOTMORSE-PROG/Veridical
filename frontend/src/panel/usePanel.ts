@@ -1,0 +1,249 @@
+// Panel data layer (V-109; backend V-100, V-103). Instructor side: panelist
+// accounts and invites, who sits on each group's panel, the overview across
+// groups and the comparison of one check. Panelist side: home, the score
+// sheet and the read-only report and manuscript of an assigned check.
+//
+// The invite link travels only in the mutation result handed to the caller.
+// Nothing here writes it to the query cache, the URL or browser storage.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type {
+  DocumentParagraphsOut,
+  GroupPanelOut,
+  InviteAcceptIn,
+  InvitePreviewOut,
+  Instructor,
+  ManuscriptViewerOut,
+  PaginatedPanelists,
+  PaginatedPanelOverview,
+  PanelComparisonOut,
+  PanelHomeOut,
+  PanelistCreateIn,
+  PanelistInviteOut,
+  PanelistOut,
+  PanelistReportOut,
+  PanelSheetOut,
+  ComparisonPanelistOut,
+  SheetEntryIn,
+} from "../api/types";
+import { ME_QUERY_KEY } from "../auth/useAuth";
+import { PANEL_LIST_PAGE_SIZE } from "../config/ui";
+
+const PANELISTS_KEY = ["panel", "panelists"] as const;
+const OVERVIEW_KEY = ["panel", "overview"] as const;
+
+export function groupPanelKey(groupId: number) {
+  return ["panel", "group", groupId] as const;
+}
+
+export function comparisonKey(checkRunId: number) {
+  return ["panel", "comparison", checkRunId] as const;
+}
+
+export function sheetKey(checkRunId: number) {
+  return ["panel", "sheet", checkRunId] as const;
+}
+
+const HOME_KEY = ["panel", "home"] as const;
+
+function validRun(id: number): boolean {
+  return Number.isInteger(id) && id > 0;
+}
+
+// ---- instructor ------------------------------------------------------------
+
+export function usePanelists() {
+  return useQuery({
+    queryKey: PANELISTS_KEY,
+    queryFn: () => api.get<PaginatedPanelists>(`/panelists?page_size=${PANEL_LIST_PAGE_SIZE}`),
+  });
+}
+
+export function usePanelOverview() {
+  return useQuery({
+    queryKey: OVERVIEW_KEY,
+    queryFn: () => api.get<PaginatedPanelOverview>(`/panel-overview?page_size=${PANEL_LIST_PAGE_SIZE}`),
+  });
+}
+
+function useRefreshPanel() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: PANELISTS_KEY });
+    void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
+  };
+}
+
+/** Creates the account and returns the one-time link to the caller only. */
+export function useCreatePanelist() {
+  const refresh = useRefreshPanel();
+  return useMutation({
+    mutationFn: (body: PanelistCreateIn) => api.post<PanelistInviteOut>("/panelists", body),
+    onSuccess: refresh,
+  });
+}
+
+/** Issues a new link; the earlier one stops working. Also the way to reset a
+ * panelist's password, since no email is ever sent. */
+export function useReissueInvite() {
+  const refresh = useRefreshPanel();
+  return useMutation({
+    mutationFn: (panelistId: number) => api.post<PanelistInviteOut>(`/panelists/${panelistId}/invite`),
+    onSuccess: refresh,
+  });
+}
+
+export function useRevokeInvite() {
+  const refresh = useRefreshPanel();
+  return useMutation({
+    mutationFn: (panelistId: number) => api.delete<PanelistOut>(`/panelists/${panelistId}/invite`),
+    onSuccess: refresh,
+  });
+}
+
+export function useSetPanelistActive() {
+  const refresh = useRefreshPanel();
+  return useMutation({
+    mutationFn: ({ panelistId, active }: { panelistId: number; active: boolean }) =>
+      api.post<PanelistOut>(`/panelists/${panelistId}/${active ? "reactivate" : "deactivate"}`),
+    onSuccess: refresh,
+  });
+}
+
+export function useGroupPanel(groupId: number | undefined) {
+  return useQuery({
+    queryKey: groupPanelKey(groupId ?? 0),
+    queryFn: () => api.get<GroupPanelOut>(`/groups/${groupId}/panel`),
+    enabled: groupId !== undefined && groupId > 0,
+  });
+}
+
+/** Sends the whole panel; anyone left out is removed from it. */
+export function useSetGroupPanel(groupId: number) {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshPanel();
+  return useMutation({
+    mutationFn: (panelistIds: number[]) => api.put<GroupPanelOut>(`/groups/${groupId}/panel`, { panelist_ids: panelistIds }),
+    onSuccess: (panel) => {
+      queryClient.setQueryData(groupPanelKey(groupId), panel);
+      refresh();
+    },
+  });
+}
+
+export function usePanelComparison(checkRunId: number) {
+  return useQuery({
+    queryKey: comparisonKey(checkRunId),
+    queryFn: () => api.get<PanelComparisonOut>(`/check-runs/${checkRunId}/panel`),
+    enabled: validRun(checkRunId),
+  });
+}
+
+export function useReopenSheet(checkRunId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sheetId, revision }: { sheetId: number; revision: number }) =>
+      api.post<ComparisonPanelistOut>(`/check-runs/${checkRunId}/panel/sheets/${sheetId}/reopen`, { expected_revision: revision }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: comparisonKey(checkRunId) });
+      void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["report", checkRunId] });
+    },
+  });
+}
+
+// ---- invite (public) -------------------------------------------------------
+
+export function useInvitePreview(token: string | null) {
+  return useQuery({
+    // The token is a secret, so the cache key never holds it.
+    queryKey: ["invite", "preview"],
+    queryFn: () => api.getPublic<InvitePreviewOut>(`/auth/invite/${encodeURIComponent(token ?? "")}`),
+    enabled: Boolean(token),
+    retry: false,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+}
+
+export function useAcceptInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ token, body }: { token: string; body: InviteAcceptIn }) =>
+      api.post<Instructor>(`/auth/invite/${encodeURIComponent(token)}`, body),
+    onSuccess: (account) => {
+      // A browser that held another account's data starts clean.
+      queryClient.clear();
+      queryClient.setQueryData(ME_QUERY_KEY, account);
+    },
+  });
+}
+
+// ---- panelist --------------------------------------------------------------
+
+export function usePanelHome() {
+  return useQuery({
+    queryKey: HOME_KEY,
+    queryFn: () => api.get<PanelHomeOut>(`/panel/home?page_size=${PANEL_LIST_PAGE_SIZE}`),
+  });
+}
+
+export function useScoreSheet(checkRunId: number) {
+  return useQuery({
+    queryKey: sheetKey(checkRunId),
+    queryFn: () => api.get<PanelSheetOut>(`/panel/check-runs/${checkRunId}/sheet`),
+    enabled: validRun(checkRunId),
+  });
+}
+
+function useSheetWrite<TVariables>(checkRunId: number, write: (variables: TVariables) => Promise<PanelSheetOut>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (sheet) => {
+      queryClient.setQueryData(sheetKey(checkRunId), sheet);
+      void queryClient.invalidateQueries({ queryKey: HOME_KEY });
+      // Submitting releases what the instructor recorded; the report reads it again.
+      void queryClient.invalidateQueries({ queryKey: ["panel", "report", checkRunId] });
+    },
+  });
+}
+
+export function useSetSheetEntry(checkRunId: number) {
+  return useSheetWrite(checkRunId, ({ criterionId, body }: { criterionId: number; body: SheetEntryIn }) =>
+    api.put<PanelSheetOut>(`/panel/check-runs/${checkRunId}/sheet/entries/${criterionId}`, body));
+}
+
+export function useAcceptAllSuggestions(checkRunId: number) {
+  return useSheetWrite(checkRunId, (revision: number) =>
+    api.post<PanelSheetOut>(`/panel/check-runs/${checkRunId}/sheet/accept-all`, { expected_revision: revision }));
+}
+
+export function useSubmitSheet(checkRunId: number) {
+  return useSheetWrite(checkRunId, (revision: number) =>
+    api.post<PanelSheetOut>(`/panel/check-runs/${checkRunId}/sheet/submit`, { expected_revision: revision }));
+}
+
+export function usePanelistReport(checkRunId: number, enabled = true) {
+  return useQuery({
+    queryKey: ["panel", "report", checkRunId],
+    queryFn: () => api.get<PanelistReportOut>(`/panel/check-runs/${checkRunId}/report`),
+    enabled: enabled && validRun(checkRunId),
+  });
+}
+
+export function usePanelistViewer(checkRunId: number) {
+  return useQuery({
+    queryKey: ["panel", "document", checkRunId],
+    queryFn: () => api.get<ManuscriptViewerOut>(`/panel/check-runs/${checkRunId}/document`),
+    enabled: validRun(checkRunId),
+  });
+}
+
+export function usePanelistParagraphs(checkRunId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["panel", "document", checkRunId, "paragraphs"],
+    queryFn: () => api.get<DocumentParagraphsOut>(`/panel/check-runs/${checkRunId}/document/paragraphs`),
+    enabled: enabled && validRun(checkRunId),
+  });
+}

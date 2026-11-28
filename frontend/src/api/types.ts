@@ -1965,3 +1965,418 @@ export interface CorrectStatValuesIn {
 export interface CorrectStatValuesOut extends FlagOut {
   report: ReportOut;
 }
+
+// V-109: panelist accounts and invites (V-100), panel assignment, score
+// sheets and comparison (V-103), comments pinned to the manuscript (V-104).
+// Points are numbers on each rubric's own scale (D-038); nothing here is a
+// readiness band or a percentage.
+export type AccountRole = "instructor" | "panelist";
+
+export interface Instructor {
+  /** Which screens the account may use. Older servers leave it out: read as instructor. */
+  role?: AccountRole;
+}
+
+export type InviteState = "pending" | "accepted" | "expired" | "revoked";
+
+export interface PanelistOut {
+  id: number;
+  email: string;
+  display_name: string;
+  created_at: string;
+  deactivated_at: string | null;
+  has_password: boolean;
+  invite_state: InviteState;
+  invite_expires_at: string | null;
+}
+
+/** The one response that carries the link. It is never stored or read again. */
+export interface PanelistInviteOut {
+  panelist: PanelistOut;
+  invite_url: string;
+  invite_expires_at: string;
+}
+
+export interface PaginatedPanelists {
+  items: PanelistOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface PanelistCreateIn {
+  display_name: string;
+  email: string;
+}
+
+export interface InvitePreviewOut {
+  display_name: string;
+  email: string;
+  expires_at: string;
+}
+
+export interface InviteAcceptIn {
+  password: string;
+}
+
+export type SheetStatus = "draft" | "submitted" | "reopened";
+/** "not_started": the panelist has not opened the sheet yet. */
+export type SheetState = "not_started" | SheetStatus;
+
+export interface PanelMemberOut {
+  panelist_id: number;
+  display_name: string;
+  email: string;
+  deactivated_at: string | null;
+  assigned_at: string;
+}
+
+export interface GroupPanelOut {
+  group_id: number;
+  group_name: string;
+  panelists: PanelMemberOut[];
+}
+
+export interface GroupPanelIn {
+  panelist_ids: number[];
+}
+
+export interface OverviewSheetOut {
+  panelist_id: number;
+  state: SheetState;
+}
+
+export interface OverviewCheckOut {
+  check_run_id: number;
+  finished_at: string | null;
+  sheets: OverviewSheetOut[];
+}
+
+export interface OverviewPanelistOut {
+  panelist_id: number;
+  display_name: string;
+  deactivated_at: string | null;
+}
+
+export interface OverviewGroupOut {
+  group_id: number;
+  group_name: string;
+  panelists: OverviewPanelistOut[];
+  latest_check: OverviewCheckOut | null;
+}
+
+export interface PaginatedPanelOverview {
+  items: OverviewGroupOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface HomeCheckOut {
+  check_run_id: number;
+  manuscript_original_filename: string | null;
+  finished_at: string | null;
+  sheet_state: SheetState;
+}
+
+export interface HomeGroupOut {
+  group_id: number;
+  group_name: string;
+  group_title: string | null;
+  checks: HomeCheckOut[];
+  total_checks: number;
+}
+
+export interface PanelHomeOut {
+  items: HomeGroupOut[];
+  total: number;
+  page: number;
+  page_size: number;
+  to_score: number;
+  submitted: number;
+}
+
+/** The stored grading explanation copied onto a sheet row as it was saved. */
+export interface SheetAiSuggestionSnapshot {
+  level_rationale?: string | null;
+  next_level_gap?: string | null;
+  raise_actions?: string[];
+  for_level?: string;
+  label?: string;
+}
+
+export interface SheetAiSnapshot {
+  reasoning?: string | null;
+  evidence?: EvidenceItem[];
+  level?: { name: string; ordinal: number; points: number; descriptor: string };
+  grading_reasoning?: string;
+  ai_suggestion?: SheetAiSuggestionSnapshot;
+}
+
+export interface SheetEntryOut {
+  criterion_id: number;
+  text: string;
+  scope: "paper" | "presentation";
+  levels: RubricLevel[];
+  max_points: number;
+  ai_level_name: string | null;
+  ai_points: number | null;
+  ai_snapshot: SheetAiSnapshot | null;
+  level_name: string | null;
+  points: number | null;
+  override_reason: string | null;
+  confirmed: boolean;
+  confirmed_at: string | null;
+  overrides_suggestion: boolean;
+  updated_at: string;
+}
+
+export interface SheetSectionOut {
+  rubric_id: number;
+  title: string;
+  position: number;
+  pass_mark: number;
+  max_points: number;
+  total_points: number;
+  n_empty: number;
+  n_unconfirmed: number;
+  entries: SheetEntryOut[];
+}
+
+export interface PanelSheetOut {
+  sheet_id: number;
+  check_run_id: number;
+  status: SheetStatus;
+  revision: number;
+  submitted_at: string | null;
+  reopened_at: string | null;
+  editable: boolean;
+  n_entries: number;
+  n_empty: number;
+  n_unconfirmed: number;
+  sections: SheetSectionOut[];
+}
+
+export interface SheetEntryIn {
+  level_name: string | null;
+  override_reason?: string | null;
+  expected_revision: number;
+}
+
+export interface SheetRevisionIn {
+  expected_revision: number;
+}
+
+export interface ComparisonPanelistOut {
+  panelist_id: number | null;
+  display_name: string;
+  on_panel: boolean;
+  sheet_id: number | null;
+  state: SheetState;
+  revision: number | null;
+  submitted_at: string | null;
+}
+
+export interface LevelPointsOut {
+  level_name: string;
+  points: number;
+}
+
+export interface ComparisonEntryOut {
+  panelist_id: number | null;
+  sheet_id: number;
+  state: SheetStatus;
+  level_name: string | null;
+  points: number | null;
+  override_reason: string | null;
+  confirmed: boolean;
+}
+
+export interface ComparisonCriterionOut {
+  criterion_id: number;
+  text: string;
+  scope: "paper" | "presentation";
+  max_points: number;
+  ai_proposal: LevelPointsOut | null;
+  instructor_level: LevelPointsOut | null;
+  entries: ComparisonEntryOut[];
+  n_submitted: number;
+  mean_points: number | null;
+  spread: number | null;
+  disagreement: boolean;
+}
+
+export interface ComparisonTotalOut {
+  panelist_id: number | null;
+  sheet_id: number;
+  state: SheetStatus;
+  total_points: number;
+  max_points: number;
+  complete: boolean;
+  meets_pass_mark: boolean | null;
+}
+
+export interface ComparisonSectionOut {
+  rubric_id: number;
+  title: string;
+  position: number;
+  pass_mark: number;
+  max_points: number;
+  criteria: ComparisonCriterionOut[];
+  totals: ComparisonTotalOut[];
+  panel_mean_total: number | null;
+  meets_pass_mark_by_panel_mean: boolean | null;
+}
+
+export interface PanelComparisonOut {
+  check_run_id: number;
+  group_id: number | null;
+  group_name: string | null;
+  disagreement_spread_fraction: number;
+  panelists: ComparisonPanelistOut[];
+  sections: ComparisonSectionOut[];
+}
+
+export interface PanelistLevelOut {
+  name: string;
+  ordinal: number;
+  points: number;
+  max_points: number;
+}
+
+/** A panelist's read-only view of one criterion. What the instructor
+ * recorded is null until the panelist submits their own sheet. */
+export interface PanelistCriterionOut {
+  criterion_id: number;
+  text: string;
+  type: string;
+  weight_importance: string;
+  kind: string;
+  basis: string | null;
+  anchor: string | null;
+  reasoning: string | null;
+  reason: string | null;
+  evidence: EvidenceItem[];
+  outcome?: string | null;
+  level?: PanelistLevelOut | null;
+  resolved?: boolean | null;
+}
+
+export interface PanelistSectionOut {
+  title: string;
+  kind: RubricKind;
+  position: number;
+  counts_toward_readiness: boolean;
+  max_points: number | null;
+  pass_mark: number;
+  n_levelled: number;
+  pending_presentation_points: number;
+  n_presentation_criteria: number;
+  is_current: boolean;
+  needs_review: boolean;
+  achieved_points?: number | null;
+  rating_basis_label?: string | null;
+  meets_pass_mark?: boolean | null;
+  n_decided?: number | null;
+  criteria: PanelistCriterionOut[];
+}
+
+export interface PanelistReportViewOut {
+  check_run_id: number;
+  manuscript_group_label: string;
+  manuscript_original_filename: string | null;
+  rubric_title: string;
+  llm_mode: string;
+  results: PanelistCriterionOut[];
+  rubric_sections: PanelistSectionOut[];
+}
+
+export interface PanelistReportOut {
+  withheld_until_submitted: boolean;
+  report: PanelistReportViewOut;
+}
+
+export interface PanelSummarySectionOut {
+  position: number;
+  panel_mean_points: number | null;
+  max_points: number;
+  pass_mark: number;
+  meets_pass_mark_by_panel_mean: boolean | null;
+}
+
+export interface PanelSummaryOut {
+  assigned: number;
+  submitted: number;
+  drafts: number;
+  sections: PanelSummarySectionOut[];
+}
+
+export interface ReportOut {
+  /** Null when nobody is on the group's panel and no sheet exists. */
+  panel_summary?: PanelSummaryOut | null;
+  comment_count?: number;
+}
+
+export interface CommentRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PdfRegionAnchor {
+  kind: "pdf_region";
+  page: number;
+  rects: CommentRect[];
+  quote?: string | null;
+}
+
+export interface DocxParagraphAnchor {
+  kind: "docx_paragraph";
+  paragraph_index: number;
+  quote?: string | null;
+}
+
+export type CommentAnchor = PdfRegionAnchor | DocxParagraphAnchor;
+
+export interface CommentAuthorOut {
+  id: number | null;
+  display_name: string;
+  role: AccountRole | null;
+}
+
+export interface CommentOut {
+  id: number;
+  check_run_id: number;
+  author: CommentAuthorOut;
+  is_mine: boolean;
+  page: number | null;
+  anchor: CommentAnchor;
+  quote_verified: boolean;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+  edited: boolean;
+}
+
+export interface PaginatedComments {
+  items: CommentOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface CommentCreateIn {
+  anchor: CommentAnchor;
+  body: string;
+}
+
+export interface CommentUpdateIn {
+  anchor?: CommentAnchor;
+  body?: string;
+}
+
+/** The public health route; only the fixture flag is read. */
+export interface ServiceHealthOut {
+  fake_llm?: boolean;
+}

@@ -2,7 +2,8 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { useLogin, useMe } from "../auth/useAuth";
-import { SIGNED_IN_HOME } from "../config/signalRoutes";
+import { accountRole, isPanelistPath, PANELIST_HOME, SIGNED_IN_HOME } from "../config/signalRoutes";
+import type { Instructor } from "../api/types";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -21,6 +22,13 @@ interface LocationState {
 interface FieldErrors {
   email?: string;
   password?: string;
+}
+
+// A panelist can open their own score sheets only, so an instructor address
+// remembered from before sign-in sends them to their home instead.
+function destinationFor(account: Instructor, destination: string): string {
+  if (accountRole(account) !== "panelist") return destination;
+  return isPanelistPath(destination.split(/[?#]/)[0]) ? destination : PANELIST_HOME;
 }
 
 function intendedDestination(state: unknown): string {
@@ -61,7 +69,7 @@ export function SignInPage() {
     if (errorAttempt > 0) summaryRef.current?.focus();
   }, [errorAttempt]);
 
-  if (!mePending && me) return <Navigate to={destination} replace />;
+  if (!mePending && me) return <Navigate to={destinationFor(me, destination)} replace />;
 
   function focusField(field: "email" | "password") {
     (field === "email" ? emailRef : passwordRef).current?.focus();
@@ -84,9 +92,9 @@ export function SignInPage() {
     login.mutate(
       { email: email.trim(), password },
       {
-        onSuccess: () => {
+        onSuccess: (account) => {
           setLiveMessage("");
-          navigate(destination, { replace: true });
+          navigate(destinationFor(account, destination), { replace: true });
         },
         onError: (error) => {
           setLiveMessage("");

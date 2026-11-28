@@ -176,3 +176,25 @@ export const BULK_RESOLVE_MAX_TEXT_CHARS = 2000;
 // Below this width (including a zoomed desktop window) the selection bar sits
 // in the page above the list instead of fixed to the screen.
 export const BULK_BAR_INLINE_MEDIA_QUERY = "(max-width: 1023px)";
+
+// V-109 panel screens. Lists are short in practice (a handful of panelists,
+// a few dozen groups), so one page of the server's maximum covers them.
+export const PANEL_LIST_PAGE_SIZE = 200;
+export const COMMENT_LIST_PAGE_SIZE = 200;
+// Mirrors the server's COMMENT_BODY_MAX_CHARS and COMMENT_QUOTE_MAX_CHARS
+// defaults so the counter can warn before anything is sent; the server
+// still refuses anything longer.
+export const COMMENT_BODY_MAX_CHARS = 4000;
+export const COMMENT_QUOTE_MAX_CHARS = 1000;
+export const COMMENT_RECTS_MAX = 60;
+// Mirrors PANEL_OVERRIDE_REASON_MAX_CHARS.
+export const PANEL_REASON_MAX_CHARS = 2000;
+// A dragged or two-click area smaller than this share of the page on either
+// side is read as a stray click, not an area.
+export const COMMENT_AREA_MIN_FRACTION = 0.02;
+// The pointer must travel this far (CSS px) before a press becomes a drag.
+export const COMMENT_DRAG_THRESHOLD_PX = 4;
+// After the server refuses an invite attempt as too many, the set-password
+// button rests this long before it can be pressed again. The server's own
+// window (INVITE_RATE_LIMIT_WINDOW_SECONDS) still decides.
+export const INVITE_RATE_LIMIT_PAUSE_MS = 60_000;

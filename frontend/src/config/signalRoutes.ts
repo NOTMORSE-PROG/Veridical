@@ -119,7 +119,8 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
       path === "/dashboard" ||
       path.startsWith("/checks/") ||
       path.startsWith("/report/") ||
-      path.startsWith("/flags/"),
+      path.startsWith("/flags/") ||
+      path.startsWith("/panel/checks/"),
   },
   {
     id: "rubrics",
@@ -142,6 +143,17 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
     section: "setup",
     roles: ["instructor"],
     matches: (path) => path === "/outcomes",
+  },
+  {
+    id: "panel",
+    label: "Panel",
+    shortLabel: "Panel",
+    description: "Panelists, the groups they score, and their score sheets",
+    to: "/panel",
+    icon: "panel",
+    section: "setup",
+    roles: ["instructor"],
+    matches: (path) => path === "/panel",
   },
   {
     id: "library",
@@ -176,15 +188,41 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
     roles: ["instructor"],
     matches: (path) => path === "/settings",
   },
+  {
+    id: "my-sheets",
+    label: "My score sheets",
+    shortLabel: "Sheets",
+    description: "Manuscripts the instructor assigned to you",
+    to: "/my-sheets",
+    icon: "sheets",
+    section: "work",
+    roles: ["panelist"],
+    matches: (path) => path === "/my-sheets" || path.startsWith("/my-sheets/"),
+  },
 ] as const;
 
 /** Where the brand link and a fresh sign-in land, per role. */
-export const SIGNAL_NAVIGATION_HOME: Readonly<Partial<Record<SignalNavRole, { to: string; label: string }>>> = {
+export const SIGNAL_NAVIGATION_HOME: Readonly<Record<SignalNavRole, { to: string; label: string }>> = {
   instructor: { to: "/overview", label: "Overview" },
+  panelist: { to: "/my-sheets", label: "My score sheets" },
 };
 
 /** Where a signed-in instructor lands when nothing more specific was asked for. */
 export const SIGNED_IN_HOME = "/overview";
+
+/** A panelist's only destination, and where they land after signing in. */
+export const PANELIST_HOME = "/my-sheets";
+
+/** The role an account works in. A server that predates roles sends none,
+ * and every account it knows is an instructor. */
+export function accountRole(account: { role?: SignalNavRole } | null | undefined): SignalNavRole {
+  return account?.role === "panelist" ? "panelist" : "instructor";
+}
+
+/** Paths a panelist may open. Everything else signed-in is instructor work. */
+export function isPanelistPath(pathname: string): boolean {
+  return pathname === PANELIST_HOME || pathname.startsWith(`${PANELIST_HOME}/`);
+}
 
 /** The two pages behind the single History destination. */
 export const HISTORY_SECTIONS = [
@@ -202,6 +240,7 @@ export const SIGNAL_WORKBENCH_ROUTES: readonly RegExp[] = [
   /^\/library\/compare$/,
   /^\/library\/[1-9]\d*$/,
   /^\/flags\/[^/]+$/,
+  /^\/my-sheets\/[^/]+$/,
 ];
 
 export function isWorkbenchRoute(pathname: string): boolean {
