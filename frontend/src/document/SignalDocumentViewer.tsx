@@ -1218,15 +1218,6 @@ export function SignalDocumentViewerPage() {
       {!validId ? <Alert title="This manuscript address is invalid" tone="error" role="alert"><ReviewDeskReturnLink variant="secondary">Return to Manuscripts</ReviewDeskReturnLink></Alert>
         : (<>
           {modeRecord && <FindingModeDisclosure id={modeDisclosureId} mode={modeRecord.llm_mode} registry={isCitationMetadataFinding(modeRecord)} />}
-          <div ref={setWorkspaceBar} className="signal-review-bar">
-            {(isExploring || selectedFinding) && <nav aria-label="Workspace return" className="signal-review-bar__nav">
-              {/* Opened from the report's findings, the way back is that list, where
-                  a bulk selection may be in progress. */}
-              {findingOrigin && !isExploring
-                ? <ActionLink to={`${findingOrigin.returnPath}#${findingOrigin.elementId}`} state={findingOrigin.state} variant="secondary" className="signal-workspace-back"><LeadingChevronIcon />Back to findings list</ActionLink>
-                : <Button variant="secondary" className="signal-workspace-back" onClick={showQueue}><LeadingChevronIcon />Back to findings list</Button>}
-            </nav>}
-          </div>
           <WorkspaceBarContext.Provider value={workspaceBar}>
           <section ref={workspace.frame} className="signal-document-workbench" aria-label="Manuscript and review" aria-describedby={modeRecord ? modeDisclosureId : undefined} data-layout={workspace.split ? "split" : "single"} data-reading={fullWidthReading ? "full" : undefined} data-source-available={viewer?.available === false ? "false" : "true"}>
             <span ref={workspace.threshold} className="signal-review-workspace-threshold" aria-hidden="true" />
@@ -1265,6 +1256,15 @@ export function SignalDocumentViewerPage() {
                   recordedGrades: stepReport?.results.filter((row) => row.outcome !== "escalated").length,
                   instructorGrades: stepReport?.results.filter((row) => row.outcome !== "escalated" && row.resolution).length,
                   decision: stepReport ? stepReport.decision : undefined }} />
+                <div ref={setWorkspaceBar} className="signal-review-bar">
+                  {(isExploring || selectedFinding) && <nav aria-label="Workspace return" className="signal-review-bar__nav">
+                    {/* Opened from the report's findings, the way back is that list, where
+                        a bulk selection may be in progress. */}
+                    {findingOrigin && !isExploring
+                      ? <ActionLink to={`${findingOrigin.returnPath}#${findingOrigin.elementId}`} state={findingOrigin.state} variant="secondary" className="signal-workspace-back"><LeadingChevronIcon />Back to findings list</ActionLink>
+                      : <Button variant="secondary" className="signal-workspace-back" onClick={showQueue}><LeadingChevronIcon />Back to findings list</Button>}
+                  </nav>}
+                </div>
                 <div className="signal-workspace-tabpanel" {...(step ? tabPanelProps(WORKSPACE_TABS_ID, step) : {})}>
                 {!isExploring && !isDecision && !selectedFinding && <div className="signal-document-module-overview">
                   <IntegrityModuleNavigation selected={selectedModule} controls="workspace-module-records" modules={reportQuery.data?.integrity_modules}

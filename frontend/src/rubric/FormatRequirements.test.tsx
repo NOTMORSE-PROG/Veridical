@@ -7,12 +7,12 @@ import { ME_QUERY_KEY } from "../auth/useAuth";
 import { renderWithProviders, stubFetchByPath } from "../test/renderWithProviders";
 import { FormatRequirements } from "./FormatRequirements";
 
-const SELECTED: RubricListItem = { id: 9, rubric_family_id: "saved-family", version: 2, title: "Saved format",
+const SELECTED: RubricListItem = { id: 9, rubric_family_id: "saved-family", version: 2, title: "Saved rubric",
   is_active: true, criteria_count: 1, created_at: "2026-10-24T01:02:03Z", program: null, report_count: 1 };
 const receipt = (changes: Record<string, unknown> = {}) => ({ ...SELECTED,
   criteria: [{ id: 4, text: "Read the actual design evidence <not markup>.", type: "semantic", position: 0 }], ...changes });
 
-describe("selected format requirements", () => {
+describe("selected rubric requirements", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("loads only on request and keeps the full actual text safely rendered", async () => {
@@ -29,14 +29,14 @@ describe("selected format requirements", () => {
 
   it.each([
     { id: 10 }, { rubric_family_id: "other-family" }, { version: 3 }, { is_active: false },
-    { title: "Other format" }, { criteria: [] }, { criteria: [{ id: 4, text: "" }] },
+    { title: "Other rubric" }, { criteria: [] }, { criteria: [{ id: 4, text: "" }] },
     { criteria: [{ id: true, text: "PRIVATE-WRONG-REQUIREMENT" }] },
   ])("withholds unconfirmed or malformed requirements %j and asks the parent to refresh choices", async change => {
     const onUnconfirmed = vi.fn();
     vi.stubGlobal("fetch", stubFetchByPath({ "/rubrics/9": receipt(change) }));
     renderWithProviders(<FormatRequirements selected={SELECTED} onUnconfirmed={onUnconfirmed} />, { authInstructorId: 1 });
     fireEvent.click(screen.getByRole("button", { name: "View criteria" }));
-    expect(await screen.findByText("This format could not be confirmed. Choose a current active format.")).toBeVisible();
+    expect(await screen.findByText("This rubric could not be confirmed. Choose a current active rubric.")).toBeVisible();
     expect(screen.queryByText("PRIVATE-WRONG-REQUIREMENT")).not.toBeInTheDocument();
     await waitFor(() => expect(onUnconfirmed).toHaveBeenCalledTimes(1));
   });
@@ -51,7 +51,7 @@ describe("selected format requirements", () => {
     const retry = await screen.findByRole("button", { name: "Retry requirements" });
     retry.focus();
     fireEvent.click(retry);
-    expect(screen.getByRole("heading", { name: "Requirements in this format" })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Requirements in this rubric" })).toHaveFocus();
     expect(await screen.findByText("Read the actual design evidence <not markup>.")).toBeVisible();
   });
 

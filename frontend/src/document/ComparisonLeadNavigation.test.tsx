@@ -14,7 +14,7 @@ const RECORDS: FlagSummaryOut[] = Array.from({ length: 31 }, (_, i) => ({ id: i 
   problem_kind: "reuse_high_similarity_passage", matched_ref: 13,
 }));
 const REPORT = { check_run_id: 5, manuscript_id: 10, manuscript_group_label: "Local comparison control",
-  manuscript_original_filename: "source.pdf", rubric_title: "Custom format", status: "needs_review",
+  manuscript_original_filename: "source.pdf", rubric_title: "Custom rubric", status: "needs_review",
   composite_score: null, thresholds: {}, reason: null, flag_deduction: 0, unresolved_high_flag_count: 0,
   decision: null, decided_at: null, decision_note: null, pending_review_count: 5, rubric_is_current: true,
   llm_mode: "real", rubric_needs_review: false, rubric_parse_issues: null, previous_status: null,

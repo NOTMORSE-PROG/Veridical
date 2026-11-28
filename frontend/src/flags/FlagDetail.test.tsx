@@ -678,7 +678,7 @@ const REPORT: ReportOut = {
   manuscript_id: 44,
   manuscript_group_label: "VERIDICAL",
   manuscript_original_filename: null,
-  rubric_title: "TIP Format",
+  rubric_title: "TIP Rubric",
   status: "conditionally_ready",
   composite_score: 82,
   thresholds: { ready_min_score: 85, not_ready_max_score: 60 },

@@ -8,10 +8,10 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { useCreateShareLink, useRevokeShareLink, useShareLink } from "./useShare";
+import { formatDateTime } from "../domain/localDate";
 
 type ExpirySelection = "current" | (typeof SHARE_EXPIRY_OPTIONS)[number]["value"];
 type Props = { checkRunId: number; manuscriptLabel: string; onClose: () => void };
-const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function expiresAt(selection: ExpirySelection, current: string | null): string | null {
   if (selection === "current") return current;
@@ -158,23 +158,28 @@ function ShareDialogSession({ checkRunId, manuscriptLabel, onClose, owner, shoul
     ? query.fetchStatus === "paused" ? "Waiting for a connection to check link status." : link !== undefined ? "Updating link status\u2026" : "Checking for an active link\u2026"
     : uncertain ? "Could not confirm the change."
     : query.isError ? link === undefined ? "Could not check link status." : "Current link status could not be confirmed." : link ? "Active read-only link." : "No active link.";
+  const close = () => { if (!inFlight.current && isCurrent()) onClose(); };
   return <Dialog title="Share this report" shouldRestoreFocus={shouldRestoreFocus}
-    onClose={busy ? undefined : () => { if (!inFlight.current && isCurrent()) onClose(); }}>
+    onClose={busy ? undefined : close}
+    actions={<>
+      <Button variant="secondary" disabled={busy} onClick={close}>Close</Button>
+      {/* The one forward action of this dialog sits in the footer, like every other dialog's. */}
+      {confirmed && !link && <Button ref={createRef} variant="primary" busy={create.isPending} onClick={event => change("create", event.currentTarget)}>Create read-only link</Button>}
+    </>}>
     <div className="signal-share-dialog">
       <p aria-live="polite" className="signal-live-region">{announcement}</p>
       <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" aria-busy={busy || query.fetchStatus === "fetching" || undefined}><strong>{statusText}</strong></p>
       {!busy && !refreshing && (uncertain ? <Alert title="Check link status before continuing" tone="error" role="alert"><p>Check link status before trying again.</p>{retryButton}</Alert>
         : query.isError ? <Alert title="Check link status before continuing" tone="error" role="alert"><p>{link === undefined ? "An active link may still exist. Try again before creating or changing a link." : link ? "A link was present when last checked. It may still work, but its current status is unknown." : "No active link was recorded at the last check. Try again before creating a link."}</p>{retryButton}</Alert>
         : confirmed ? <p>{link ? "This link opens" : "Creating a link will share"} {manuscriptLabel}'s current report, including its readiness band, criterion results, integrity findings, evidence and any decision note.</p> : null)}
-      <p className="signal-field-hint">Shared links require no sign-in and can be forwarded. They are read-only and do not give access to your Manuscripts, Audit, settings or other reports.</p>
+      <p className="signal-field-hint">Shared links require no sign-in and can be forwarded. They are read-only and do not give access to your Manuscripts, History, settings or other reports.</p>
       <p className="signal-field-hint">New links also include any title and group members recorded when this check began, saved system explanations, comparison passages and module execution states. Private instructor comments, notes and dismissal reasons stay private. If the assessment changes, regenerate the link to share its updated detail.</p>
       {confirmed && !busy && (!link ? <div className="signal-share-dialog__form">
         <label><span>Link expires</span><select disabled={busy} value={newSelection} onChange={event => setNewSelection(event.target.value as ExpirySelection)}>{SHARE_EXPIRY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <Button ref={createRef} variant="primary" busy={create.isPending} onClick={event => change("create", event.currentTarget)}>Create read-only link</Button>
       </div> : <div className="signal-share-dialog__active">
-        <div className="signal-share-dialog__url"><input ref={urlRef} readOnly aria-label="Report share link" value={shareUrl} onFocus={event => event.currentTarget.select()} /><Button variant="brand" disabled={busy} onClick={() => { void copy(); }}>{copyState === "copied" ? "Copied" : "Copy link"}</Button></div>
+        <div className="signal-share-dialog__url"><input ref={urlRef} readOnly aria-label="Report share link" value={shareUrl} onFocus={event => event.currentTarget.select()} /><Button variant="secondary" disabled={busy} onClick={() => { void copy(); }}>{copyState === "copied" ? "Copied" : "Copy link"}</Button></div>
         {copyState === "failed" && <Alert title="Could not copy automatically" tone="error" role="alert">Select the link above and copy it manually.</Alert>}
-        <p className="signal-field-hint">Created {dateFormatter.format(new Date(link.created_at))}. {link.expires_at ? `Expires ${dateFormatter.format(new Date(link.expires_at))}.` : "No expiry set."}</p>
+        <p className="signal-field-hint">Created {formatDateTime(link.created_at)}. {link.expires_at ? `Expires ${formatDateTime(link.expires_at)}.` : "No expiry set."}</p>
         <label><span>Replacement link expiry</span><select disabled={busy} value={replacementSelection} onChange={event => setReplacementSelection(event.target.value as ExpirySelection)}><option value="current">Keep current expiry</option>{SHARE_EXPIRY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         {replacementSelection !== "current" && <Alert title="Replacement options" tone="info" role="status">Regenerating will issue a new link with {selectedOption?.label.toLowerCase()}. The current link will stop working immediately.</Alert>}
         {!activeConfirmation && <div className="signal-share-dialog__actions"><Button ref={regenerateRef} variant="secondary" onClick={() => { if (canAct()) setConfirming({ action: "regenerate", token: link.token }); }}>Regenerate link</Button><Button ref={revokeRef} variant="danger" onClick={() => { if (canAct()) setConfirming({ action: "revoke", token: link.token }); }}>Revoke link</Button></div>}
@@ -182,7 +187,7 @@ function ShareDialogSession({ checkRunId, manuscriptLabel, onClose, owner, shoul
           if (inFlight.current || !isCurrent() || !activeConfirmation) return;
           cancelOrigin.current = document.activeElement === event.currentTarget ? activeConfirmation : null;
           cancelAndRestore(event.currentTarget, () => setConfirming(undefined));
-        }}>Cancel</Button>{activeConfirmation.action === "revoke" ? <Button variant="danger" busy={revoke.isPending} onClick={event => change("revoke", event.currentTarget)}>Revoke link</Button> : <Button variant="brand" busy={create.isPending} onClick={event => change("regenerate", event.currentTarget)}>Create replacement link</Button>}</div></div>}
+        }}>Cancel</Button>{activeConfirmation.action === "revoke" ? <Button variant="danger" busy={revoke.isPending} onClick={event => change("revoke", event.currentTarget)}>Revoke link</Button> : <Button variant="primary" busy={create.isPending} onClick={event => change("regenerate", event.currentTarget)}>Create replacement link</Button>}</div></div>}
       </div>)}
     </div>
   </Dialog>;

@@ -12,6 +12,7 @@ import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { RUNNING_STATUSES, manuscriptStatus } from "../domain/manuscriptStatus";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
 import { useRubricFamilies } from "./useRubric";
+import { formatDate } from "../domain/localDate";
 
 function SpinnerIcon() {
   return (
@@ -33,10 +34,6 @@ interface RerunModalProps {
   /** Preselects these ids once each is confirmed present in the loaded
    * eligible list -- avoids a race with the picker query's own load. */
   initialManuscriptIds?: number[];
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString();
 }
 
 export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
@@ -250,7 +247,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
           disabled={selectedList.length === 0 || !activeFamily}
           className="signal-button signal-button--primary"
         >
-          Re-run {selectedList.length} {selectedList.length === 1 ? "manuscript" : "manuscripts"}
+          Run {selectedList.length} {selectedList.length === 1 ? "manuscript" : "manuscripts"} again
         </button>
       </>
     );
@@ -296,7 +293,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
   }
 
   return (
-    <Dialog title="Re-run manuscripts" onClose={isSubmitting ? undefined : onClose} size="lg" actions={footer}>
+    <Dialog title="Run again" onClose={isSubmitting ? undefined : onClose} size="lg" actions={footer}>
         <div className="signal-group-flow">
           <p role="status" aria-atomic="true" className="signal-visually-hidden">
             {announcement}
@@ -320,16 +317,16 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
             </div>
           ) : !displayFormat ? (
             <p className="signal-note">
-              No required format is active right now. Activate a format version before re-running
-              manuscripts.
+              No rubric is active right now. Activate a rubric version before running
+              manuscripts again.
             </p>
           ) : !hasSubmitted && eligible.length === 0 ? (
             <p className="signal-note">
               {(manuscripts ?? []).some((m) => m.purged_at)
-                ? "No manuscripts with retained source files are available to re-run for this format."
+                ? "No manuscripts with retained source files are available to run again for this rubric."
                 : (manuscripts ?? []).some((m) => m.latest_done_check_run_id !== null)
-                ? `No manuscripts have been checked against ${displayFormat.title} yet, so there's nothing to re-run.`
-                : "No manuscripts have been checked yet, so there's nothing to re-run."}
+                ? `No manuscripts have been checked against ${displayFormat.title} yet, so there's nothing to run again.`
+                : "No manuscripts have been checked yet, so there's nothing to run again."}
             </p>
           ) : (
             <>
@@ -362,13 +359,13 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                         : "s"}{" "}
                       you chose{" "}
                       {initialManuscriptIds.length - excludedInitialCount === 1 ? "is" : "are"}{" "}
-                      selected by default. Select others below if you want to re-run them too.
+                      selected by default. Select others below if you want to run them again too.
                     </p>
                   )
                 ) : (
                   <p className="signal-text-help">
                     All manuscripts previously checked against {displayFormat.title} are selected by
-                    default. Deselect any you don't want to re-run.
+                    default. Deselect any you don't want to run again.
                   </p>
                 ))}
 
@@ -524,7 +521,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                       {selected.size - estimate.data.manuscripts_with_no_estimate} of {selected.size}{" "}
                       selected manuscripts. {estimate.data.manuscripts_with_no_estimate}{" "}
                       {estimate.data.manuscripts_with_no_estimate === 1 ? "has" : "have"} no estimate
-                      available (never checked against this format before, or its last check made no
+                      available (never checked against this rubric before, or its last check made no
                       AI calls), and {estimate.data.manuscripts_with_no_estimate === 1 ? "is" : "are"}{" "}
                       not included in this total.
                     </>
@@ -532,7 +529,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                     <>
                       No AI usage estimate is available for the {selected.size} selected{" "}
                       {selected.size === 1 ? "manuscript" : "manuscripts"} (they were never checked
-                      against this format before, or their last check made no AI calls). You can
+                      against this rubric before, or their last check made no AI calls). You can
                       still proceed.
                     </>
                   )}

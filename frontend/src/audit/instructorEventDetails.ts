@@ -7,6 +7,7 @@ import type { JudgmentContext, JudgmentSnapshot } from "../api/judgments";
 import { judgmentLabel, originalAssessmentValid, originalJudgmentLabel, recordedLevelScoreConsistent, snapshotValid } from "../report/judgmentRecord";
 import { auditEventOrigin } from "./eventOrigin";
 import { validateSelectionOutcome, type GroupSelectionInput, type SavedGroup } from "../api/groupAssignmentOutcome";
+import { formatDateTime } from "../domain/localDate";
 
 type EntryBinding = Pick<AuditLogDetail, "event_type" | "check_run_id" | "created_at" | "manuscript_id" | "group_selection">;
 
@@ -59,7 +60,7 @@ function storedDate(value: unknown): string {
     || !Number.isFinite(Date.parse(value))) return "Unavailable in this entry.";
   const date = value.slice(0, 10);
   if (!new Date(`${date}T00:00:00Z`).toISOString().startsWith(date)) return "Unavailable in this entry.";
-  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  return formatDateTime(value, { seconds: true });
 }
 
 function pendingSnapshot(payload: Record<string, unknown>) {

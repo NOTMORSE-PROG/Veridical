@@ -10,7 +10,7 @@ const BASE_REPORT: ReportOut = {
   manuscript_id: 5,
   manuscript_group_label: "G-Adviser",
   manuscript_original_filename: null,
-  rubric_title: "TIP Format",
+  rubric_title: "TIP Rubric",
   status: "conditionally_ready",
   composite_score: 72,
   thresholds: { ready_min_score: 85, not_ready_max_score: 60 },
@@ -121,8 +121,8 @@ describe("AdviserViewPage", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Recorded manuscript title" })).toBeVisible();
     expect(screen.getByText("Group members", { selector: "dt" })).toBeVisible();
     expect(screen.getByText(/First Member, Second Member/, { selector: "dd" })).toBeVisible();
-    expect(screen.getByText("Required format", { selector: "dt" })).toBeVisible();
-    expect(screen.getByText("TIP Format", { selector: "dd" })).toBeVisible();
+    expect(screen.getByText("Rubric", { selector: "dt" })).toBeVisible();
+    expect(screen.getByText("TIP Rubric", { selector: "dd" })).toBeVisible();
     expect(screen.getAllByRole("heading", { name: "Recorded manuscript title" })).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Conditionally Ready" })).toBeVisible();
     expect(screen.getByText("Not recorded", { selector: "dd" })).toBeVisible();
@@ -148,14 +148,14 @@ describe("AdviserViewPage", () => {
     vi.stubGlobal("fetch", fetch);
     render();
     const context = await screen.findByRole("complementary", { name: "Assessment context" });
-    for (const title of ["Test-mode AI responses", "Required format review", "Assessment limits", "AI evidence support needs review", "Saved native Word coverage is unverified", "Historical title comparison needs review"]) {
+    for (const title of ["Test-mode AI responses", "Rubric review", "Assessment limits", "AI evidence support needs review", "Saved native Word coverage is unverified", "Historical title comparison needs review"]) {
       expect(screen.getByText(title)).toBeVisible();
       expect(context).toContainElement(screen.getByText(title));
     }
     expect(screen.getAllByText("Needs Review")).toHaveLength(1);
     expect(screen.getAllByText("SECONDARY_FORMAT_DETAIL")).toHaveLength(2);
     expect(screen.getAllByText("SECONDARY_FORMAT_DETAIL")[0]).not.toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Show required-format review details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show rubric review details" }));
     expect(screen.getAllByText("SECONDARY_FORMAT_DETAIL")[0]).toBeVisible();
     expect(screen.getByRole("heading", { name: "Criterion records" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Possible inconsistencies" })).not.toBeInTheDocument();
@@ -329,7 +329,7 @@ describe("AdviserViewPage", () => {
     );
     render();
     expect(
-      await screen.findByText("Required format review"),
+      await screen.findByText("Rubric review"),
     ).toBeInTheDocument();
   });
 

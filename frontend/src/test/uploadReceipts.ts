@@ -6,6 +6,6 @@ export const ingestReceipt = {
 };
 export const rubricReceipt = {
   id: 7, rubric_family_id: "00000000-0000-4000-8000-000000000007", version: 1,
-  title: "Required format", parse_status: "needs_review", parse_issues: [],
+  title: "Rubric", parse_status: "needs_review", parse_issues: [],
   is_active: false, is_latest_version: true, criteria: [],
 };

@@ -15,10 +15,10 @@ export function CriterionContext({ entry }: { entry: AuditLogDetail }) {
   return <section aria-labelledby={heading} className="signal-audit-entry-context signal-copy-flow">
     <h3 id={heading}>Criterion context</h3>
     {context ? <>
-      <p>From the required-format version used for this review.</p>
+      <p>From the rubric version used for this review.</p>
       <p className="signal-audit-criterion-text">{context.criterion_text}</p>
       <dl className="signal-audit-entry-facts">
-        {context.rubric_title.trim() && <div><dt>Required format</dt><dd>{context.rubric_title}</dd></div>}
+        {context.rubric_title.trim() && <div><dt>Rubric</dt><dd>{context.rubric_title}</dd></div>}
         <div><dt>Version</dt><dd>{context.rubric_version}</dd></div>
       </dl>
       <p><Link className="signal-text-link" to={destination}>View this criterion in current report</Link></p>

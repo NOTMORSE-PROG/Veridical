@@ -34,15 +34,10 @@ import { UploadRefusedError } from "../api/directManuscriptUpload";
 import { UPLOAD_REFUSAL_COPY } from "../domain/uploadRefusal";
 import { ActionLink } from "../ui/ActionLink";
 import { imageReadingLine } from "./uploadImageReading";
+import { formatDateTime } from "../domain/localDate";
 
 function formatUploadDate(value: string): string {
-  return new Date(value).toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDateTime(value);
 }
 
 interface UploadManuscriptModalProps {
@@ -190,7 +185,7 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
     if (unknownFiles.length > 0 && !confirmed) { setConfirming(true); return; }
     if (background) {
       if (offersStartCheck && startWhenReady && chosenRubricId === "") {
-        setFieldError("Choose the required format for the check, or untick Start a check when it's ready.");
+        setFieldError("Choose the rubric for the check, or untick Start a check when it's ready.");
         return;
       }
       setConfirming(false);
@@ -466,9 +461,9 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                   : "Keep this tab open until the upload finishes."}</p>
                 <p>Once the manuscript is ready, you can review its group details under Manuscripts.</p>
                 {offersStartCheck && (familiesPending ? (
-                  <p>Loading your required formats.</p>
+                  <p>Loading your rubrics.</p>
                 ) : activeFamilies.length === 0 ? (
-                  <p>No required format is active yet, so start the check from the Uploads panel once the file is ready.</p>
+                  <p>No rubric is active yet, so start the check from the Uploads panel once the file is ready.</p>
                 ) : (
                   <>
                     <label className="signal-upload-background__toggle">
@@ -481,14 +476,14 @@ export function UploadManuscriptModal({ onClose, onUploadSuccess }: UploadManusc
                       <p>The check uses {formatChoiceLabel(activeFamilies[0], activeFamilies)}.</p>
                     ) : (
                       <div className="signal-upload-background__format">
-                        <label htmlFor={startFormatId}>Required format for the check (required)</label>
-                        <p id={`${startFormatId}-hint`} className="signal-field-hint">The check grades the manuscript against this format.</p>
+                        <label htmlFor={startFormatId}>Rubric for the check (required)</label>
+                        <p id={`${startFormatId}-hint`} className="signal-field-hint">The check grades the manuscript against this rubric.</p>
                         <select id={startFormatId} value={startRubricId} required aria-required="true"
                           aria-describedby={`${startFormatId}-hint${fieldError && startRubricId === "" ? ` ${errorId}` : ""}`}
                           aria-invalid={fieldError && startRubricId === "" ? true : undefined}
                           onChange={(event) => { setStartRubricId(event.target.value === "" ? "" : Number(event.target.value)); setFieldError(null); }}
                           className="signal-input">
-                          <option value="">Select a required format.</option>
+                          <option value="">Select a rubric.</option>
                           {activeFamilies.map((f) => <option key={f.id} value={f.id}>{formatChoiceLabel(f, activeFamilies)}</option>)}
                         </select>
                       </div>

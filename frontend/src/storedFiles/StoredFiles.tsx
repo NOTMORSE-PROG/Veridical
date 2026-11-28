@@ -8,15 +8,14 @@ import { ApiError } from "../api/client";
 import type { StoredFileOut } from "../api/types";
 import { StatusChip } from "../ui/StatusChip";
 import { manuscriptStatus, RUNNING_STATUSES } from "../domain/manuscriptStatus";
-import { localDate as formatDate } from "../domain/localDate";
+import { formatDate, formatDateTime } from "../domain/localDate";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { useCheckStoredFile, useDeleteStoredFile, useStoredFiles } from "./useStoredFiles";
-import { PageHeader } from "../ui/PageHeader";
-import { HISTORY_PURPOSE, HistorySections } from "../audit/HistorySections";
+import { HistoryHeader } from "../audit/HistorySections";
 
 function fileName(item: StoredFileOut): string {
   return item.original_filename ?? `Upload for ${item.group_label}`;
@@ -103,7 +102,7 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
             </StatusChip>
             {fileDetail && <p>{fileDetail}</p>}
             {showTime && (
-              <p>{inconclusive ? "Attempted" : "Checked"} {new Date(probe.checked_at).toLocaleString()}</p>
+              <p>{inconclusive ? "Attempted" : "Checked"} {formatDateTime(probe.checked_at)}</p>
             )}
           </dd>
         </div>
@@ -130,7 +129,7 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
       {(item.latest_check_run_id !== null || item.latest_done_check_run_id !== null || recorded) && (
         <div className="signal-stored-file__actions">
           {item.latest_done_check_run_id !== null && (
-            <ActionLink to={`/report/${item.latest_done_check_run_id}/document`} variant="secondary">Open manuscript review</ActionLink>
+            <ActionLink to={`/report/${item.latest_done_check_run_id}/document`} variant="secondary">Open review</ActionLink>
           )}
           {item.latest_check_run_id !== null && item.latest_check_run_status !== null && RUNNING_STATUSES.has(item.latest_check_run_status) && (
             <ActionLink to={`/checks/${item.latest_check_run_id}`} variant="secondary">Open check progress</ActionLink>
@@ -143,7 +142,7 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
               onClick={checkAvailability}>{checkLabel}</Button>
           )}
           {item.has_stored_file && !running && (
-            <Button type="button" variant="danger" disabled={availability.isPending} onClick={onDelete}>Delete stored file</Button>
+            <Button type="button" variant="danger-outline" disabled={availability.isPending} onClick={onDelete}>Delete stored file</Button>
           )}
         </div>
       )}
@@ -200,7 +199,7 @@ function DeleteStoredFileDialog({
           against it.
         </p>
       )}
-      <p>Kept: its reports and their findings, your decisions, and the audit history.</p>
+      <p>Kept: its reports and their findings, your decisions, and the history.</p>
       {failure && (
         <Alert tone="error" role="alert" title={refused ? "Nothing was deleted" : "Could not confirm deletion"}>
           {failure}
@@ -234,8 +233,7 @@ export function StoredFilesPage() {
 
   return (
     <div className="signal-route signal-page-flow signal-stored-files">
-      <PageHeader title="History" headingRef={headingRef} purpose={<p>{HISTORY_PURPOSE}</p>} />
-      <HistorySections current="stored-files" />
+      <HistoryHeader current="stored-files" headingRef={headingRef} />
       <div className="signal-copy-flow signal-stored-files__about">
         <p>
           Manuscript files uploaded through Manuscripts, including failed uploads removed from its queues.
@@ -258,7 +256,7 @@ export function StoredFilesPage() {
         <div className={deleted ? undefined : "signal-visually-hidden"} role="status" aria-live="polite">
           {deleted && (
             <Alert tone="success" title={`The stored file for “${fileName(deleted)}” was deleted.`}>
-              Its reports, your decisions and the audit history are kept.
+              Its reports, your decisions and the history are kept.
             </Alert>
           )}
         </div>

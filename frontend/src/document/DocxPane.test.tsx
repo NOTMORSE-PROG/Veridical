@@ -219,17 +219,17 @@ describe("recorded DOCX source navigation", () => {
     load.mockRestore();
   });
 
-  it("qualifies required-format images without inventing a manuscript check in the card or expansion", async () => {
+  it("qualifies rubric images without inventing a manuscript check in the card or expansion", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:format-source");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const load = vi.fn().mockRejectedValueOnce(new Error("Controlled image read failure"))
       .mockResolvedValue(new Blob(["png"], { type: "image/png" }));
     render(<DocxPane {...props} documentKind="required_format" loadImage={load}
       imageBasePath="/rubrics/15/document/images"
-      images={[{ image_index: 0, paragraph: 1, available: true, source_alt_text: "Original format illustration",
+      images={[{ image_index: 0, paragraph: 1, available: true, source_alt_text: "Original rubric illustration",
         width_px: 8, height_px: 8, unavailable_reason: null }]} />);
     const retry = await screen.findByRole("button", { name: "Retry image 1" });
-    expect(screen.getByText("This image could not be loaded. The surrounding format remains available.")).toBeVisible();
+    expect(screen.getByText("This image could not be loaded. The surrounding rubric remains available.")).toBeVisible();
     fireEvent.click(retry);
     fireEvent.click(await screen.findByRole("button", { name: "Expand image 1" }));
     expect(screen.getByRole("dialog", { name: "Source image 1" })).toHaveTextContent("Display does not verify the contents.");

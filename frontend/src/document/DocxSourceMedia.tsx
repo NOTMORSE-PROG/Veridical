@@ -82,7 +82,7 @@ function SourceImage({ image, basePath, sourceQuery, loadImage = api.getBlob, is
         <span>Image contents are not assessed by this source view.</span>
       </figcaption>
       {!available ? <p>{UNAVAILABLE[image.unavailable_reason ?? "source_not_recorded"] ?? "This source image is unavailable."}</p>
-        : failed ? <div role="status"><p>This image could not be loaded. The surrounding {readingOnly ? "format" : "manuscript"} remains available.</p>
+        : failed ? <div role="status"><p>This image could not be loaded. The surrounding {readingOnly ? "rubric" : "manuscript"} remains available.</p>
           <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>Retry image {number}</Button></div>
           : url ? <>
             <img src={url} alt={alt} width={image.width_px ?? undefined} height={image.height_px ?? undefined}

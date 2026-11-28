@@ -16,6 +16,7 @@ import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { buildProcessSteps } from "../domain/processSteps";
 import { workspaceStepPath } from "../report/reviewStep";
+import { formatDateTime } from "../domain/localDate";
 
 const STAGE_ORDER = [
   { key: "ingesting", label: "Preparing the manuscript" },
@@ -49,10 +50,6 @@ const ACTIVE_STATUSES = new Set<CheckRunStatus>([
   "aggregating",
 ]);
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
 function blockedDetail(blocked: { code: string; message: string; resume_at: string | null }): string {
   const base = `${FAILURE_MESSAGES[blocked.code] ?? blocked.message} This check is paused.`;
   if (!blocked.resume_at) return `${base} No retry time is available. You can leave this page or cancel the check.`;
@@ -67,7 +64,7 @@ type ProgressSummary = {
 };
 
 function progressSummary(run: CheckRun): ProgressSummary {
-  if (run.status === "done") return { kind: "done", title: "Check finished", announcement: "Check finished. Open manuscript review to check the results and assessment limits." };
+  if (run.status === "done") return { kind: "done", title: "Check finished", announcement: "Check finished. Open review to check the results and assessment limits." };
   if (run.status === "failed") return { kind: "failed", title: "Check needs attention", announcement: "This check stopped. Review the error message." };
   if (run.status === "cancelled") return { kind: "cancelled", title: "Check cancelled", announcement: "Check cancelled. No new readiness report was produced." };
   if (run.cancel_requested_at) return { kind: "cancelling", title: "Cancellation requested", announcement: "Cancellation requested. Waiting for the check to stop." };
@@ -208,7 +205,7 @@ export function CheckProgressPage() {
 
           {summary?.kind === "queued" && <Alert title="Waiting to start" tone="info">Your check is saved and waiting to start. Checks share capacity across instructors, so start order can change. A start time is not available. You can leave this page and return later.</Alert>}
 
-          {summary?.kind === "cancelling" && <Alert title="Cancellation requested" tone="warning">Your cancellation request is recorded. Waiting for the check to stop. Intermediate work and the audit trail will be kept.</Alert>}
+          {summary?.kind === "cancelling" && <Alert title="Cancellation requested" tone="warning">Your cancellation request is recorded. Waiting for the check to stop. Intermediate work and the history will be kept.</Alert>}
 
           {summary?.kind === "blocked" && run.status === "queued" && <Alert title={summary.title} tone="warning">{summary.detail}</Alert>}
 
@@ -228,7 +225,7 @@ export function CheckProgressPage() {
           <div className="signal-check-context">
           <section className="signal-check-identity" aria-labelledby="check-manuscript-heading">
             <div><h2 id="check-manuscript-heading">{manuscriptLabel(run)}</h2><p className="signal-check-filename">{run.manuscript_original_filename ?? "Filename unavailable"}</p></div>
-            <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>Required format</dt><dd>{run.rubric_title ?? "Active format"}</dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
+            <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>Rubric</dt><dd>{run.rubric_title ?? "Active rubric"}</dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
           </section>
           {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><h2 id="check-complete-heading">Check finished</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals before you make a final decision.</p></div><ActionLink to={`/report/${run.id}/document`} variant="brand">Review</ActionLink></section>}
           </div>
@@ -236,7 +233,7 @@ export function CheckProgressPage() {
 
           {run.status === "failed" && run.stage_status?.failed && <Alert title="This check stopped" tone="error">{FAILURE_MESSAGES[run.stage_status.failed.code] ?? run.stage_status.failed.message}</Alert>}
 
-          {run.status === "cancelled" && <Alert title="Check cancelled" tone="info">No new readiness report was produced. The partial run remains in Audit for traceability.</Alert>}
+          {run.status === "cancelled" && <Alert title="Check cancelled" tone="info">No new readiness report was produced. The partial run remains in History for traceability.</Alert>}
 
           {!showCancel && cancellationError}
 
@@ -271,7 +268,7 @@ export function CheckProgressPage() {
                 });
               }}>Cancel check</Button></>}
             >
-              <div className="signal-dialog-copy"><p>VERIDICAL will stop after the current safe step. It will not create a readiness report.</p><p>Intermediate results and the audit trail are kept; no manuscript file is deleted.</p></div>
+              <div className="signal-dialog-copy"><p>VERIDICAL will stop after the current safe step. It will not create a readiness report.</p><p>Intermediate results and the history are kept; no manuscript file is deleted.</p></div>
               {cancellationError}
             </Dialog>
           )}

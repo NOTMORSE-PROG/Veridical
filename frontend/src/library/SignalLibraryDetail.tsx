@@ -562,7 +562,7 @@ export function SignalLibraryDetailPage() {
             ) : (
               <p>
                 Future originality checks will stop comparing against this manuscript, and its comparison data will be
-                deleted. Its own check report, instructor decision, and audit history are not affected. To add it back
+                deleted. Its own check report, instructor decision, and history are not affected. To add it back
                 later, add the file from Add to Library.
               </p>
             )}

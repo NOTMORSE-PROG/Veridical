@@ -1,4 +1,4 @@
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { sparklineCoordinates } from "./chartData";
 import { CHART_SPARKLINE } from "./chartGeometry";
 

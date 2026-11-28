@@ -25,7 +25,7 @@ const CS_RUBRIC: RubricListItem = {
   id: 1,
   rubric_family_id: FAMILY_A_ID,
   version: 1,
-  title: "CS Format",
+  title: "CS Rubric",
   is_active: true,
   created_at: "2026-06-01T00:00:00Z",
   criteria_count: 10,
@@ -37,7 +37,7 @@ const IT_RUBRIC: RubricListItem = {
   id: 2,
   rubric_family_id: FAMILY_B_ID,
   version: 1,
-  title: "IT Format",
+  title: "IT Rubric",
   is_active: true,
   created_at: "2026-06-01T00:00:00Z",
   criteria_count: 8,
@@ -72,7 +72,7 @@ describe("Manage.tsx / NewCheck.tsx rubric-count consistency (BUG-067)", () => {
       }),
     );
     const manage = renderWithProviders(<ManageRubricPage />);
-    expect(await screen.findByText(/2 format families are available/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 rubric families are available/)).toBeInTheDocument();
     manage.unmount();
     vi.unstubAllGlobals();
 
@@ -90,7 +90,7 @@ describe("Manage.tsx / NewCheck.tsx rubric-count consistency (BUG-067)", () => {
     // no dropdown (only 1 of 2 eligible), and the OTHER one is explicitly
     // disclosed as excluded, not silently dropped. 1 shown + 1 excluded
     // == the same 2 Manage.tsx reported finding.
-    expect(await screen.findByText(/CS Format/)).toBeInTheDocument();
+    expect(await screen.findByText(/CS Rubric/)).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /rubric/i })).not.toBeInTheDocument();
     expect(
       await screen.findByText(

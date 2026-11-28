@@ -63,7 +63,7 @@ describe("background uploads", () => {
       { ...base, id: "a", fileName: "a.pdf", phase: "sending", serverOwned: false },
       { ...base, id: "b", fileName: "b.pdf", phase: "preparing", serverOwned: true },
       { ...base, id: "c", fileName: "c.pdf", phase: "failed", error: "Refused." },
-      { ...base, id: "d", fileName: "d.pdf", phase: "done", checkStartError: "No format chosen." },
+      { ...base, id: "d", fileName: "d.pdf", phase: "done", checkStartError: "No rubric chosen." },
       { ...base, id: "e", fileName: "e.pdf", phase: "done" },
     ] as Parameters<typeof traySummary>[0]);
     expect(parts).toEqual([

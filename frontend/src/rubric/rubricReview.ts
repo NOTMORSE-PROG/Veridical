@@ -5,6 +5,7 @@ import {
   RUBRIC_ISSUE_COPY, RUBRIC_KEEP_NOTE_MIN_CHARS, RUBRIC_KEEP_NOTE_REQUIRED_CODES, RUBRIC_KEEP_REASONS,
   RUBRIC_KEEP_REASONS_BY_CODE, RUBRIC_REVIEW_STATE_LABELS, RUBRIC_WHOLE_FORMAT_ISSUE_KEY, type RubricKeepReasonOption,
 } from "../config/ui";
+import { formatDate } from "../domain/localDate";
 
 /** A kept item an edit opens again. "unsaved": a refused save of an active
  * format would open it, and it is shown open until that change is saved or
@@ -217,7 +218,7 @@ export function tidy(text: string): string {
 
 export function shortDate(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return Number.isNaN(date.getTime()) ? iso : formatDate(date);
 }
 
 export function levelAnchorId(criterionKey: string, level: number | null): string {

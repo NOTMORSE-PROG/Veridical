@@ -11,7 +11,7 @@ const ACTIVE_FAMILY = [
     id: 9,
     rubric_family_id: "fam-1",
     version: 2,
-    title: "TIP Format",
+    title: "TIP Rubric",
     is_active: true,
     created_at: "2026-01-01T00:00:00Z",
     criteria_count: 24,
@@ -590,28 +590,28 @@ describe("DashboardPage", () => {
     renderWithProviders(<DashboardPage />);
     // Staged reveal: nothing paints until `families` resolves (avoids a
     // flash of the wrong screen), so this is asynchronous now.
-    expect(await screen.findByText("No required format yet")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Upload required format" })).toBeInTheDocument();
+    expect(await screen.findByText("No rubric yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload rubric" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a check" })).toBeEnabled();
     expect(screen.getByRole("list", { name: "First check setup" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Manuscripts queues" })).not.toBeInTheDocument();
   });
 
-  it("keeps existing manuscripts accessible beside a saved inactive format and links to its exact draft", async () => {
+  it("keeps existing manuscripts accessible beside a saved inactive rubric and links to its exact draft", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({
       "/rubric-families": [{ ...ACTIVE_FAMILY[0], is_active: false, version: 3 }],
       "/manuscripts": MANUSCRIPTS_PAGE, "/stats": STATS, "/programs": [],
     }));
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=not_checked&sort=oldest&program=BSIT" });
-    expect(await screen.findByRole("heading", { name: "Continue reviewing your required format" })).toBeInTheDocument();
-    expect(screen.getByText("TIP Format · Version 3")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Continue reviewing your rubric" })).toBeInTheDocument();
+    expect(screen.getByText("TIP Rubric · Version 3")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Continue review/ })).toHaveAttribute("href", "/rubric/9/review");
     expect(await screen.findByRole("navigation", { name: "Manuscripts queues" })).toBeInTheDocument();
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
   });
 
-  it("does not infer an empty account from no formats or an empty selected queue", async () => {
+  it("does not infer an empty account from no rubrics or an empty selected queue", async () => {
     const fallback = stubFetchByPath({ "/rubric-families": [], "/stats": STATS, "/programs": [] });
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input.toString(), "http://localhost");
@@ -620,13 +620,13 @@ describe("DashboardPage", () => {
       return fallback(input, init);
     }));
     renderWithProviders(<DashboardPage />);
-    expect(await screen.findByRole("heading", { name: "Add a required format before checking" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Add a rubric before checking" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "This queue is clear" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Manuscripts queues" })).toBeInTheDocument();
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
   });
 
-  it("keeps the queue and unsent search through a failed format lookup and retry", async () => {
+  it("keeps the queue and unsent search through a failed rubric lookup and retry", async () => {
     let familyCalls = 0;
     let finish!: (response: Response) => void;
     const fallback = stubFetchByPath({ "/manuscripts": MANUSCRIPTS_PAGE, "/stats": STATS, "/programs": [] });
@@ -639,7 +639,7 @@ describe("DashboardPage", () => {
       return fallback(input, init);
     }));
     renderWithProviders(<DashboardPage />);
-    const section = await screen.findByRole("region", { name: "Required format could not be checked" });
+    const section = await screen.findByRole("region", { name: "Rubric could not be checked" });
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);
     const search = screen.getByRole("searchbox");
     fireEvent.change(search, { target: { value: "Unsubmitted faculty search" } });
@@ -647,34 +647,34 @@ describe("DashboardPage", () => {
     await waitFor(() => expect(familyCalls).toBe(2));
     expect(search).toHaveValue("Unsubmitted faculty search");
     await act(async () => finish(Response.json(ACTIVE_FAMILY)));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Required format could not be checked" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Rubric could not be checked" })).not.toBeInTheDocument());
     expect(screen.getByRole("searchbox")).toBe(search);
     expect(search).toHaveValue("Unsubmitted faculty search");
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
   });
 
-  it("does not hide records behind a pending format request", async () => {
+  it("does not hide records behind a pending rubric request", async () => {
     const fallback = stubFetchByPath({ "/manuscripts": MANUSCRIPTS_PAGE, "/stats": STATS, "/programs": [] });
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
       new URL(input.toString(), "http://localhost").pathname === "/rubric-families"
         ? new Promise<Response>(() => {}) : fallback(input, init)));
     renderWithProviders(<DashboardPage />);
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);
-    expect(screen.getByText("Checking your required format.")).toBeInTheDocument();
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.getByText("Checking your rubric.")).toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
   });
 
-  it("offers format management rather than guessing between inactive families", async () => {
+  it("offers rubric management rather than guessing between inactive families", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({
       "/rubric-families": [{ ...ACTIVE_FAMILY[0], is_active: false }, { ...ACTIVE_FAMILY[0], id: 12, is_active: false }],
       "/manuscripts": MANUSCRIPTS_PAGE, "/stats": STATS, "/programs": [],
     }));
     renderWithProviders(<DashboardPage />);
-    expect(await screen.findByRole("link", { name: /Manage required formats/ })).toHaveAttribute("href", "/rubric");
+    expect(await screen.findByRole("link", { name: /Manage rubrics/ })).toHaveAttribute("href", "/rubric");
     expect(screen.queryByRole("link", { name: /Continue review/ })).not.toBeInTheDocument();
   });
 
-  it("does not hide a focused working queue when format retry discovers a truly empty account", async () => {
+  it("does not hide a focused working queue when rubric retry discovers a truly empty account", async () => {
     let familyCalls = 0;
     let finish!: (response: Response) => void;
     const fallback = stubFetchByPath({ "/manuscripts": { ...MANUSCRIPTS_PAGE, items: [], total: 0 }, "/stats": STATS, "/programs": [] });
@@ -687,7 +687,7 @@ describe("DashboardPage", () => {
       return fallback(input, init);
     }));
     renderWithProviders(<DashboardPage />);
-    const section = await screen.findByRole("region", { name: "Required format could not be checked" });
+    const section = await screen.findByRole("region", { name: "Rubric could not be checked" });
     fireEvent.click(within(section).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(familyCalls).toBe(2));
     const search = screen.getByRole("searchbox");
@@ -698,7 +698,7 @@ describe("DashboardPage", () => {
     expect(search).toHaveFocus();
     expect(search).toBeVisible();
     expect(search).toHaveValue("Unsubmitted search");
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
   });
 
   it("does not assert uploaded records exist before an unfiltered presence lookup succeeds", async () => {
@@ -711,10 +711,10 @@ describe("DashboardPage", () => {
       return fallback(input, init);
     }));
     renderWithProviders(<DashboardPage />);
-    await screen.findByRole("heading", { name: "Add a required format before checking" });
+    await screen.findByRole("heading", { name: "Add a rubric before checking" });
     expect(screen.getByText(/Any existing manuscripts can still be reviewed below/)).toBeInTheDocument();
     expect(screen.queryByText(/Your uploaded manuscripts remain available below/)).not.toBeInTheDocument();
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
   });
 
   it("BUG-023: 'New check' with no active rubric explains what's missing instead of dead-clicking silently", async () => {
@@ -736,7 +736,7 @@ describe("DashboardPage", () => {
     expect(newCheck).toBeEnabled();
     fireEvent.click(newCheck);
     expect(
-      await screen.findByText("No required format is active yet."),
+      await screen.findByText("No rubric is active yet."),
     ).toBeInTheDocument();
   });
 
@@ -752,7 +752,7 @@ describe("DashboardPage", () => {
     );
     renderWithProviders(<DashboardPage />);
     expect(await screen.findByRole("navigation", { name: "Manuscripts queues" })).toBeInTheDocument();
-    expect(screen.queryByText("No required format yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No rubric yet")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a check" })).toBeEnabled();
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);
     expect(screen.getByText("Conditionally Ready")).toBeInTheDocument();

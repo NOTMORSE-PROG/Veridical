@@ -20,7 +20,7 @@ const RUNNING = {
   created_at: "2026-01-01T00:00:00Z",
   manuscript_group_label: "G-11",
   manuscript_uploaded_at: "2025-12-31T00:00:00Z",
-  rubric_title: "Format",
+  rubric_title: "Rubric",
 };
 
 const QUEUED = {
@@ -199,7 +199,7 @@ describe("CheckProgressPage", () => {
     });
     const link = await screen.findByRole("link", { name: "Review" });
     expect(link).toHaveAttribute("href", "/report/5/document");
-    expect(screen.getByRole("status")).toHaveTextContent("Check finished. Open manuscript review to check the results and assessment limits.");
+    expect(screen.getByRole("status")).toHaveTextContent("Check finished. Open review to check the results and assessment limits.");
   });
 
   it("does not show the report link for a still-running check", async () => {

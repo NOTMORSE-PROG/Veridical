@@ -39,6 +39,7 @@ import { needsReviewReason } from "../domain/readinessHeadline";
 import { isUncountedRecencyNote } from "../domain/findingSummary";
 import { isLegacyUndecided } from "../domain/undecidedPairs";
 import { PageHeader } from "../ui/PageHeader";
+import { Tabs } from "../ui/Tabs";
 import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { buildProcessSteps } from "../domain/processSteps";
@@ -191,14 +192,16 @@ export function SignalReportPage() {
       ) : !report ? (
         error instanceof ApiError && error.code === "conflict"
           ? <Alert title="This report is not ready yet" tone="info" role="alert"><ActionLink to={`/checks/${id}`} variant="secondary">View check progress</ActionLink></Alert>
-          : <Alert title="Could not load this report" tone="error" role="alert"><p>{error instanceof ApiError ? error.message : "Try again."}</p><Button variant="secondary" onClick={() => refetch()}>Try again</Button></Alert>
+          : error instanceof ApiError && error.status === 404
+            // Trying again cannot bring back a report that was never there.
+            ? <Alert title="This report does not exist" tone="error" role="alert"><p>No report is recorded at this address, or it belongs to another account.</p><ReviewDeskReturnLink variant="secondary" direction="back">Back to Manuscripts</ReviewDeskReturnLink></Alert>
+            : <Alert title="Could not load this report" tone="error" role="alert"><p>{error instanceof ApiError ? error.message : "Try again."}</p><Button variant="secondary" onClick={() => refetch()}>Try again</Button></Alert>
       ) : (
         <>
           {readFailed && <ReportReadNotice retrying={fetchStatus === "fetching"} onRetry={() => { void refetch(); }} />}
           <p role="status" aria-live="polite" className={missingSourceAction ? undefined : "signal-visually-hidden"}>{missingSourceAction ? "The original source action is no longer available. Review the current report below." : ""}</p>
           <section className="signal-report-hero" aria-labelledby="readiness-band-heading" aria-describedby={readFailed ? "report-read-failure" : undefined}>
-            <div className="signal-report-hero__branch" aria-hidden="true"><i /><i /><i /></div>
-            <div className="signal-report-hero__summary"><p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="readiness-band-heading">{report.status === "ready" ? "Ready" : report.status === "conditionally_ready" ? "Conditionally Ready" : report.status === "not_ready" ? "Not Ready" : "Needs Review"}</h2>{needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}<p>{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p><RuleScopeSummary rows={report.results} checkRunId={id} />
+            <div className="signal-report-hero__summary"><p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="readiness-band-heading"><ReadinessBand status={report.status} /></h2>{needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}<p>{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p><RuleScopeSummary rows={report.results} checkRunId={id} />
               <div className="signal-control-cluster signal-report-task-actions">
               {limits.length > 0 && <Link to={jumpTo("coverage-statement-heading")} onClick={focusReportJumpTarget}>{limits.length} assessment {limits.length === 1 ? "limit" : "limits"}</Link>}
             </div>
@@ -232,7 +235,7 @@ export function SignalReportPage() {
                   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                   const origin = validAuditReviewOrigin(location.pathname + location.search + location.hash, id);
                   if (origin) rememberRouteReturnFocus(origin.focusPath, auditDestination(id, location), origin.elementId, { fallbackElementId: origin.fallbackElementId, scrollBlock: origin.scrollBlock });
-                }}>View Audit</ActionLink>
+                }}>View history</ActionLink>
                 <Button variant="secondary" aria-describedby="report-export-accessibility-note" aria-busy={exportPdf.isPending || undefined} aria-disabled={exportPdf.isPending || undefined} onClick={event => exportPdf.start(event.currentTarget)}>{exportPdf.isPending ? "Preparing PDF" : "Export PDF"}</Button>
                 <Button variant="secondary" onClick={() => setShareOpen(true)}>{shareLink ? "Manage active share link" : "Share report"}</Button>
               </div>
@@ -254,24 +257,21 @@ export function SignalReportPage() {
           <DecisionRecord report={report} />
           </div>
           <section className="signal-report-record" aria-label="Report record">
-            <div role="tablist" aria-label="Report record sections" className="signal-record-tabs">
-              {([["grades", `Criterion records (${report.results.length})`],
-                ["findings", `Integrity findings (${flagsQuery.data ? flagsQuery.data.filter(flag => !isOptionalComparisonLead(flag) && !isUncountedRecencyNote(flag) && !isLegacyUndecided(flag)).length : "…"})`],
-                ["images", `Image descriptions (${report.figure_readings?.filter((item) => item.status === "available").length ?? 0} of ${report.figure_readings?.length ?? 0})`],
-                ["limits", `Assessment limits (${limits.length})`]] as const).map(([value, label]) =>
-                <button key={value} type="button" role="tab" id={`record-tab-${value}`} aria-controls={`record-panel-${value}`} aria-selected={tab === value}
-                  tabIndex={tab === value ? 0 : -1} onClick={() => selectTab(value)}
-                  onKeyDown={event => {
-                    const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                    if (!move && event.key !== "Home" && event.key !== "End") return;
-                    event.preventDefault();
-                    const next = event.key === "Home" ? RECORD_TABS[0] : event.key === "End" ? RECORD_TABS[RECORD_TABS.length - 1]
-                      : RECORD_TABS[(RECORD_TABS.indexOf(value) + move + RECORD_TABS.length) % RECORD_TABS.length];
-                    selectTab(next);
-                  }}>{label}</button>)}
-            </div>
+            <Tabs
+              label="Report record sections"
+              idPrefix="record"
+              activation="automatic"
+              value={tab}
+              onChange={selectTab}
+              tabs={[
+                { id: "grades", label: "Criterion records", count: report.results.length },
+                { id: "findings", label: "Integrity findings", count: flagsQuery.data ? flagsQuery.data.filter(flag => !isOptionalComparisonLead(flag) && !isUncountedRecencyNote(flag) && !isLegacyUndecided(flag)).length : undefined },
+                { id: "images", label: `Image descriptions (${report.figure_readings?.filter((item) => item.status === "available").length ?? 0} of ${report.figure_readings?.length ?? 0})` },
+                { id: "limits", label: "Assessment limits", count: limits.length },
+              ]}
+            />
             <div role="tabpanel" id="record-panel-grades" aria-labelledby="record-tab-grades" hidden={tab !== "grades"}>
-              <SignalCriteriaResults results={report.results} checkRunId={report.check_run_id} detailsInDialog />
+              <SignalCriteriaResults results={report.results} checkRunId={report.check_run_id} detailsInDialog readOnly />
             </div>
             <div role="tabpanel" id="record-panel-findings" aria-labelledby="record-tab-findings" hidden={tab !== "findings"}>
               <SignalFlagsPanel checkRunId={report.check_run_id} unresolvedHighFlagCount={report.unresolved_high_flag_count} originalityScope={report.originality_scope} statisticalScope={report.statistical_check_scope} active={tab === "findings"} />
@@ -281,7 +281,7 @@ export function SignalReportPage() {
                 : <EmptyState title="No image descriptions"><p>This check saved no image descriptions. Images without a description are not treated as passed.</p></EmptyState>}
             </div>
             <div role="tabpanel" id="record-panel-limits" aria-labelledby="record-tab-limits" hidden={tab !== "limits"} className="signal-group-flow signal-report-notices">
-              {report.previous_status && <section className="signal-report-history" aria-label="Previous check comparison"><span>Previous run</span><ReadinessBand status={report.previous_status} /><span aria-hidden="true">→</span><span>Current run</span><ReadinessBand status={report.status} /><p>Bands come from separate historical runs. Open Audit for the underlying reproducible values.</p></section>}
+              {report.previous_status && <section className="signal-report-history" aria-label="Previous check comparison"><span>Previous run</span><ReadinessBand status={report.previous_status} /><span aria-hidden="true">→</span><span>Current run</span><ReadinessBand status={report.status} /><p>Bands come from separate historical runs. Open History for the underlying reproducible values.</p></section>}
               {limits.length > 0 ? <CoverageStatement
                 state="partial"
                 headingId="coverage-statement-heading"

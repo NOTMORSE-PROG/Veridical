@@ -30,7 +30,7 @@ function ReplayButtonFixture() {
 function DashboardFixture() {
   return (
     <div>
-      <button data-tour="upload-format-cta">Upload required format</button>
+      <button data-tour="upload-format-cta">Upload rubric</button>
       <button data-tour="new-check-cta">New check</button>
       <button data-tour="replay-tour-desktop">Replay</button>
     </div>
@@ -42,9 +42,9 @@ function EntryDialogFixture({ onEntry }: { onEntry: () => void }) {
   return (
     <>
       <button data-tour="upload-format-cta" onClick={() => { onEntry(); setOpen(true); }}>
-        Upload required format
+        Upload rubric
       </button>
-      {open && <Dialog title="Upload required format" onClose={() => setOpen(false)}>
+      {open && <Dialog title="Upload rubric" onClose={() => setOpen(false)}>
         <button onClick={() => setOpen(false)}>Cancel</button>
       </Dialog>}
     </>
@@ -93,17 +93,17 @@ describe("task modal and late guide coordination", () => {
       <CoachMark />
     </TourProvider>, { route: "/dashboard" });
     mountFixtureRects();
-    fireEvent.click(screen.getByRole("button", { name: "Upload required format" }));
-    const task = screen.getByRole("dialog", { name: "Upload required format" });
+    fireEvent.click(screen.getByRole("button", { name: "Upload rubric" }));
+    const task = screen.getByRole("dialog", { name: "Upload rubric" });
     const taskFocus = document.activeElement;
     expect(task.contains(taskFocus)).toBe(true);
     await act(async () => { release(); });
     await waitFor(() => expect(screen.getByTestId("guide-session-ready")).toHaveTextContent("1"));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.queryByRole("heading", { name: "Format comes first" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Rubric comes first" })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(taskFocus);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Format comes first" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Rubric comes first" })).toBeInTheDocument());
   });
 
   it("waits for every task lifetime and tolerates repeated cleanup", () => {
@@ -150,7 +150,7 @@ describe("CoachMark", () => {
     );
     mountFixtureRects();
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("Format comes first");
+    expect(dialog).toHaveTextContent("Rubric comes first");
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
   });
 
@@ -166,19 +166,19 @@ describe("CoachMark", () => {
       <CoachMark />
     </TourProvider></div>, { route: "/dashboard" });
     mountFixtureRects();
-    const entry = await screen.findByRole("button", { name: "Open format upload" });
+    const entry = await screen.findByRole("button", { name: "Open rubric upload" });
     expect(document.getElementById("root")).toHaveAttribute("inert");
     fireEvent.click(entry);
 
-    const dialog = await screen.findByRole("dialog", { name: "Upload required format" });
+    const dialog = await screen.findByRole("dialog", { name: "Upload rubric" });
     expect(onEntry).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("dialog", { name: "Format comes first" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Rubric comes first" })).not.toBeInTheDocument();
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(document.getElementById("root")).toHaveAttribute("inert");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.getElementById("root")).not.toHaveAttribute("inert");
-    expect(screen.getByRole("button", { name: "Upload required format" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Upload rubric" })).toHaveFocus();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([input]) =>
       new URL(input.toString(), "http://localhost").pathname)).toEqual(["/auth/onboarding/dismiss"]);
   });
@@ -193,10 +193,10 @@ describe("CoachMark", () => {
     mountFixtureRects();
     // BUG-091: the tour is sequential -- step 1 renders first (unanchored,
     // its control lives under Manuscripts), then this screen's step.
-    await screen.findByRole("dialog", { name: "Format comes first" });
+    await screen.findByRole("dialog", { name: "Rubric comes first" });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByRole("dialog", { name: "Review before you confirm" });
-    expect(screen.queryByRole("button", { name: "Open format upload" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open rubric upload" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Choose manuscript" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(confirm).not.toHaveBeenCalled();
@@ -206,11 +206,11 @@ describe("CoachMark", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/auth/me": ME_NOT_DISMISSED }));
     const open = vi.fn();
     renderWithProviders(<TourProvider>
-      <button disabled data-tour="upload-format-cta" onClick={open}>Upload required format</button>
+      <button disabled data-tour="upload-format-cta" onClick={open}>Upload rubric</button>
       <CoachMark />
     </TourProvider>, { route: "/dashboard" });
     mountFixtureRects();
-    const entry = await screen.findByRole("button", { name: "Open format upload" });
+    const entry = await screen.findByRole("button", { name: "Open rubric upload" });
     expect(entry).toBeDisabled();
     fireEvent.click(entry);
     expect(open).not.toHaveBeenCalled();
@@ -226,12 +226,12 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     // Step 2 (confirm-rubric) lives on the format review screen. It is no
     // longer skipped: it renders unanchored and says where it lives.
     const dialog = await screen.findByRole("dialog", { name: "Review before you confirm" });
-    expect(dialog).toHaveTextContent("format review screen");
+    expect(dialog).toHaveTextContent("rubric review screen");
     expect(screen.getByText(/^Step 2 of 5: Review before you confirm$/)).toBeInTheDocument();
     expect(screen.getByTestId("coachmark-scrim")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -243,7 +243,7 @@ describe("CoachMark", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/auth/me": ME_NOT_DISMISSED }));
     renderWithProviders(
       <TourProvider>
-        <button data-tour="upload-format-cta">Upload required format</button>
+        <button data-tour="upload-format-cta">Upload rubric</button>
         <button data-tour="new-check-cta">New check</button>
         <button data-tour="replay-tour-account">Account</button>
         <CoachMark />
@@ -251,7 +251,7 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
     const seen: string[] = [];
     for (let step = 1; step <= 5; step++) {
       const announcement = await screen.findByText(new RegExp(`^Step ${step} of 5: `));
@@ -259,7 +259,7 @@ describe("CoachMark", () => {
       fireEvent.click(screen.getByRole("button", { name: step === 5 ? "Done" : "Next" }));
     }
     expect(seen).toEqual([
-      "Step 1 of 5: Format comes first",
+      "Step 1 of 5: Rubric comes first",
       "Step 2 of 5: Review before you confirm",
       "Step 3 of 5: Run a check when you're ready",
       "Step 4 of 5: This is yours to decide",
@@ -277,7 +277,7 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
   });
 
@@ -295,7 +295,7 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
 
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -322,7 +322,7 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
 
     fireEvent.click(screen.getByRole("button", { name: "Close introduction" }));
 
@@ -348,11 +348,11 @@ describe("CoachMark", () => {
     );
     mountFixtureRects();
     const dialog = await screen.findByRole("dialog", {}, { timeout: 7000 });
-    expect(dialog).toHaveTextContent("Format comes first");
+    expect(dialog).toHaveTextContent("Rubric comes first");
     expect(dialog).toHaveTextContent("You will find this under Manuscripts.");
     expect(screen.getByTestId("coachmark-scrim")).toBeInTheDocument();
     // Entry actions need a real control; an unanchored step never offers one.
-    expect(screen.queryByRole("button", { name: "Open format upload" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open rubric upload" })).not.toBeInTheDocument();
   }, 10000);
 
   it("BUG-303: Replay introduction from another screen starts now, under Manuscripts", async () => {
@@ -383,7 +383,7 @@ describe("CoachMark", () => {
 
     await waitFor(() => expect(screen.getByTestId("pathname")).toHaveTextContent("/dashboard"));
     mountFixtureRects();
-    const dialog = await screen.findByRole("dialog", { name: "Format comes first" });
+    const dialog = await screen.findByRole("dialog", { name: "Rubric comes first" });
     expect(dialog).not.toHaveTextContent("You will find this under Manuscripts.");
   });
 
@@ -401,7 +401,7 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
     for (let step = 1; step < 5; step++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Come back anytime");
@@ -434,21 +434,21 @@ describe("CoachMark", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(
       <TourProvider>
-        <button data-tour="upload-format-cta">Upload required format</button>
+        <button data-tour="upload-format-cta">Upload rubric</button>
         <ReplayButtonFixture />
         <CoachMark />
       </TourProvider>,
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
 
     fireEvent.click(screen.getByRole("button", { name: "Close introduction" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Replay" }));
 
-    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Format comes first"));
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Rubric comes first"));
   });
 
   it("BUG-581: a tour not yet open stays closed once the instructor starts using the page, and Replay still opens it", async () => {
@@ -461,7 +461,7 @@ describe("CoachMark", () => {
       const [loaded, setLoaded] = useState(false);
       return <>
         <button type="button" onClick={() => setLoaded(true)}>Open my groups</button>
-        {loaded && <button data-tour="upload-format-cta">Upload required format</button>}
+        {loaded && <button data-tour="upload-format-cta">Upload rubric</button>}
       </>;
     }
     renderWithProviders(
@@ -481,12 +481,12 @@ describe("CoachMark", () => {
     // The desk's controls are there, but the instructor is already using it.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Upload required format" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload rubric" })).toBeInTheDocument();
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Replay" }));
     fireEvent.click(screen.getByRole("button", { name: "Replay" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("Format comes first");
+    expect(dialog).toHaveTextContent("Rubric comes first");
     // Using the opened tour does not close it.
     fireEvent.pointerDown(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -547,7 +547,7 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
@@ -555,7 +555,7 @@ describe("CoachMark", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Format comes first"));
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Rubric comes first"));
   });
 
   // BUG-063 item 3: the step dots carried position by size/colour alone,
@@ -572,9 +572,9 @@ describe("CoachMark", () => {
       { route: "/dashboard" },
     );
     mountFixtureRects();
-    await screen.findByText("Format comes first");
+    await screen.findByText("Rubric comes first");
 
-    expect(screen.getByText(/^Step 1 of \d+: Format comes first$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Step 1 of \d+: Rubric comes first$/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>

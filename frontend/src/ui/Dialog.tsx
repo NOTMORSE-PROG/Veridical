@@ -3,6 +3,7 @@
 // close controls, focus handling and button rows cannot drift apart.
 import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "./Button";
 import { cx } from "./cx";
 import { registerTaskModal } from "./modalActivity";
 import { useInertBackground } from "./useInertBackground";
@@ -120,10 +121,17 @@ export function Dialog({
             : first;
       (target ?? dialog).focus();
     }
+    // Lock the page behind the dialog. Hiding the scrollbar would widen the
+    // page and shift it, so the space the scrollbar took is kept as padding.
     const previousOverflow = document.body.style.overflow;
+    const previousPadding = document.body.style.paddingInlineEnd;
+    const scrollbar = document.documentElement.clientWidth > 0
+      ? window.innerWidth - document.documentElement.clientWidth : 0;
     document.body.style.overflow = "hidden";
+    if (scrollbar > 0 && previousOverflow !== "hidden") document.body.style.paddingInlineEnd = `${scrollbar}px`;
     return () => {
       document.body.style.overflow = previousOverflow;
+      document.body.style.paddingInlineEnd = previousPadding;
       // The inert-background effect releases first. Preserve a newer route,
       // dialog or deliberate outside focus before attempting either target.
       const active = document.activeElement as HTMLElement | null;
@@ -161,6 +169,12 @@ export function Dialog({
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
+  // Every dialog ends in the same footer bar. One that passes no actions of
+  // its own still gets a way out there, beside the close control in the
+  // header. The navigation drawer is a panel, not a task, and has none.
+  const footerActions = actions ?? (onClose && placement !== "start"
+    ? <Button variant="secondary" onClick={onClose}>{closeLabel}</Button> : null);
+
   return createPortal(
     <div className={cx("signal-theme signal-dialog-backdrop", placement === "start" && "signal-dialog-backdrop--start")}>
       <div
@@ -189,10 +203,10 @@ export function Dialog({
         </header>
         {stepper && <div className="signal-dialog__stepper">{stepper}</div>}
         {children && <div ref={bodyRef} className="signal-dialog__body">{children}</div>}
-        {(actions || footerNote) && (
+        {(footerActions || footerNote) && (
           <footer ref={footerRef}>
             {footerNote && <p className="signal-dialog__note">{footerNote}</p>}
-            {actions}
+            {footerActions}
           </footer>
         )}
       </div>

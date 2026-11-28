@@ -14,7 +14,7 @@ const RUBRIC: Rubric = {
   id: 5,
   rubric_family_id: "11111111-1111-1111-1111-111111111111",
   version: 2,
-  title: "T.I.P. Capstone Format",
+  title: "T.I.P. Capstone Rubric",
   parse_status: "parsed",
   parse_issues: null,
   is_active: false,
@@ -165,7 +165,7 @@ describe("SignalReviewCriteriaPage", () => {
 
     const text = await screen.findByLabelText("Criterion text, criterion 1");
     fireEvent.change(text, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate rubric" }));
 
     const summary = await screen.findByRole("alert");
     expect(summary).toHaveFocus();
@@ -173,7 +173,7 @@ describe("SignalReviewCriteriaPage", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["Save draft", "Confirm and activate format"])("%s rejects incomplete added criteria before sending a request", async (action) => {
+  it.each(["Save draft", "Confirm and activate rubric"])("%s rejects incomplete added criteria before sending a request", async (action) => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(RUBRIC), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     renderPage();
@@ -201,7 +201,7 @@ describe("SignalReviewCriteriaPage", () => {
     expect(body.criteria[1].levels).toEqual(LEVELS);
   });
 
-  it.each(["Save draft", "Confirm and activate format"])("%s rejects an empty criterion set", async (action) => {
+  it.each(["Save draft", "Confirm and activate rubric"])("%s rejects an empty criterion set", async (action) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(RUBRIC), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     renderPage();
@@ -339,7 +339,7 @@ describe("SignalReviewCriteriaPage", () => {
     expect(screen.getByText("Findings answer the research questions")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add criterion" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm and activate format" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm and activate rubric" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Review and save any corrections/)).not.toBeInTheDocument();
     expect(screen.getByText(/upload a new version if corrections are needed/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Upload new version" }));
@@ -439,7 +439,7 @@ describe("SignalReviewCriteriaPage", () => {
     expect(screen.queryByRole("button", { name: "Undo remove" })).not.toBeInTheDocument();
   });
 
-  it("BUG-339: a 404 response from GET /rubrics/:id shows an honest unavailable state with a Required format link and no Try again button", async () => {
+  it("BUG-339: a 404 response from GET /rubrics/:id shows an honest unavailable state with a Rubric link and no Try again button", async () => {
     const fetchMock = vi.fn(async () => new Response(
       JSON.stringify({ error: { code: "not_found", message: "Rubric not found" } }),
       { status: 404, headers: { "Content-Type": "application/json" } },
@@ -448,9 +448,9 @@ describe("SignalReviewCriteriaPage", () => {
     renderPage();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Format not available");
-    expect(alert).toHaveTextContent("This format version does not exist or is not available to your account.");
-    expect(screen.getByRole("link", { name: "Back to Required format" })).toHaveAttribute("href", "/rubric");
+    expect(alert).toHaveTextContent("Rubric not available");
+    expect(alert).toHaveTextContent("This rubric version does not exist or is not available to your account.");
+    expect(screen.getByRole("link", { name: "Back to Rubrics" })).toHaveAttribute("href", "/rubric");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

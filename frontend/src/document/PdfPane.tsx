@@ -391,7 +391,7 @@ export function PdfPane({
   onRetryLoad?: (action: HTMLElement) => void;
 }) {
   const formatDocument = documentKind === "required_format";
-  const documentLabel = formatDocument ? "Original format" : "Full manuscript";
+  const documentLabel = formatDocument ? "Original rubric" : "Full manuscript";
   const [loadedPdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [loadedMetrics, setMetrics] = useState<PageMetric[]>([]);
   const [loadedSource, setLoadedSource] = useState<{ url: string; loader: typeof loadFile }>();
@@ -624,7 +624,7 @@ export function PdfPane({
           </section>
         ) : !pdf || metrics.length === 0 ? (
           <section className="signal-document-pdf-skeleton" role="status" aria-live="polite" aria-busy="true">
-            <span><SpinnerIcon /> {formatDocument ? "Loading original format." : "Loading full manuscript."}</span>
+            <span><SpinnerIcon /> {formatDocument ? "Loading original rubric." : "Loading full manuscript."}</span>
             <i /><i /><i />
           </section>
         ) : (
@@ -645,7 +645,7 @@ export function PdfPane({
                 onSelectFlag={onSelectFlag}
                 onVisibility={updateVisibility}
                 registerPage={registerPage}
-                documentNoun={formatDocument ? "required format" : "manuscript"}
+                documentNoun={formatDocument ? "rubric" : "manuscript"}
                 recordedEvidence={loadFile ? recordedEvidence : undefined}
                 onRecordedEvidenceReady={revealRequestedEvidence}
               />

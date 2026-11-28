@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { SeriesBlock } from "./ChartMarks";
 import { shareWidth } from "./chartMath";
 import { formatPlainCount, type ChartValueFormatter } from "./types";

@@ -99,7 +99,7 @@ describe("recorded PDF route ownership", () => {
       votes: ["pass", "fail", "pass"], agreement: 0.667, ai_majority_verdict: "pass", assessment_revision: 0,
       reasoning: "Saved explanation", reason: null, review_reason: "low_confidence", evidence };
     const report = { assessment_revision: 0, check_run_id: 5, manuscript_id: 10,
-      manuscript_group_label: "Synthetic route control", manuscript_original_filename: "source.pdf", rubric_title: "Custom format",
+      manuscript_group_label: "Synthetic route control", manuscript_original_filename: "source.pdf", rubric_title: "Custom rubric",
       status: "needs_review", composite_score: null, thresholds: {}, reason: null, flag_deduction: 0,
       unresolved_high_flag_count: 0, decision: null, decided_at: null, decision_note: null, pending_review_count: 1,
       rubric_is_current: true, llm_mode: "real", rubric_needs_review: false, rubric_parse_issues: null,

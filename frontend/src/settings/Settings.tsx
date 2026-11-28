@@ -19,6 +19,7 @@ import {
 import { useQuota } from "../api/useQuota";
 import { ApiError } from "../api/client";
 import type { ModelQuotaStatus } from "../api/types";
+import { modelLabel, promptLabel } from "../domain/promptLabels";
 import { MeterBar } from "../ui/MeterBar";
 import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
@@ -30,6 +31,7 @@ import { quotaRemaining } from "../domain/quotaTone";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { PASSWORD_MIN_LENGTH } from "../config/ui";
 import { useDeleteApiKey, useSetApiKey, useSettings } from "./useSettings";
+import { formatDateTime } from "../domain/localDate";
 
 function SectionCard({
   headingId,
@@ -376,7 +378,7 @@ function ApiKeySection() {
         onSuccess: (_settings, request) => {
           if (!request.owner.isCurrent()) return;
           setValue("");
-          setAnnouncement("Your personal key was saved. Existing checks have not been re-run.");
+          setAnnouncement("Your personal key was saved. Existing checks have not been run again.");
         },
       },
     );
@@ -386,7 +388,7 @@ function ApiKeySection() {
     deleteKey.mutate(undefined, {
       onSuccess: (_settings, request) => {
         if (!request.owner.isCurrent()) return;
-        setAnnouncement("Your personal key was removed. Shared AI configuration can be used if it is available. Existing checks have not been re-run.");
+        setAnnouncement("Your personal key was removed. Shared AI configuration can be used if it is available. Existing checks have not been run again.");
       },
     });
   }
@@ -505,7 +507,7 @@ function ModelLocalBudgetPill({ model }: { model: ModelQuotaStatus }) {
 function ModelRow({ model }: { model: ModelQuotaStatus }) {
   return (
     <tr>
-      <th scope="row">{model.model}</th>
+      <th scope="row">{modelLabel(model.model)}</th>
       <td><ModelLocalBudgetPill model={model} /></td>
       <td className="signal-model-capacity-number">{model.recorded_budget_debits ?? model.calls_used} / {model.daily_limit}</td>
       <td className="signal-model-capacity-number">{model.calls_remaining}</td>
@@ -620,7 +622,7 @@ function QuotaSection() {
         <p>These are configured limits and local budget records. Provider allowance and current availability are not verified here.</p>
         <p>Recorded local budget can include a closed limit after a provider limit response. It is not an exact count of API requests.</p>
         <p className="signal-text-help">
-          Local budget resets {new Date(quota.reset_at).toLocaleString()}
+          Local budget resets {formatDateTime(quota.reset_at)}
         </p>
         <p className="signal-text-help">
           Cached responses reused today: {quota.cache_hits_today}
@@ -632,7 +634,7 @@ function QuotaSection() {
 
           <ModelCapacityTable models={quota.models} />
           {quota.models.filter((model) => (model.historical_budget_debits ?? 0) > 0).map((model) => <p key={model.model} className="signal-settings-budget-copy signal-text-help signal-wrap signal-gap-before">
-            Requested model {model.model} includes {model.historical_budget_debits} recorded budget debits from earlier identifiers: {model.budget_aliases?.join(", ")}. The remaining local budget includes a conservative reservation for earlier model records. A reservation is a local safety measure, not a count of additional API requests.
+            Requested model {modelLabel(model.model)} includes {model.historical_budget_debits} recorded budget debits from earlier identifiers: {model.budget_aliases?.join(", ")}. The remaining local budget includes a conservative reservation for earlier model records. A reservation is a local safety measure, not a count of additional API requests.
           </p>)}
         </div>
       )}
@@ -734,11 +736,11 @@ function TransparencySection() {
             <ul className="signal-attached-flow signal-gap-before">
               {prompt_versions.map((p) => (
                 <li key={p.prompt_type} className="signal-note signal-note--surface">
-                  <span className="signal-text-label">{p.prompt_type}</span>
+                  <span className="signal-text-label">{promptLabel(p.prompt_type)}</span>
                   <span className="signal-text-help">
                     {" "}
-                    · Requested model: {p.requested_model ?? p.model} · prompt v{p.prompt_version.replace(/^v/, "")} · Last recorded{" "}
-                    {new Date(p.observed_at).toLocaleString()}
+                    · Requested model: {modelLabel(p.requested_model ?? p.model)} · prompt v{p.prompt_version.replace(/^v/, "")} · Last recorded{" "}
+                    {formatDateTime(p.observed_at)}
                   </span>
                   <p>{p.response_source === "cache" ? "Provider-reported model version of cached response" : "Provider-reported model version"}: {p.response_source === "test" ? "Not applicable: test-mode response" : p.model_version ?? "Not recorded"}</p>
                   {p.response_source === "cache" && <p>This entry reused a stored response. No new generation is recorded by this event.</p>}

@@ -7,7 +7,7 @@ export const READINESS_EXCLUSION_COPY: Record<string, string> = {
   comparison_lead_not_scored: "matching text is a lead to compare, not proof of copying, so you judge it from the passages.",
   statement_roles_unverified: "VERIDICAL cannot yet reliably tell which statements report this study's own results.",
   unassessed_evidence: "the evidence for this finding could not be checked.",
-  recency_note_not_counted: "this format records source age as a note, not as a readiness concern.",
+  recency_note_not_counted: "this rubric records source age as a note, not as a readiness concern.",
   retraction_lead_not_counted: "this lead comes from one database only. Check it yourself.",
 };
 

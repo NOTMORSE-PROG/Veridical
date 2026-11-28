@@ -116,7 +116,7 @@ function reportWith(overrides: Record<string, unknown>) {
     manuscript_id: 5,
     manuscript_group_label: "Ungrouped",
     manuscript_original_filename: null,
-    rubric_title: "Format",
+    rubric_title: "Rubric",
     status: "ready",
     composite_score: 95,
     thresholds: { ready_min_score: 85, not_ready_max_score: 60 },

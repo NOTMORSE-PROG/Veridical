@@ -124,7 +124,7 @@ it.each(["account", "relogin"])("authentication %s resets expiry and confirmatio
 
 it("a successful read retains the reader's current dialog focus", async () => {
   let finish!: (value: unknown) => void; setup(undefined, () => new Promise(resolve => { finish = resolve; }));
-  const close = screen.getByRole("button", { name: "Close" }); close.focus();
+  const close = screen.getAllByRole("button", { name: "Close" })[0]; close.focus();
   await act(async () => { finish(LINK); }); await screen.findByRole("textbox", { name: "Report share link" });
   expect(close).toHaveFocus(); expect(screen.queryByText("Share link created.")).not.toBeInTheDocument();
 });
@@ -184,4 +184,22 @@ it.each(["Revoke link", "Regenerate link"])("Cancel returns owned focus to %s wi
   await waitFor(() => expect(screen.getByRole("button", { name })).toHaveFocus());
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   expect(post).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
+});
+
+it("ends in the shared footer bar: Close, then the one forward action when a link can be created", async () => {
+  const { close } = setup(undefined, async () => null);
+  await screen.findByText("No active link.");
+  const footer = screen.getByRole("dialog", { name: "Share this report" }).querySelector("footer")!;
+  const buttons = Array.from(footer.querySelectorAll("button"));
+  expect(buttons.map((button) => button.textContent)).toEqual(["Close", "Create read-only link"]);
+  expect(buttons[0]).toHaveClass("signal-button--secondary");
+  expect(buttons[1]).toHaveClass("signal-button--primary");
+  fireEvent.click(buttons[0]);
+  expect(close).toHaveBeenCalledOnce();
+});
+it("offers no create action in the footer once a link is active", async () => {
+  setup(undefined, async () => LINK);
+  await screen.findByText("Active read-only link.");
+  const footer = screen.getByRole("dialog", { name: "Share this report" }).querySelector("footer")!;
+  expect(Array.from(footer.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["Close"]);
 });

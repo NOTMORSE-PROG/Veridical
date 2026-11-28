@@ -9,7 +9,7 @@ const ACTIVE_FAMILY: RubricListItem[] = [
     id: 9,
     rubric_family_id: "fam-1",
     version: 2,
-    title: "TIP Format",
+    title: "TIP Rubric",
     is_active: true,
     created_at: "2026-01-01T00:00:00Z",
     criteria_count: 12,
@@ -56,7 +56,7 @@ describe("RerunModal", () => {
     vi.stubGlobal("fetch", stubBase({ "/manuscripts": { items: [manuscript({ purged_at: "2026-10-28T01:00:00Z" })], total: 1, page: 1, page_size: 200 } }));
     renderWithProviders(<RerunModal initialManuscriptIds={[1]} onClose={() => {}} />);
     expect(await screen.findByText(/cannot be checked again because its stored file was deleted/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Re-run 0 manuscripts" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run 0 manuscripts again" })).toBeDisabled();
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -68,7 +68,7 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} />);
     const checkbox = await screen.findByRole("checkbox", { name: /Select all/ });
     expect(checkbox).toBeChecked();
-    expect(screen.getByRole("button", { name: "Re-run 1 manuscript" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Run 1 manuscript again" })).toBeEnabled();
   });
 
   it("deselecting a manuscript updates the confirm button count", async () => {
@@ -84,11 +84,11 @@ describe("RerunModal", () => {
       }),
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    await screen.findByRole("button", { name: "Re-run 2 manuscripts" });
+    await screen.findByRole("button", { name: "Run 2 manuscripts again" });
     // Each row is a real <label>, so its checkbox has an accessible name
     // built from the row's own identity text.
     fireEvent.click(screen.getByRole("checkbox", { name: /G-12/ }));
-    expect(await screen.findByRole("button", { name: "Re-run 1 manuscript" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Run 1 manuscript again" })).toBeInTheDocument();
   });
 
   it("shows the honest empty state when nothing has ever been checked", async () => {
@@ -100,7 +100,7 @@ describe("RerunModal", () => {
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
     expect(
-      await screen.findByText("No manuscripts have been checked yet, so there's nothing to re-run."),
+      await screen.findByText("No manuscripts have been checked yet, so there's nothing to run again."),
     ).toBeInTheDocument();
   });
 
@@ -118,7 +118,7 @@ describe("RerunModal", () => {
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
     expect(
-      await screen.findByText("No manuscripts have been checked yet, so there's nothing to re-run."),
+      await screen.findByText("No manuscripts have been checked yet, so there's nothing to run again."),
     ).toBeInTheDocument();
   });
 
@@ -140,10 +140,10 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} />);
     await screen.findByText("Same family");
     expect(screen.queryByText("Different family")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Re-run 1 manuscript" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run 1 manuscript again" })).toBeInTheDocument();
   });
 
-  it("UX review finding (P1): distinguishes 'nothing checked under this format' from 'nothing checked at all'", async () => {
+  it("UX review finding (P1): distinguishes 'nothing checked under this rubric' from 'nothing checked at all'", async () => {
     vi.stubGlobal(
       "fetch",
       stubBase({
@@ -158,7 +158,7 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} />);
     expect(
       await screen.findByText(
-        "No manuscripts have been checked against TIP Format yet, so there's nothing to re-run.",
+        "No manuscripts have been checked against TIP Rubric yet, so there's nothing to run again.",
       ),
     ).toBeInTheDocument();
   });
@@ -181,11 +181,11 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} initialManuscriptIds={[2]} />);
     expect(
       await screen.findByText(
-        "The manuscript you selected isn't included below: either it wasn't checked against TIP Format, or its program no longer matches this rubric's.",
+        "The manuscript you selected isn't included below: either it wasn't checked against TIP Rubric, or its program no longer matches this rubric's.",
       ),
     ).toBeInTheDocument();
     // Nothing preselected, since the requested one was excluded.
-    expect(screen.getByRole("button", { name: "Re-run 0 manuscripts" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run 0 manuscripts again" })).toBeInTheDocument();
   });
 
   it("V-071 (first-time-user review finding): the bulk-entry paragraph claims 'all manuscripts' are selected, and that's true here (opened with no initialManuscriptIds)", async () => {
@@ -203,7 +203,7 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} />);
     expect(
       await screen.findByText(
-        "All manuscripts previously checked against TIP Format are selected by default. Deselect any you don't want to re-run.",
+        "All manuscripts previously checked against TIP Rubric are selected by default. Deselect any you don't want to run again.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Only the manuscript/)).not.toBeInTheDocument();
@@ -224,12 +224,12 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} initialManuscriptIds={[1]} />);
     expect(
       await screen.findByText(
-        "Only the manuscript you chose is selected by default. Select others below if you want to re-run them too.",
+        "Only the manuscript you chose is selected by default. Select others below if you want to run them again too.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/All manuscripts previously checked/)).not.toBeInTheDocument();
     // The checkbox state backs up the sentence: only the requested row is checked.
-    expect(screen.getByRole("button", { name: "Re-run 1 manuscript" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run 1 manuscript again" })).toBeInTheDocument();
   });
 
   it("UX review finding (P2): the Select all checkbox goes indeterminate on a partial selection, not indistinguishable from none selected", async () => {
@@ -265,7 +265,7 @@ describe("RerunModal", () => {
       }),
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    await screen.findByRole("button", { name: "Re-run 1 manuscript" });
+    await screen.findByRole("button", { name: "Run 1 manuscript again" });
     expect(await screen.findByText(/Estimated AI usage:/)).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
   });
@@ -282,7 +282,7 @@ describe("RerunModal", () => {
       }),
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    await screen.findByRole("button", { name: "Re-run 1 manuscript" });
+    await screen.findByRole("button", { name: "Run 1 manuscript again" });
     expect(
       await screen.findByText(/No AI usage estimate is available for the 1 selected manuscript/),
     ).toBeInTheDocument();
@@ -326,7 +326,7 @@ describe("RerunModal", () => {
       }),
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    const confirmButton = await screen.findByRole("button", { name: "Re-run 1 manuscript" });
+    const confirmButton = await screen.findByRole("button", { name: "Run 1 manuscript again" });
     fireEvent.click(confirmButton);
 
     expect(await screen.findByText("Submitted")).toBeInTheDocument();
@@ -346,10 +346,10 @@ describe("RerunModal", () => {
       return path === "/check-runs" && init?.method === "POST" ? accepted : base(input, init);
     }));
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    const trigger = await screen.findByRole("button", { name: "Re-run 1 manuscript" });
+    const trigger = await screen.findByRole("button", { name: "Run 1 manuscript again" });
     trigger.focus();
     fireEvent.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Re-run manuscripts" });
+    const dialog = screen.getByRole("dialog", { name: "Run again" });
     try {
       await screen.findByRole("button", { name: "Submitting." });
       expect(dialog).toContainElement(document.activeElement as HTMLElement);
@@ -385,7 +385,7 @@ describe("RerunModal", () => {
       return base(input, init);
     }));
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Re-run 2 manuscripts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run 2 manuscripts again" }));
     const progress = await screen.findByRole("link", { name: "View progress" });
     progress.focus();
     release(Response.json({ id: 100, status: "queued" }, { status: 201 }));
@@ -415,10 +415,10 @@ describe("RerunModal", () => {
       return new Response("not found", { status: 404 });
     }));
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Re-run 1 manuscript" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run 1 manuscript again" }));
     await waitFor(() => expect(manuscriptReads).toBeGreaterThan(1));
     expect(await screen.findByRole("link", { name: "View progress" })).toHaveAttribute("href", "/checks/99");
-    expect(screen.queryByText(/nothing to re-run/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/nothing to run again/)).not.toBeInTheDocument();
   });
 
   it("a single unconfirmed request never aborts the batch, and retry resubmits only unconfirmed requests", async () => {
@@ -472,7 +472,7 @@ describe("RerunModal", () => {
       }),
     );
     renderWithProviders(<RerunModal onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Re-run 2 manuscripts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run 2 manuscripts again" }));
 
     await screen.findByText("This manuscript hasn't finished ingestion yet.");
     expect(await screen.findByText("Submitted")).toBeInTheDocument(); // manuscript 1 still succeeded
@@ -503,7 +503,7 @@ describe("RerunModal", () => {
       }),
     );
     renderWithProviders(<RerunModal onClose={() => {}} initialManuscriptIds={[2]} />);
-    expect(await screen.findByRole("button", { name: "Re-run 1 manuscript" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Run 1 manuscript again" })).toBeInTheDocument();
   });
 
   it("shows a structural blocker, no action, when no active rubric exists", async () => {
@@ -511,7 +511,7 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} />);
     expect(
       await screen.findByText(
-        "No required format is active right now. Activate a format version before re-running manuscripts.",
+        "No rubric is active right now. Activate a rubric version before running manuscripts again.",
       ),
     ).toBeInTheDocument();
   });
@@ -553,7 +553,7 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} />);
     await screen.findByText("Matches CS");
     expect(screen.queryByText("Now IT")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Re-run 1 manuscript" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run 1 manuscript again" })).toBeInTheDocument();
   });
 
   it("V-064 AC3: a manuscript with no program set stays eligible for a program-set active rubric", async () => {
@@ -594,9 +594,9 @@ describe("RerunModal", () => {
     renderWithProviders(<RerunModal onClose={() => {}} initialManuscriptIds={[2]} />);
     expect(
       await screen.findByText(
-        "The manuscript you selected isn't included below: either it wasn't checked against TIP Format, or its program no longer matches this rubric's.",
+        "The manuscript you selected isn't included below: either it wasn't checked against TIP Rubric, or its program no longer matches this rubric's.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Re-run 0 manuscripts" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run 0 manuscripts again" })).toBeInTheDocument();
   });
 });

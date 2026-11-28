@@ -85,7 +85,7 @@ export function useAuditLogDetail(id: number, owner: AuditOwner) {
       if (!auditOwnerCurrent(client, owner)) throw new Error("Instructor access changed.");
       const result = await api.get<AuditLogDetail>(`/audit/${id}`);
       if (!auditOwnerCurrent(client, owner)) throw new Error("Instructor access changed.");
-      if (result.id !== id) throw new Error("The requested audit entry could not be confirmed.");
+      if (result.id !== id) throw new Error("The requested history entry could not be confirmed.");
       return result;
     },
   });

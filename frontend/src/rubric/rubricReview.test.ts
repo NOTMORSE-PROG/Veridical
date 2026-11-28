@@ -9,32 +9,32 @@ const issue = (status: RubricIssueDetail["status"], id = 1): RubricIssueDetail =
   id, criterion_id: 2, level: 3, code: "not_in_source", message: "m", status, resolution: null,
 });
 
-describe("format review state (labelling contract)", () => {
+describe("rubric review state (labelling contract)", () => {
   it("counts only open items, whatever parse_status says", () => {
     const state = formatReviewState({ is_active: false, parse_status: "parsed", parse_issue_details: [issue("open"), issue("acknowledged", 2), issue("open", 3)] });
     expect(state).toEqual({ kind: "to_check", open: 2 });
     expect(formatReviewLabel(state)).toBe("2 items to check");
   });
 
-  it("calls a flagged format with nothing open flagged when prepared, never needs review", () => {
+  it("calls a flagged rubric with nothing open flagged when prepared, never needs review", () => {
     for (const is_active of [false, true]) {
       const state = formatReviewState({ is_active, parse_status: "needs_review", parse_issue_details: [issue("acknowledged"), issue("resolved", 2)] });
       expect(formatReviewLabel(state)).toBe("Flagged when prepared · all items checked");
     }
   });
 
-  it("labels an active format with open items as the exception to correct in a new version", () => {
+  it("labels an active rubric with open items as the exception to correct in a new version", () => {
     const state = formatReviewState({ is_active: true, parse_status: "needs_review", parse_issue_details: [issue("open")] });
     expect(formatReviewLabel(state)).toBe("Active with items to check · correct it in a new version");
   });
 
-  it("gives formats prepared before items were recorded no live label", () => {
+  it("gives rubrics prepared before items were recorded no live label", () => {
     expect(formatReviewState({ is_active: true, parse_status: "needs_review", parse_issue_details: null })).toEqual({ kind: "legacy" });
     expect(formatReviewLabel({ kind: "legacy" })).toBeNull();
     expect(formatReviewLabel(formatReviewState({ is_active: false, parse_status: "parsed", parse_issue_details: [] }))).toBe("All level descriptions match the document");
   });
 
-  it("tells a clean upload, which also has no items, from an older format by its traced levels", () => {
+  it("tells a clean upload, which also has no items, from an older rubric by its traced levels", () => {
     const traced = { level: 1, name: "Beginner", descriptor: "d", points: 1, source: { match: "exact" as const, page: 1, table: 1, row: 2, col: 2, cell_text: "d", row_label: "Purpose", column_heading: "BEGINNER 1" } };
     const criterion = { id: 1, type: "semantic" as const, text: "Purpose", evidence: null, weight: 1, position: 0 };
     expect(formatReviewState({ is_active: false, parse_status: "parsed", parse_issue_details: null, criteria: [{ ...criterion, levels: [traced] }] })).toEqual({ kind: "all_match" });

@@ -72,7 +72,7 @@ const REPORT: ReportOut = {
   manuscript_id: 10,
   manuscript_group_label: "Group Syntax",
   manuscript_original_filename: "group-syntax.pdf",
-  rubric_title: "T.I.P. Capstone Format",
+  rubric_title: "T.I.P. Capstone Rubric",
   status: "conditionally_ready",
   composite_score: 76,
   thresholds: { ready_min_score: 85, not_ready_max_score: 60 },
@@ -131,11 +131,12 @@ describe("SignalDocumentViewerPage", () => {
     expect(qualification).toHaveTextContent(/fixtures instead of real AI grading/);
     expect(frame).not.toContainElement(qualification);
     const returnNavigation = screen.getByRole("navigation", { name: "Workspace return" });
-    // The way back to the list sits in the bar above the manuscript, outside both panes.
-    const bar = qualification.nextElementSibling!;
-    expect(bar).toHaveClass("signal-review-bar");
-    expect(bar).toContainElement(returnNavigation);
-    expect(bar.nextElementSibling).toBe(frame);
+    // The way back to the list sits in the review pane, beside the finding it
+    // pages, not above the manuscript.
+    const bar = returnNavigation.closest(".signal-review-bar")!;
+    expect(bar).not.toBeNull();
+    expect(screen.getByRole("tabpanel", { name: /Review/ })).toContainElement(bar as HTMLElement);
+    expect(qualification.nextElementSibling).toBe(frame);
     expect(document.querySelectorAll(".signal-flag-mode")).toHaveLength(1);
     expect(document.querySelector(".signal-document-selection-strip")).toBeNull();
   });

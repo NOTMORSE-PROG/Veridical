@@ -9,7 +9,7 @@ describe("UploadRubricModal", () => {
   it("retains a configuration-rejected file for explicit retry without an unknown notice", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: {
       code: "ai_not_configured",
-      message: "No format draft was created by this attempt. Review your AI settings, then try again.",
+      message: "No rubric draft was created by this attempt. Review your AI settings, then try again.",
     } }), { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
     await renderWithUploadProviders(<UploadRubricModal onClose={() => {}} />);
@@ -32,7 +32,7 @@ describe("UploadRubricModal", () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new TypeError("controlled lost response"))
       .mockResolvedValue(new Response(JSON.stringify({ error: {
-        code: "ai_not_configured", message: "No format draft was created by this attempt.",
+        code: "ai_not_configured", message: "No rubric draft was created by this attempt.",
       } }), { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
     await renderWithUploadProviders(<UploadRubricModal onClose={() => {}} />);
@@ -45,7 +45,7 @@ describe("UploadRubricModal", () => {
     fireEvent.change(input, { target: { files: [second] } });
     fireEvent.click(screen.getByRole("button", { name: "Start another upload attempt" }));
     fireEvent.click(screen.getByRole("button", { name: "Upload a new draft" }));
-    await screen.findByText("No format draft was created by this attempt.");
+    await screen.findByText("No rubric draft was created by this attempt.");
     expect(input.files?.[0]).toBe(second);
     const unknown = screen.getByRole("region", { name: "Unconfirmed upload results" });
     expect(unknown).toHaveTextContent("earlier.docx");
@@ -71,7 +71,7 @@ describe("UploadRubricModal", () => {
     expect(input).not.toHaveAttribute("aria-invalid");
     expect(input.getAttribute("aria-describedby")).not.toContain(alert.id);
     expect(input.files?.[0]).toBe(file);
-    expect(screen.getByRole("heading", { name: "Upload new format version" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Upload new rubric version" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -85,7 +85,7 @@ describe("UploadRubricModal", () => {
     await renderWithUploadProviders(<UploadRubricModal onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Choose a format document before continuing.",
+      "Choose a rubric document before continuing.",
     );
   });
 
@@ -115,7 +115,7 @@ describe("UploadRubricModal", () => {
   it("uploads the chosen file as multipart form data (not JSON)", async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       new Response(JSON.stringify({ id: 7, rubric_family_id: "00000000-0000-4000-8000-000000000007",
-        version: 1, title: "Required format", parse_status: "needs_review", parse_issues: [],
+        version: 1, title: "Rubric", parse_status: "needs_review", parse_issues: [],
         is_active: false, is_latest_version: true, criteria: [] }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);

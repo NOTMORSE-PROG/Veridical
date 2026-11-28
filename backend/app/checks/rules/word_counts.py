@@ -242,7 +242,7 @@ def _run(criterion, ctx: RuleContext) -> RuleOutcome:
                 "reason": (
                     f"No section matching '{target}' was found in the parsed section tree. "
                     "This may mean the section is genuinely missing, or that it exists under "
-                    "wording VERIDICAL doesn't yet recognize -- check the manuscript directly "
+                    "wording VERIDICAL doesn't yet recognize. Check the manuscript directly "
                     "before deciding."
                 ),
             },

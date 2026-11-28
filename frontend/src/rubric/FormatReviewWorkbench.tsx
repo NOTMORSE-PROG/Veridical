@@ -99,16 +99,16 @@ export function FormatReviewWorkbench({ rubric, onUploadNewVersion, children }: 
 
   return <div ref={frame} className={`signal-format-workbench${split ? " is-split" : ""}`}>
     <span ref={threshold} className="signal-format-workbench__threshold" aria-hidden="true" />
-    <div ref={tablist} role="tablist" aria-label="Format review views" hidden={split} className="signal-format-tabs"
+    <div ref={tablist} role="tablist" aria-label="Rubric review views" hidden={split} className="signal-format-tabs"
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusTab(view); }}>
       <button ref={criteriaTab} id={`${id}-criteria-tab`} type="button" role="tab" aria-selected={view === "criteria"}
         aria-controls={`${id}-criteria`} tabIndex={focusTab === "criteria" ? 0 : -1}
         onKeyDown={(event) => focusOtherTab(event, "criteria")} onClick={() => { returnTarget.current = null; activate("criteria"); }}>Criteria</button>
       <button ref={sourceTab} id={`${id}-source-tab`} type="button" role="tab" aria-selected={view === "source"}
         aria-controls={`${id}-source`} tabIndex={focusTab === "source" ? 0 : -1}
-        onKeyDown={(event) => focusOtherTab(event, "source")} onClick={() => activate("source")}>Original format</button>
+        onKeyDown={(event) => focusOtherTab(event, "source")} onClick={() => activate("source")}>Original rubric</button>
     </div>
-    <section ref={sourcePanel} tabIndex={-1} onFocusCapture={() => { lastPaneFocus.current = "source"; }} id={`${id}-source`} role={split ? "region" : "tabpanel"} aria-label={split ? "Original format" : undefined}
+    <section ref={sourcePanel} tabIndex={-1} onFocusCapture={() => { lastPaneFocus.current = "source"; }} id={`${id}-source`} role={split ? "region" : "tabpanel"} aria-label={split ? "Original rubric" : undefined}
       aria-labelledby={split ? undefined : `${id}-source-tab`} hidden={!split && view !== "source"}
       className="signal-format-workbench__source">
       {!split && <Button variant="quiet" onClick={() => { pendingReturn.current = true; activate("criteria"); }}>Back to criteria</Button>}
@@ -121,7 +121,7 @@ export function FormatReviewWorkbench({ rubric, onUploadNewVersion, children }: 
       className="signal-format-workbench__criteria">
       <header className="signal-format-workbench__criteria-heading">
         <h2 ref={criteriaHeading} tabIndex={-1}>Prepared criteria</h2>
-        {!split && <Button ref={sourceEntry} variant="secondary" onClick={() => { pendingSourceFocus.current = true; activate("source"); }}>Read original format</Button>}
+        {!split && <Button ref={sourceEntry} variant="secondary" onClick={() => { pendingSourceFocus.current = true; activate("source"); }}>Read original rubric</Button>}
       </header>
       <div className="signal-format-editor-scroll" tabIndex={0} role="region" aria-label="Prepared criteria, scrollable">
         <ShowSourcePageContext.Provider value={contextValue}>{children}</ShowSourcePageContext.Provider>

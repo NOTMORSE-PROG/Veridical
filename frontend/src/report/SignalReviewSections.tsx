@@ -95,7 +95,7 @@ interface FindingSelection {
 
 const GRADE_LIST_COPY = {
   waiting: "Waiting for your judgment",
-  waitingNote: "No grade has been accepted yet. Grade it in step 1, Review criteria.",
+  waitingNote: "No grade has been accepted yet. Grade it in the Criteria tab of the review.",
   gradeIt: "Grade this criterion",
 } as const;
 
@@ -264,7 +264,7 @@ function SourceAgeNotes({ flags, viewedIds = EMPTY_VIEWED, showActions = true }:
 }
 
 const SOURCE_AGE_NOTES_HEADING = "Source-age notes";
-const SOURCE_AGE_NOTES_HINT = "Notes on references older than this format's recency window. They do not count toward readiness and are not findings.";
+const SOURCE_AGE_NOTES_HINT = "Notes on references older than this rubric's recency window. They do not count toward readiness and are not findings.";
 
 function SelectFinding({ cluster, selection }: { cluster: FlagFindingCluster; selection?: FindingSelection }) {
   if (!selection || !isOpenForBulk(cluster)) return null;
@@ -1379,7 +1379,7 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
       <div className={publicSelection ? "signal-visually-hidden" : "signal-review-section__heading"}><div><p className="signal-section-kicker">Criterion record</p><h2 id="criteria-results-heading" tabIndex={-1}>Criterion records</h2></div><span>{publicSelection ? `Criterion ${publicSelection.position} of ${publicSelection.total}` : updating ? "Recorded results updating" : `${rows.length} ${rows.length === 1 ? "record" : "records"}`}</span></div>
       <p className={publicSelection ? "signal-visually-hidden" : "signal-review-section__intro"}>{publicSelection ? "The selected criterion's recorded assessment and saved evidence are shown below." : "Each row shows the recorded status and any available evidence."} A criterion marked Not assessed has no assessment result. Importance is shown as Low, Medium or High.</p>
       {privateScope && <SavedCriterionDestination checkRunId={checkRunId} results={rows} />}
-      {readOnly && !publicView && rows.length > 0 && <div className="signal-review-section__support signal-record-edit"><p className="signal-field-hint">Grades are changed in manuscript review, beside the manuscript.</p><ActionLink to={workspaceStepPath(checkRunId, "grades")} variant="secondary">Change grades in manuscript review</ActionLink></div>}
+      {readOnly && !publicView && rows.length > 0 && <div className="signal-review-section__support signal-record-edit"><p className="signal-field-hint">This is the record. Grades are changed in the review, in its Grades tab, beside the manuscript.</p></div>}
       {rows.length ? <ol className="signal-result-list">{rows.map((row, index) => {
         if (privateScope && review.revisions.records.get(row.criterion_id)?.unavailable) {
           return <li key={row.criterion_id} className="signal-result-card"><div className="signal-result-card__top" />
@@ -1388,7 +1388,7 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
             <Button variant="secondary" onClick={() => review.revisions.open(row.criterion_id, "current")}>Retry recorded criterion</Button></li>;
         }
         // A criterion still waiting keeps its place in the list, so the count
-        // and numbering match the required format; grading it happens in step 1.
+        // and numbering match the rubric; grading it happens in the Criteria tab.
         if (row.outcome === "escalated" && !publicView) {
           return <li key={row.criterion_id} className="signal-result-card signal-result-card--waiting"><div className="signal-result-card__top"><span className="signal-result-card__number">{index + 1}</span><span className="signal-outcome signal-outcome--review">{GRADE_LIST_COPY.waiting}</span></div>
             <h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1}>{row.text}</h3>
@@ -1505,6 +1505,12 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
               {privateScope && !readOnly && (row.resolution || (row.type !== "not_assessable" && (row as CriterionResultOut).judgment_revision == null
                 && ["structural", "semantic"].includes(row.kind) && ["passed", "failed"].includes(row.outcome)))
                 && <RecordedJudgmentTools checkRunId={checkRunId} criterionId={row.criterion_id} criterionText={row.text} canonical={row} />}
+              {/* The report is the record: a grade is changed in the review's
+                  Grades tab, which this link opens on the same criterion. */}
+              {privateScope && readOnly && (row.resolution || (row.type !== "not_assessable"
+                && ["structural", "semantic"].includes(row.kind) && ["passed", "failed"].includes(row.outcome)))
+                && <ActionLink variant="quiet" aria-label={`Change grade in review: ${row.text}`}
+                  to={`${workspaceStepPath(checkRunId, "grades")}&${SAVED_CRITERION_PARAM}=${row.criterion_id}#${criterionRecordId(checkRunId, row.criterion_id)}`}>Change grade in review</ActionLink>}
               {assessment.ruleScopeUnconfirmed && assessment.instructorRecorded && <RuleScopeNotice earlier />}
               {detailsInDialog && !publicSelection ? <>
                 {detailsNote(assessment.summary) && <p className="signal-field-hint signal-result-card__details-note">{detailsNote(assessment.summary)}</p>}

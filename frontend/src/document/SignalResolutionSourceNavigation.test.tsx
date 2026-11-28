@@ -23,7 +23,7 @@ const ITEMS = [1, 2].map((id) => ({
 const REPORT = {
   assessment_revision: 0,
   check_run_id: 5, manuscript_id: 10, manuscript_group_label: "Local navigation control",
-  manuscript_original_filename: "source.docx", rubric_title: "Custom format", status: "needs_review",
+  manuscript_original_filename: "source.docx", rubric_title: "Custom rubric", status: "needs_review",
   composite_score: null, thresholds: {}, reason: null, flag_deduction: 0,
   unresolved_high_flag_count: 0, decision: null, decided_at: null, decision_note: null,
   pending_review_count: 2, rubric_is_current: true, llm_mode: "real", rubric_needs_review: false,

@@ -33,6 +33,7 @@ import { ReadinessBand } from "../ui/ReadinessBand";
 import { isPagePastEnd } from "../api/fieldRefusal";
 import { PAGE_PAST_END_COPY } from "../domain/pagePastEnd";
 import { PageHeader } from "../ui/PageHeader";
+import { formatDate } from "../domain/localDate";
 
 const QUEUES: ReadonlyArray<{
   id: ReviewDeskQueue;
@@ -83,7 +84,7 @@ function queueFromParams(params: URLSearchParams): ReviewDeskQueue {
 }
 
 function formatActivity(iso: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(iso));
+  return formatDate(iso);
 }
 
 function recordProcess(row: ManuscriptListItem) {
@@ -150,17 +151,16 @@ function QueueCount({
 function FirstUse({ onUpload }: { onUpload: () => void }) {
   return (
     <section className="signal-first-use" aria-labelledby="first-use-heading">
-      <p className="signal-eyebrow">Prepare · Step 1</p>
-      <h2 id="first-use-heading">No required format yet</h2>
+      <h2 id="first-use-heading">No rubric yet</h2>
       <p>
-        Start with the required format document your program uses. VERIDICAL prepares
+        Start with the rubric document your program uses. VERIDICAL prepares
         criteria for your review; nothing checks a manuscript until you confirm them.
       </p>
       <Button variant="brand" data-tour="upload-format-cta" onClick={onUpload}>
-        Upload required format
+        Upload rubric
       </Button>
       <ol aria-label="First check setup">
-        <li><strong>1</strong><span>Upload the required format</span></li>
+        <li><strong>1</strong><span>Upload the rubric</span></li>
         <li><strong>2</strong><span>Review the prepared criteria</span></li>
         <li><strong>3</strong><span>Add and check a manuscript</span></li>
       </ol>
@@ -253,7 +253,7 @@ function WorkQueueRecord({
         <span className="signal-record__label">Process</span>
         <ProcessStatus status={recordProcess(row)} />
         {row.ingest_status === "failed" && <p>{failureCopy}</p>}
-        {row.purged_at && <p>Stored file deleted. Upload this manuscript again to start a new check. Existing reports, decisions and audit history are kept.</p>}
+        {row.purged_at && <p>Stored file deleted. Upload this manuscript again to start a new check. Existing reports, decisions and history are kept.</p>}
       </div>
       <div className="signal-record__assessment">
         <span className="signal-record__label">System readiness</span>
@@ -580,7 +580,7 @@ function ReviewDesk({
             <h3>{noManuscripts ? "No manuscripts uploaded yet" : q || program ? `No matches in ${queueTitle}` : queue === "not_checked" ? "No unchecked manuscripts" : "This queue is clear"}</h3>
             <p>
               {noManuscripts
-                ? "Add a manuscript now, or finish reviewing your required format first."
+                ? "Add a manuscript now, or finish reviewing your rubric first."
                 : q || program
                 ? "Clear the filters or choose another queue."
                 : queue === "not_checked"
@@ -725,15 +725,15 @@ export function DashboardPage() {
         </>}
       />
 
-      {familiesPending && <p role="status">Checking your required format.</p>}
+      {familiesPending && <p role="status">Checking your rubric.</p>}
       {familyQuery.isError && (
         <section className="signal-desk-format-status" aria-labelledby="desk-format-status-heading">
           <div>
-            <h2 id="desk-format-status-heading">Required format could not be checked</h2>
-            <p>You can still review your manuscripts. Try again to check which format is active.</p>
+            <h2 id="desk-format-status-heading">Rubric could not be checked</h2>
+            <p>You can still review your manuscripts. Try again to check which rubric is active.</p>
           </div>
           <Button variant="secondary" onClick={() => void familyQuery.refetch()} disabled={familyQuery.isFetching}>
-            {familyQuery.isFetching ? "Checking format…" : "Try again"}
+            {familyQuery.isFetching ? "Checking rubric…" : "Try again"}
           </Button>
         </section>
       )}
@@ -742,24 +742,24 @@ export function DashboardPage() {
         <section className="signal-desk-format-status" aria-labelledby="desk-format-status-heading">
           <div>
             <h2 id="desk-format-status-heading">{families?.length === 1
-              ? "Continue reviewing your required format"
+              ? "Continue reviewing your rubric"
               : families && families.length > 1
-                ? "Choose a required format to finish setup"
-                : "Add a required format before checking"}</h2>
+                ? "Choose a rubric to finish setup"
+                : "Add a rubric before checking"}</h2>
             {families?.length === 1 && <p><strong>{families[0].title} · Version {families[0].version}</strong> <FormatReviewStateTag rubricId={families[0].id} /></p>}
             <p>{families?.length === 1
               ? "Review and confirm the prepared criteria before starting a check."
               : families && families.length > 1
-                ? "Review a prepared format and activate the version you want to use for new checks."
+                ? "Review a prepared rubric and activate the version you want to use for new checks."
                 : presence.isSuccess && presence.data.total > 0
-                  ? "Your uploaded manuscripts remain available below. Upload your program’s format, then review the prepared criteria."
-                  : "Upload your program’s format, then review the prepared criteria. Any existing manuscripts can still be reviewed below."}</p>
+                  ? "Your uploaded manuscripts remain available below. Upload your program’s rubric, then review the prepared criteria."
+                  : "Upload your program’s rubric, then review the prepared criteria. Any existing manuscripts can still be reviewed below."}</p>
           </div>
           {families?.length === 1
             ? <ActionLink to={`/rubric/${families[0].id}/review`}>Continue review</ActionLink>
             : families && families.length > 1
-              ? <ActionLink to="/rubric">Manage required formats</ActionLink>
-              : <Button variant="brand" data-tour="upload-format-cta" onClick={() => setUploadFormatOpen(true)}>Upload required format</Button>}
+              ? <ActionLink to="/rubric">Manage rubrics</ActionLink>
+              : <Button variant="brand" data-tour="upload-format-cta" onClick={() => setUploadFormatOpen(true)}>Upload rubric</Button>}
         </section>
       )}
       <div hidden={firstUse} onFocusCapture={() => setDeskUsed(true)} onPointerDownCapture={() => setDeskUsed(true)} onKeyDownCapture={() => setDeskUsed(true)}>

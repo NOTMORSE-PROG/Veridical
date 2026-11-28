@@ -38,7 +38,7 @@ const BASE_REPORT: ReportOut = {
   manuscript_id: 5,
   manuscript_group_label: "Group Syntax",
   manuscript_original_filename: "syntax-capstone.pdf",
-  rubric_title: "T.I.P. Capstone Format",
+  rubric_title: "T.I.P. Capstone Rubric",
   status: "ready",
   composite_score: 92,
   thresholds: { ready_min_score: 85, not_ready_max_score: 60 },
@@ -137,7 +137,7 @@ describe("SignalReportPage", () => {
   it.each([
     [false, "1 open finding · 1 source-age note"],
     [true, "2 open findings"],
-  ])("counts source-age notes apart from findings unless the format counts them (counted=%s)", async (counted, label) => {
+  ])("counts source-age notes apart from findings unless the rubric counts them (counted=%s)", async (counted, label) => {
     const recency = (id: number, excerpt: string): FlagSummaryOut => ({ ...FLAG, id, check_kind: "citation_integrity", severity: "low",
       problem_kind: "outside_recency_window", evidence_excerpt: excerpt, page_anchor: `reference #${id}`,
       affects_readiness: counted, readiness_exclusion_reason: counted ? null : "recency_note_not_counted" });
@@ -161,7 +161,7 @@ describe("SignalReportPage", () => {
     const notes = await screen.findByRole("region", { name: "Source-age notes (1)" });
     expect(within(notes).getByText("Recency note: not counted")).toBeInTheDocument();
     expect(within(notes).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Integrity findings \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Integrity findings, 1" })).toBeInTheDocument();
   });
 
   it("shows the decision as a read-only record that links to the review, with no decision controls", async () => {
@@ -199,7 +199,7 @@ describe("SignalReportPage", () => {
   it.each(["review-criteria", "criteria-results-heading", "coverage-statement-heading"])("preserves a workspace section intent while its destination report is slow: %s", async target => {
     const path = "/report/5?criterion_record=all";
     let release!: (value: Response) => void;
-    const report = { ...BASE_REPORT, rubric_needs_review: true, rubric_parse_issues: ["Check the retained format."] };
+    const report = { ...BASE_REPORT, rubric_needs_review: true, rubric_parse_issues: ["Check the retained rubric."] };
     const fallback = stubFetchByPath({ "/check-runs/5/escalated": [], "/check-runs/5/flags": [], "/check-runs/5/share": null });
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input).includes("/check-runs/5/report")
       ? new Promise<Response>(resolve => { release = resolve; }) : fallback(input)));
@@ -224,7 +224,7 @@ describe("SignalReportPage", () => {
     rememberRouteReturnFocus(path, "/audit?check_run_id=5", target, { armed: true, fallbackElementId: "report-audit-5" });
     renderWithProviders(<SignalReportPage />, { route: `${path}#${target}`, path: "/report/:checkRunId" });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 650)); });
-    expect(screen.queryByRole("link", { name: "View Audit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View history" })).not.toBeInTheDocument();
     if (scenario === "newer intent") {
       const control = document.createElement("button");
       control.textContent = "New reader task";
@@ -232,12 +232,12 @@ describe("SignalReportPage", () => {
       control.focus();
     }
     await act(async () => { release(new Response(JSON.stringify(BASE_REPORT), { status: 200 })); });
-    await screen.findByRole("link", { name: "View Audit" });
+    await screen.findByRole("link", { name: "View history" });
     if (scenario === "newer intent") {
       expect(screen.getByRole("button", { name: "New reader task" })).toHaveFocus();
       screen.getByRole("button", { name: "New reader task" }).remove();
     } else if (scenario === "unavailable") {
-      await waitFor(() => expect(screen.getByRole("link", { name: "View Audit" })).toHaveFocus(), { timeout: 2000 });
+      await waitFor(() => expect(screen.getByRole("link", { name: "View history" })).toHaveFocus(), { timeout: 2000 });
       expect(screen.getByText("That recorded criterion is not available in this report.")).toBeVisible();
     } else await waitFor(() => expect(document.getElementById(target)).toHaveFocus());
   });
@@ -282,7 +282,7 @@ describe("SignalReportPage", () => {
 
     expect((await screen.findAllByText("Ready")).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Group Syntax/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/T\.I\.P\. Capstone Format/)).toBeInTheDocument();
+    expect(screen.getByText(/T\.I\.P\. Capstone Rubric/)).toBeInTheDocument();
     expect(screen.queryByText("92%")).not.toBeInTheDocument();
     expect(screen.getByText("High importance")).toBeInTheDocument();
   });
@@ -557,7 +557,7 @@ describe("SignalReportPage", () => {
     expect(await screen.findByText(/abstract and findings report different participant totals/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /^Assessment limits/ }));
     expect(screen.getByRole("heading", { name: "Assessment limits" })).toBeInTheDocument();
-    expect(screen.getByText("Required format review")).toBeInTheDocument();
+    expect(screen.getByText("Rubric review")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Assessment limits" })).getByText("Citation integrity")).toBeInTheDocument();
     expect(screen.getByText(/2 items skipped because a service was unavailable/)).toBeInTheDocument();
     const rerunLink = screen.getByRole("link", { name: "Run again: citation integrity check for this manuscript" });
@@ -1099,7 +1099,7 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
 
     fireEvent.click(await screen.findByRole("button", { name: "Share report" }));
     const dialog = screen.getByRole("dialog", { name: "Share this report" });
-    expect(within(dialog).getByText("Shared links require no sign-in and can be forwarded. They are read-only and do not give access to your Manuscripts, Audit, settings or other reports.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Shared links require no sign-in and can be forwarded. They are read-only and do not give access to your Manuscripts, History, settings or other reports.")).toBeInTheDocument();
     expect(
       await within(dialog).findByRole("button", { name: "Create read-only link" }),
     ).toBeInTheDocument();
@@ -1171,7 +1171,7 @@ describe("full report background-read continuity", () => {
     fireEvent.click(screen.getByRole("link", { name: "Open report" }));
     await screen.findByText("Could not update this report");
     expect(screen.getByText("Last loaded readiness band")).toBeVisible();
-    const other = screen.getByRole("link", { name: "View Audit" }); other.focus();
+    const other = screen.getByRole("link", { name: "View history" }); other.focus();
     c.fresh();
     const retry = screen.getAllByRole("button", { name: "Retry report" })[0];
     await waitFor(() => expect(retry).not.toHaveAttribute("aria-disabled"));
@@ -1220,7 +1220,13 @@ describe("full report background-read continuity", () => {
   it.each([401, 403, 404])("does not retain private report content after access failure %s", async (status) => {
     const c = readFailurePage(BASE_REPORT, [], "report"); await screen.findByRole("link", { name: "Continue review" });
     c.fail(status); await act(async () => { await c.refresh(); });
-    expect(await screen.findByText("Could not load this report")).toBeVisible();
+    // A report that is not there is said to be missing, with a way back; a
+    // retry is offered only where it can help.
+    expect(await screen.findByText(status === 404 ? "This report does not exist" : "Could not load this report")).toBeVisible();
+    if (status === 404) {
+      expect(screen.getByRole("link", { name: "Back to Manuscripts" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    }
     expect(screen.queryByRole("link", { name: "Continue review" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Criterion records" })).not.toBeInTheDocument();
     expect(screen.queryByText("Could not update this report")).not.toBeInTheDocument();
@@ -1280,5 +1286,55 @@ describe("readiness report as the record", () => {
       .toHaveAttribute("href", "/report/5/document?view=decision&step=decision&pane=review");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Manuscripts" })).toBeInTheDocument();
+  });
+});
+
+describe("readiness report review fixes", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("states readiness with the band's own treatment, never a brand-coloured headline", async () => {
+    stubReport({ ...BASE_REPORT, status: "needs_review" });
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const heading = await screen.findByRole("heading", { name: "Needs Review" });
+    const band = heading.querySelector(".signal-band")!;
+    expect(band).toHaveClass("signal-band--needs-review");
+    // The decorative lines that sat on the card are gone.
+    expect(document.querySelector(".signal-report-hero__branch")).toBeNull();
+  });
+
+  it("uses the shared tab bar for its record sections, with counts beside the labels", async () => {
+    stubReport();
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const list = await screen.findByRole("tablist", { name: "Report record sections" });
+    expect(list).toHaveClass("signal-tabs");
+    const tabs = within(list).getAllByRole("tab");
+    for (const tab of tabs) expect(tab).toHaveClass("signal-tabs__tab");
+    expect(within(list).getByRole("tab", { name: `Criterion records, ${BASE_REPORT.results.length}` })).toHaveAttribute("aria-selected", "true");
+    const limits = within(list).getByRole("tab", { name: /^Assessment limits/ });
+    fireEvent.click(limits);
+    await waitFor(() => expect(limits).toHaveAttribute("aria-selected", "true"));
+    expect(document.getElementById(limits.getAttribute("aria-controls")!)).not.toHaveAttribute("hidden");
+  });
+
+  it("is a record: a grade is changed in the review's Grades tab, not in a form on the report", async () => {
+    stubReport();
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const row = BASE_REPORT.results[0];
+    const link = await screen.findByRole("link", { name: `Change grade in review: ${row.text}` });
+    const target = new URL(link.getAttribute("href")!, "https://example.test");
+    expect(target.pathname).toBe("/report/5/document");
+    expect(target.searchParams.get("step")).toBe("grades");
+    expect(target.searchParams.get("criterion_record")).toBe(String(row.criterion_id));
+    expect(target.hash).toBe(`#criterion-record-5-${row.criterion_id}`);
+    expect(screen.queryByRole("button", { name: /^Change grade/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("names the tab where a waiting criterion is graded, not a numbered step", async () => {
+    stubReport({ ...BASE_REPORT, pending_review_count: 1, results: [...BASE_REPORT.results,
+      { ...BASE_REPORT.results[0], criterion_id: 2, text: "Waiting criterion", outcome: "escalated" as const, score: null }] }, [ESCALATED]);
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    expect(await screen.findByText("No grade has been accepted yet. Grade it in the Criteria tab of the review.")).toBeInTheDocument();
+    expect(screen.queryByText(/in step 1/i)).not.toBeInTheDocument();
   });
 });

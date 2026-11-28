@@ -66,9 +66,9 @@ export function RubricReviewStatus({ total, open, unsaved, refused, readOnly, is
     : total ? "Every item VERIDICAL raised in this version was kept or settled." : "Every level description VERIDICAL could place matches a cell in the document.";
   else if (open) text = isActive
     ? `${RUBRIC_REVIEW_STATE_LABELS.activeWithItems}. ${itemsToCheck(open)}; changes can be saved once every item is kept.`
-    : `${itemsToCheck(open)} before this format can be activated.`;
+    : `${itemsToCheck(open)} before this rubric can be activated.`;
   else if (unsaved) text = `No items to check. ${unsaved} kept ${unsaved === 1 ? "item is" : "items are"} not saved yet: ${saveWord}.`;
-  else if (total) text = `${RUBRIC_REVIEW_STATE_LABELS.flaggedAllChecked}.${isActive ? "" : " You can activate this format."}`;
+  else if (total) text = `${RUBRIC_REVIEW_STATE_LABELS.flaggedAllChecked}.${isActive ? "" : " You can activate this rubric."}`;
   else text = "Every level description VERIDICAL could place matches a cell in the document. Read each criterion before you activate.";
   const busy = refused > 0 || open > 0 || unsaved > 0;
   return <div className={`signal-review-status${busy ? " is-open" : ""}`} role="status">
@@ -76,7 +76,7 @@ export function RubricReviewStatus({ total, open, unsaved, refused, readOnly, is
       <p>{text}</p>
       {open > 0 && !readOnly && refused === 0 && <p className="signal-review-status__hint">
         You cannot correct a level's wording on this page yet. For now, keep the wording with a note, remove the criterion,
-        {isActive ? " or upload a corrected copy of the format as a new version." : " or leave this format inactive and upload a corrected copy."}
+        {isActive ? " or upload a corrected copy of the rubric as a new version." : " or leave this rubric inactive and upload a corrected copy."}
       </p>}
     </div>
     {open > 0 && refused === 0 && <Button variant="secondary" onClick={onFirst}>Go to first item</Button>}

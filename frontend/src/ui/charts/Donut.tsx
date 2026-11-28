@@ -1,4 +1,4 @@
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { ChartLegend } from "./ChartLegend";
 import { BandGlyph } from "./ChartMarks";
 import { CHART_DONUT } from "./chartGeometry";

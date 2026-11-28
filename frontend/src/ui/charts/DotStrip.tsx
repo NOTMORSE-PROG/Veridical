@@ -1,4 +1,4 @@
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { ChartLegend } from "./ChartLegend";
 import { DiamondMark, DotMark } from "./ChartMarks";
 import { describeDotStrip } from "./chartData";
