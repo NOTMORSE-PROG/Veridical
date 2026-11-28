@@ -1,0 +1,5 @@
+{
+  "_readme": "Labels shown beside the grading call's suggestion for the student (V-102). Plain words, no dashes. 'label' when the suggestion explains the grade the AI decided; 'label_proposed_only' when an instructor decided the grade or the row is waiting for review, so the suggestion explains only the level the AI proposed.",
+  "label": "Suggestion from automatic grading. Not part of the grade.",
+  "label_proposed_only": "Suggestion from automatic grading for the level it proposed, not for the final grade. Not part of the grade."
+}

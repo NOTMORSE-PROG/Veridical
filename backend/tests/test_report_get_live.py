@@ -264,6 +264,41 @@ async def test_old_semantic_suggestions_are_disclosed_without_rewriting_history(
         ).historical_semantic_support_unverified
 
 
+async def test_a_stored_grading_suggestion_reaches_the_instructor_row_only(session_factory):
+    from app.share.service import _to_public_report
+
+    instructor_id, run_id, _ = await _seed_done_run(session_factory)
+    suggestion = {
+        "level_rationale": "The abstract states the purpose.",
+        "next_level_gap": "Full marks also ask for the method to be named.",
+        "raise_actions": ["Name the research method in the abstract."],
+        "for_level": "partial",
+    }
+    async with session_factory() as session:
+        result = await session.scalar(select(CheckResult).where(CheckResult.check_run_id == run_id))
+        result.kind = CheckKind.semantic
+        result.detail = {
+            "basis": "llm",
+            "verdict": "partial",
+            "reasoning": "The abstract states the purpose only.",
+            "evidence": [],
+            "prompt_version": "v7",
+            "ai_suggestion": suggestion,
+        }
+        await session.commit()
+        report = await get_report(session, run_id, instructor_id)
+        row = report.results[0]
+        assert row.ai_suggestion is not None
+        assert row.ai_suggestion.model_dump() == {
+            **suggestion,
+            "label": "Suggestion from automatic grading. Not part of the grade.",
+            "proposed_only": False,
+        }
+        public = _to_public_report(report).model_dump_json()
+        assert "ai_suggestion" not in public
+        assert suggestion["level_rationale"] not in public
+
+
 async def test_image_coverage_prevents_ready_and_uses_only_saved_safe_snapshot(session_factory):
     from app.checks.forensics.service import run_statistical_forensics_check
     from app.ingest.schemas import (

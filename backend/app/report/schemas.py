@@ -69,6 +69,22 @@ class ResolutionOut(BaseModel):
     ai_majority_verdict: str | None
 
 
+class AiSuggestionOut(BaseModel):
+    """V-102: the grading call's suggestion for the student. Instructor
+    report only: it is not on the public share link or in the PDF export.
+    `for_level` is the level the suggestion explains, which is the AI's own
+    proposal; `proposed_only` is true when that is not the final grade (an
+    instructor decided, or the row is waiting for review), and `label` then
+    says so in words from the wording data."""
+
+    level_rationale: str | None
+    next_level_gap: str | None
+    raise_actions: list[str]
+    for_level: str
+    label: str
+    proposed_only: bool
+
+
 class CriterionResultOut(BaseModel):
     """One row of screen 4h's results table. `basis`/`anchor`/`reasoning`/
     `reason`/`evidence` all come straight from `check_result.detail` — the
@@ -132,6 +148,9 @@ class CriterionResultOut(BaseModel):
     # AI-decided row (as agreeing_passes is), empty once the instructor
     # sets the grade.
     votes: list[str | None] | None = None
+    # Why the AI chose its level and what would raise it (V-102). None when
+    # the grading call gave no usable suggestion or predates prompt v7.
+    ai_suggestion: AiSuggestionOut | None = None
 
 
 COVERAGE_REASONS = frozenset(

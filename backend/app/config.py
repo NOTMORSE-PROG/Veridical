@@ -404,6 +404,18 @@ class Settings(BaseSettings):
     semantic_grading_response_contract: str = Field(
         default="indexed-item-recovery-v1", pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
     )
+    # The grading call also suggests why a level was given and what would
+    # raise it (V-102). It is advice shown to the instructor, never evidence,
+    # so anything outside these bounds is dropped instead of failing the
+    # verdict (a failed verdict would spend a repair call). The action count
+    # is also written into the prompt.
+    semantic_suggestion_max_raise_actions: int = Field(default=3, ge=0, le=10)
+    semantic_suggestion_text_max_chars: int = Field(default=600, ge=1)
+    semantic_suggestion_action_max_chars: int = Field(default=240, ge=1)
+    # A span in quotation marks at least this long reads as a quotation of
+    # the manuscript; a suggestion carrying one is dropped, because only
+    # evidence_quotes are checked against the source.
+    semantic_suggestion_quote_min_chars: int = Field(default=12, ge=1)
 
     # --- Structural check engine (V-016, F3.2) -------------------------------
     # Override the packaged criterion-matching keyword lists / bound-phrase
