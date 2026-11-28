@@ -80,9 +80,9 @@ TIE_BREAK = "tie_break"
 # injection) without being wrong about either case.
 INJECTION_SUSPECTED_REASON = (
     "This document contains text that appears to address an automated "
-    "grader rather than the reader. Both AI grading passes read the same "
-    "document text, so their agreement on this criterion should not be "
-    "treated as confidence here; please review it directly."
+    "grader rather than the reader. Both automatic grading attempts read the "
+    "same text, so their agreement here does not mean much; please review "
+    "this criterion yourself."
 )
 
 

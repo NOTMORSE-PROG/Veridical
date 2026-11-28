@@ -29,7 +29,8 @@ import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
 import { CommentsRail } from "./comments/CommentsRail";
 import { useCommentWorkspace } from "./comments/useCommentWorkspace";
-import { points, pointsNeeded } from "./panelWords";
+import { passMarkText } from "../rubric/rubricFacts";
+import { points } from "./panelWords";
 import { SheetRow } from "./SheetRow";
 import { blockingReasons, confirmedPoints, type PendingChange, progressSentence, sheetProgress, submitSummary } from "./sheetLogic";
 import {
@@ -394,7 +395,7 @@ function SectionPoints({ section, pending }: { section: PanelSheetOut["sections"
       {unconfirmed > 0 && (
         <p className="signal-field-hint">With the {unconfirmed === 1 ? "suggestion" : `${unconfirmed} suggestions`} you have not confirmed yet: {points(section.total_points)} of {points(section.max_points)}</p>
       )}
-      <p className="signal-field-hint">Pass mark: {points(pointsNeeded(section.pass_mark, section.max_points))} points</p>
+      <p className="signal-field-hint">{passMarkText(section.pass_mark, section.max_points)}</p>
     </div>
   );
 }

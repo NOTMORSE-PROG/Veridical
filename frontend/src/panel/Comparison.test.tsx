@@ -77,7 +77,7 @@ describe("comparison maths in words (V-109)", () => {
     const csv = comparisonCsv(DATA.sections[0], DATA.panelists);
     expect(csv.split("\r\n")[0]).toBe("Criterion,Scope,AI suggestion,Your level,Prof. Reyes,Prof. Santos,Prof. Cruz,Mean points,Agreement");
     expect(csv).toContain("Not in yet");
-    expect(csv).toContain("Pass mark 6.4 points");
+    expect(csv).toContain("Pass mark: 80 out of 100 (6.4 of 8 points)");
     expect(csv).not.toContain("%");
     expect(csv).not.toContain("draft reason");
   });
@@ -108,7 +108,7 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     expect(within(agreed).getByText("Same level")).toBeInTheDocument();
     expect(table).toHaveTextContent("7 of 8");
     expect(table).toHaveTextContent("5.5 of 8");
-    expect(table).toHaveTextContent("Pass mark 6.4 points");
+    expect(table).toHaveTextContent("Pass mark: 80 out of 100 (6.4 of 8 points)");
     expect(table).not.toHaveTextContent("%");
   });
 

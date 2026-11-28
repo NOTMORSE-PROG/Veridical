@@ -5,7 +5,8 @@
 import type {
   ComparisonCriterionOut, ComparisonEntryOut, ComparisonPanelistOut, ComparisonSectionOut, ComparisonTotalOut, PanelComparisonOut,
 } from "../api/types";
-import { points, pointsNeeded } from "./panelWords";
+import { passMarkText } from "../rubric/rubricFacts";
+import { points } from "./panelWords";
 
 /** A panelist's column: their sheet's entry for one criterion, when it counts. */
 export function entryFor(criterion: ComparisonCriterionOut, panelist: ComparisonPanelistOut): ComparisonEntryOut | null {
@@ -77,7 +78,7 @@ export function comparisonCsv(section: ComparisonSectionOut, panelists: readonly
     const total = totalFor(section, panelist);
     return isIn(panelist) && total ? `${points(total.total_points)} of ${points(total.max_points)}` : "Not in yet";
   }), section.panel_mean_total === null ? "" : `${points(section.panel_mean_total)} of ${points(section.max_points)}`, ""];
-  const pass = [`Pass mark ${points(pointsNeeded(section.pass_mark, section.max_points))} points`, "", "", "", ...panelists.map((panelist) => {
+  const pass = [passMarkText(section.pass_mark, section.max_points), "", "", "", ...panelists.map((panelist) => {
     const met = totalFor(section, panelist)?.meets_pass_mark;
     return !isIn(panelist) || met === null || met === undefined ? "" : met ? "Met" : "Below";
   }), section.meets_pass_mark_by_panel_mean === null ? "Waiting" : section.meets_pass_mark_by_panel_mean ? "Met" : "Below", ""];

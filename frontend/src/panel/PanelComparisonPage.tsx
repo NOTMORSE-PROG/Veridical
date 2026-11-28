@@ -25,7 +25,8 @@ import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
 import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, submittedCount, totalFor } from "./comparisonView";
-import { points, pointsNeeded, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
+import { passMarkText } from "../rubric/rubricFacts";
+import { points, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
 import { usePanelComparison, useReopenSheet } from "./usePanel";
 
 function download(name: string, text: string) {
@@ -159,7 +160,6 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
 }) {
   const [openCell, setOpenCell] = useState<string | null>(null);
   const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
-  const needed = pointsNeeded(section.pass_mark, section.max_points);
   return (
     <Panel flush title={section.title} headingLevel={2}>
       <div className="signal-points-table__scroll signal-comparison-scroll" role="region" aria-label="Panel comparison table" tabIndex={0}>
@@ -265,7 +265,7 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
               <td />
             </tr>
             <tr>
-              <th scope="row" className="signal-comparison-table__sticky">Pass mark {points(needed)} points</th>
+              <th scope="row" className="signal-comparison-table__sticky">{passMarkText(section.pass_mark, section.max_points)}</th>
               <td />
               <td />
               {columns.map((panelist) => {

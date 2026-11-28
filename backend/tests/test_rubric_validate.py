@@ -145,7 +145,7 @@ def test_run_gate_fails_on_low_coverage():
         SETTINGS,
     )
     assert not result.ok
-    assert any("source text" in reason for reason in result.reasons)
+    assert any("cover too little" in reason for reason in result.reasons)
     # BUG-228: instructor-facing parse-coverage reason uses qualitative wording, never a percentage.
     assert all("%" not in reason for reason in result.reasons)
 
@@ -220,7 +220,7 @@ async def test_injection_suspected_reason_is_appended_after_exhausted_retries():
     outcome = await attempt_decomposition(session, 1, BLOCKS, INJECTED_RAW_TEXT, llm, SETTINGS)
     assert outcome.needs_review is True
     assert RUBRIC_INJECTION_SUSPECTED_REASON in outcome.issues
-    assert any("source text" in issue for issue in outcome.issues)
+    assert any("cover too little" in issue for issue in outcome.issues)
 
 
 async def test_clean_rubric_logs_injection_suspected_false():

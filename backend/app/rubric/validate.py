@@ -223,8 +223,8 @@ def run_gate(
     )
     if ratio < settings.rubric_coverage_min_ratio:
         reasons.append(
-            "the parsed criteria reflect too little of the required format's "
-            "substantive source text; compare them with the original document"
+            "the criteria cover too little of the uploaded rubric; compare them "
+            "with the original and add anything missing"
         )
     return GateResult(ok=not reasons, coverage_ratio=ratio, reasons=reasons)
 

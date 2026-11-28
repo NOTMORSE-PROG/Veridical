@@ -305,8 +305,8 @@ def score_check_run(
             composite_score=None,
             status=ReadinessStatus.needs_review,
             reason=(
-                "No criteria could be auto-scored (all escalated/not-applicable, or the "
-                "decidable rubric weight is zero). This run needs manual review."
+                "No criterion could be graded automatically, so there is nothing to add "
+                "up yet. Review the criteria yourself before deciding."
             ),
             thresholds=thresholds,
             flag_deduction=deduction,
