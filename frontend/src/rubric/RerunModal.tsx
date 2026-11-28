@@ -13,6 +13,7 @@ import { RUNNING_STATUSES, manuscriptStatus } from "../domain/manuscriptStatus";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
 import { useRubricFamilies } from "./useRubric";
 import { formatDate } from "../domain/localDate";
+import { rerunRubricSet, sameRubricSet, type RerunRubricSet } from "../check/rubricSelection";
 
 function SpinnerIcon() {
   return (
@@ -153,7 +154,15 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
   }, [selectedKey]);
   const debouncedKey = [...debouncedIds].sort((a, b) => a - b).join(",");
 
-  const estimate = useRerunEstimate(debouncedIds, activeFamily?.id);
+  // V-108: each manuscript re-runs the rubrics its last check applied, in the
+  // same roles, moved to each family's active version.
+  const rubricSets = useMemo(() => new Map((manuscripts ?? []).map((m) => [m.id,
+    activeFamily ? rerunRubricSet(m, families ?? [], activeFamily) : null])), [manuscripts, families, activeFamily]);
+  const debouncedSets = debouncedIds.map((id) => rubricSets.get(id) ?? null);
+  const sharedSet: RerunRubricSet | null = debouncedSets.length > 0 && debouncedSets.every((set) => sameRubricSet(set, debouncedSets[0]))
+    ? debouncedSets[0] : null;
+  const mixedSets = debouncedSets.length > 1 && !debouncedSets.every((set) => sameRubricSet(set, debouncedSets[0]));
+  const estimate = useRerunEstimate(debouncedIds, activeFamily?.id, sharedSet);
   const estimatePending = estimate.isPending || debouncedKey !== selectedKey;
 
   // Native `checked` can't express partial selection -- `indeterminate`
@@ -195,7 +204,10 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
       for (const id of ids) {
         setRowState((prev) => ({ ...prev, [id]: { status: "submitting" } }));
         try {
-          const run = await createCheckRun.mutateAsync({ manuscript_id: id, rubric_id: targetFormat.id });
+          const set = rubricSets.get(id);
+          const run = await createCheckRun.mutateAsync(set && set.rubricIds.length > 1
+            ? { manuscript_id: id, rubric_ids: set.rubricIds, ...(Object.keys(set.roles).length ? { rubric_roles: set.roles } : {}) }
+            : { manuscript_id: id, rubric_id: targetFormat.id });
           outcomes[id] = { status: "submitted", runId: run.id };
           setRowState((prev) => ({
             ...prev,
@@ -425,6 +437,7 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                         )}
                         {hasSubmitted && state?.status === "failed" && <span className="signal-text-error">{state.message}</span>}
                       </span>
+                      {!hasSubmitted && <RubricSetLine set={rubricSets.get(m.id) ?? null} families={families ?? []} />}
                     </span>
                   );
 
@@ -508,6 +521,19 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
                     <span className="signal-inline-row">
                       <SpinnerIcon /> Estimating AI usage.
                     </span>
+                  ) : estimate.data && mixedSets ? (
+                    <>
+                      Estimated AI usage for the first rubric only: <b>{estimate.data.total_estimated_calls}</b>{" "}
+                      {estimate.data.total_estimated_calls === 1 ? "call" : "calls"}. The selected manuscripts were checked
+                      against different sets of rubrics, so the other rubrics are not in this number.
+                    </>
+                  ) : estimate.data && sharedSet && sharedSet.rubricIds.length > 1 && estimate.data.predicted_calls_worst_case !== undefined ? (
+                    <>
+                      Estimated AI usage for {sharedSet.rubricIds.length} rubrics: about <b>{estimate.data.predicted_calls_typical ?? estimate.data.total_estimated_calls}</b>{" "}
+                      {(estimate.data.predicted_calls_typical ?? estimate.data.total_estimated_calls) === 1 ? "call" : "calls"}, up to{" "}
+                      {estimate.data.predicted_calls_worst_case}, across {selected.size} {selected.size === 1 ? "manuscript" : "manuscripts"}.
+                      {estimate.data.fits_remaining_quota === false && <> This could need more than the {estimate.data.calls_remaining} AI requests left today.</>}
+                    </>
                   ) : estimate.data && estimate.data.manuscripts_with_no_estimate === 0 ? (
                     <>
                       Estimated AI usage: <b>{estimate.data.total_estimated_calls}</b>{" "}
@@ -540,5 +566,24 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
           </div>
         </div>
       </Dialog>
+  );
+}
+
+const ROLE_WORDS = { counts: "counts toward readiness", reported_only: "reported only" } as const;
+
+// The rubrics a re-run applies, said in the row when there is more than the
+// primary one, or when one could not be carried over.
+function RubricSetLine({ set, families }: { set: RerunRubricSet | null; families: readonly RubricListItem[] }) {
+  if (!set || (set.rubricIds.length <= 1 && set.leftOut === 0)) return null;
+  const names = set.rubricIds.map((id) => {
+    const title = families.find((family) => family.id === id)?.title ?? `Rubric ${id}`;
+    const role = set.roles[id];
+    return role ? `${title} (${ROLE_WORDS[role]})` : title;
+  });
+  return (
+    <span className="signal-text-help">
+      Rubrics: {names.join(", ")}.
+      {set.leftOut > 0 && ` ${set.leftOut} ${set.leftOut === 1 ? "rubric" : "rubrics"} from the last check ${set.leftOut === 1 ? "has" : "have"} no active version and ${set.leftOut === 1 ? "is" : "are"} left out.`}
+    </span>
   );
 }

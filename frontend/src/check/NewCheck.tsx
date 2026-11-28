@@ -1,18 +1,27 @@
-// Screen 4e — New manuscript check (modal, F3.1-F3.6). Manuscripts are
-// uploaded/ingested separately (V-008); this modal only picks WHICH
-// already-ingested manuscript to run against WHICH active rubric.
+// Screen 4e — Start a check (F3.1-F3.6, V-108). Picks WHICH already-ingested
+// manuscript to check against WHICH active rubrics: one or more, each with
+// its role (counts toward readiness, or reported only) and its place in the
+// report, and shows the AI request estimate before anything is spent.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { reviewDeskDestination } from "../routing/reviewDeskReturn";
 import { ApiError } from "../api/client";
+import type { Rubric, RubricKind, RubricListItem, RubricRole } from "../api/types";
+import { Alert } from "../ui/Alert";
 import { Dialog } from "../ui/Dialog";
+import { StatusChip } from "../ui/StatusChip";
 import { formatManuscriptOption, manuscriptIdentity } from "../domain/manuscriptLabel";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
-import { useRubricFamilies } from "../rubric/useRubric";
-import { FormatRequirements } from "../rubric/FormatRequirements";
-import { formatChoiceContext, formatCriteriaCount } from "../domain/formatIdentity";
-import { useCreateCheckRun, useManuscripts } from "./useCheckRun";
+import { useRubricDetails, useRubricFamilies } from "../rubric/useRubric";
+import { formatChoiceContext } from "../domain/formatIdentity";
+import { useCreateCheckRun, useManuscripts, useSelectionEstimate } from "./useCheckRun";
 import { formatDateTime } from "../domain/localDate";
+import { useQuota } from "../api/useQuota";
+import { SelectionEstimate } from "./SelectionEstimate";
+import {
+  effectiveRoles, estimateBlocksStart, estimateState, moveRubric, noRubricCounts, requestsWord, toggleRubric,
+} from "./rubricSelection";
+import { criteriaBreakdown, isRubricDetail, kindLabel, passMarkLabel } from "../rubric/rubricFacts";
 
 function SpinnerIcon() {
   return (
@@ -23,23 +32,22 @@ function SpinnerIcon() {
   );
 }
 
-// BUG-298: where a required format is uploaded and activated (the "Required
-// format" destination in config/signalRoutes.ts).
+// BUG-298: where a rubric is uploaded and activated (the "Rubrics"
+// destination in config/signalRoutes.ts).
 const REQUIRED_FORMAT_PATH = "/rubric";
-
 
 interface Problem {
   id: string;
   message: string;
-  // BUG-040: absent (not a no-op () => {}) for a structural blocker with
-  // nowhere in THIS modal to jump to — rendering these as an underlined
-  // button promised an action the control didn't deliver (Tab lands on
-  // it, Enter does nothing observable, a false affordance). V-059 gives
-  // "no manuscripts" a real destination (`onUploadManuscript`, when the
-  // caller supplies one); BUG-298 gives "no active rubric" one too (the
-  // Required format screen).
+  // BUG-040: absent for a structural blocker with nowhere in this dialog to
+  // jump to, so it renders as text rather than a button that does nothing.
   action?: () => void;
 }
+
+const ROLE_LABEL: Record<RubricRole, string> = {
+  counts: "Counts toward readiness",
+  reported_only: "Reported only",
+};
 
 export function NewCheckModal({
   onClose,
@@ -48,11 +56,9 @@ export function NewCheckModal({
 }: {
   onClose: () => void;
   /** Preselects a just-uploaded manuscript (V-059's Dashboard handoff) --
-   * only applied once it's actually present in the loaded picker list, so
-   * a race with the invalidation refetch can't seed a stale/bad id. */
+   * only applied once it's actually present in the loaded picker list. */
   initialManuscriptId?: number;
-  /** When supplied, the "no manuscripts" blocker becomes a real action
-   * instead of a dead-end sentence (BUG-039/040's own deferred fix). */
+  /** When supplied, the "no manuscripts" blocker becomes a real action. */
   onUploadManuscript?: () => void;
 }) {
   const {
@@ -67,6 +73,7 @@ export function NewCheckModal({
     isError: familiesError,
     refetch: refetchFamilies,
   } = useRubricFamilies();
+  const quota = useQuota();
   const create = useCreateCheckRun();
   const navigate = useNavigate();
   const location = useLocation();
@@ -85,12 +92,15 @@ export function NewCheckModal({
   );
 
   const [manuscriptId, setManuscriptId] = useState<number | "">("");
-  const [chosenRubricId, setChosenRubricId] = useState<number | "">("");
+  // Undefined until the instructor touches the list; until then the default
+  // selection below applies, so a late-arriving list can still seed it.
+  const [chosenRubricIds, setChosenRubricIds] = useState<number[]>();
+  const [roleOverrides, setRoleOverrides] = useState<Record<number, RubricRole>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [focusSummaryToken, setFocusSummaryToken] = useState(0);
 
   const manuscriptSelectRef = useRef<HTMLSelectElement>(null);
-  const rubricSelectRef = useRef<HTMLInputElement>(null);
+  const firstRubricRef = useRef<HTMLInputElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -98,13 +108,8 @@ export function NewCheckModal({
     summaryRef.current?.focus();
   }, [focusSummaryToken]);
 
-  // V-059: preselects a manuscript just uploaded via the Dashboard's
-  // upload-then-check handoff. Waits for it to actually appear in the
-  // loaded, ready list rather than trusting the id blindly -- the
-  // invalidated picker query and this modal's mount aren't guaranteed to
-  // race in a particular order. An explicit pick always wins (same rule
-  // already used for `rubricId`), so this only ever fires once, before
-  // the instructor has chosen anything themselves.
+  // V-059: preselects a just-uploaded manuscript once it appears in the
+  // loaded, ready list. An explicit pick always wins.
   useEffect(() => {
     if (initialManuscriptId === undefined) return;
     if (manuscriptId !== "") return;
@@ -113,22 +118,8 @@ export function NewCheckModal({
     }
   }, [initialManuscriptId, readyManuscripts, manuscriptId]);
 
-  // BUG-039: a "no active rubric"/"no manuscripts" block is a fact about
-  // the account, not something the instructor forgot to fill in — it
-  // shouldn't wait for a Start-check click to be discoverable. Once data
-  // has genuinely loaded (not pending, not errored), auto-run the SAME
-  // focus path a click would, so a keyboard/screen-reader user reaching
-  // this modal's Close button and tabbing forward lands on the
-  // explanation immediately, worded identically to (not differently
-  // from) whatever a later Start-check click would show. Deliberately
-  // does NOT set `submitAttempted` — `currentProblems` below already
-  // lets structural problems through unconditionally, so this stays
-  // decoupled from the "you haven't chosen a manuscript/rubric yet"
-  // validation, which must still wait for a real Start-check attempt
-  // (GOV.UK's own guidance this codebase already follows elsewhere).
-  // `isPending` (TanStack Query) only ever transitions true -> false
-  // once per query lifetime here (background refetches use
-  // `isFetching`, not `isPending`), so this can't re-fire on refetch.
+  // BUG-039: a "no active rubric"/"no manuscripts" block is a fact about the
+  // account, so it is shown and focused as soon as the lists have loaded.
   useEffect(() => {
     if (manuscriptsPending || familiesPending || manuscriptsError || familiesError) return;
     const structural = computeProblems().some(
@@ -136,14 +127,8 @@ export function NewCheckModal({
     );
     if (!structural) return;
     setFocusSummaryToken((t) => t + 1);
-    // BUG-086: deliberately fires only on the loading-state transition
-    // (see the comment above this effect) -- `computeProblems` is read
-    // as a one-shot snapshot at that moment, not tracked reactively,
-    // which is the whole point (listing it would re-fire on every
-    // keystroke/selection change this effect is meant to ignore). The OLD
-    // `eslint-disable` comment here suppressed nothing (eslint isn't
-    // installed; oxlint is, and DOES enforce this rule -- confirmed live).
-    // This is oxlint's own real directive syntax, verified to suppress it.
+    // BUG-086: fires only on the loading-state transition; `computeProblems`
+    // is read as a one-shot snapshot at that moment.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [manuscriptsPending, familiesPending, manuscriptsError, familiesError]);
 
@@ -151,60 +136,74 @@ export function NewCheckModal({
   const requestedDeleted = (manuscripts ?? []).some((m) =>
     m.id === (manuscriptId === "" ? initialManuscriptId : manuscriptId) && Boolean(m.purged_at));
 
-  // V-064 (AC2/AC4): once a manuscript is chosen, narrow to only the
-  // rubrics eligible for ITS program -- not silently, the excluded ones
-  // still exist in `activeFamilies` for the "why isn't X offered"
-  // explanation below. Before a manuscript is chosen there's nothing to
-  // filter against yet, so every active family is shown.
+  // V-064: once a manuscript is chosen, only rubrics eligible for its program
+  // are offered; the others are counted and explained below.
   const eligibleFamilies = selectedManuscript
     ? activeFamilies.filter((f) => isRubricEligibleForProgram(selectedManuscript.program, f.program))
     : activeFamilies;
-  const familiesForPicker = selectedManuscript ? eligibleFamilies : activeFamilies;
-
-  // Auto-selects the sole ELIGIBLE rubric once it loads (most instructors
-  // have exactly one, or exactly one that fits this manuscript's
-  // program); an explicit pick always wins once made, and is dropped if
-  // it stops being eligible (a later manuscript change made it
-  // ineligible) rather than silently submitted anyway. Derived per
-  // render rather than synced via an effect — `families` arrives
-  // asynchronously, so a one-time useState initializer would miss it.
-  const rubricId: number | "" =
-    chosenRubricId !== "" && eligibleFamilies.some((f) => f.id === chosenRubricId)
-      ? chosenRubricId
-      : eligibleFamilies.length === 1
-        ? eligibleFamilies[0].id
-        : "";
-  const selectedRubric = eligibleFamilies.find((f) => f.id === rubricId);
-  // AC3: a manuscript with no program set is never told "nothing fits" —
-  // it's eligible for everything, so this only ever fires when the
-  // manuscript HAS a program and nothing active matches it.
   const noEligibleRubricForProgram =
     selectedManuscript?.program != null && activeFamilies.length > 0 && eligibleFamilies.length === 0;
-  // UX review finding (V-064 review, live-reproduced): the FULL-exclusion
-  // case above is explained, but a PARTIAL one wasn't -- with 2+ active
-  // rubrics and exactly 1 eligible, the picker (gated on
-  // `familiesForPicker.length > 1`) never renders at all, so the excluded
-  // rubric(s) existing was invisible, contradicting AC4's own "explained,
-  // not silently hidden" for this in-between case just as much as the
-  // zero-eligible one.
   const excludedForProgramCount = selectedManuscript ? activeFamilies.length - eligibleFamilies.length : 0;
+
+  const detailQueries = useRubricDetails(eligibleFamilies.map((f) => f.id));
+  const details = new Map<number, Rubric>();
+  eligibleFamilies.forEach((family, index) => {
+    const data = detailQueries[index]?.data;
+    if (isRubricDetail(data)) details.set(family.id, data);
+  });
+  const kinds: Record<number, RubricKind | undefined> = Object.fromEntries(
+    eligibleFamilies.map((f) => [f.id, details.get(f.id)?.kind]));
+
+  // Default: the only eligible rubric, or the one rubric tied to this
+  // manuscript's program. An explicit choice wins and is cut back to the
+  // rubrics still eligible.
+  const defaultSelection = eligibleFamilies.length === 1
+    ? [eligibleFamilies[0].id]
+    : (() => {
+      const tied = selectedManuscript?.program
+        ? eligibleFamilies.filter((f) => f.program === selectedManuscript.program) : [];
+      return tied.length === 1 ? [tied[0].id] : [];
+    })();
+  const selected = (chosenRubricIds ?? defaultSelection).filter((id) => eligibleFamilies.some((f) => f.id === id));
+
+  const testMode = quota.data?.mode === "fake";
+  // A selection where nothing would count is refused here, so it is never
+  // sent to be priced.
+  const rolesByKind = effectiveRoles({ selected, overrides: roleOverrides, estimate: undefined, kinds });
+  const estimate = useSelectionEstimate({
+    manuscriptId: selectedManuscript?.id,
+    rubricIds: selected,
+    roleOverrides,
+    enabled: !testMode && !requestedDeleted && !(selected.length > 1 && noRubricCounts(selected, rolesByKind)),
+  });
+  const roles = effectiveRoles({ selected, overrides: roleOverrides, estimate: estimate.data, kinds });
+  const noneCounts = selected.length > 1 && noRubricCounts(selected, roles);
+  const estimateView = estimateState({
+    enabled: selectedManuscript !== undefined && selected.length > 0 && !noneCounts,
+    testMode,
+    isPending: estimate.isPending,
+    error: estimate.error,
+    data: estimate.data,
+  });
+  const blockedReason = noneCounts ? "At least one rubric must count toward readiness." : estimateBlocksStart(estimateView);
+  const familyById = new Map(eligibleFamilies.map((f) => [f.id, f]));
+
+  function setSelection(next: number[]) {
+    setChosenRubricIds(next);
+  }
 
   function computeProblems(): Problem[] {
     const problems: Problem[] = [];
     if (requestedDeleted) {
-      problems.push({id: "deleted-manuscript", message: "This manuscript's stored file was deleted. Upload it again to start a new check.", action: onUploadManuscript});
+      problems.push({ id: "deleted-manuscript", message: "This manuscript's stored file was deleted. Upload it again to start a new check.", action: onUploadManuscript });
     } else if (readyManuscripts.length === 0) {
-      problems.push({
-        id: "no-manuscripts",
-        message: "No manuscripts are available to check yet.",
-        action: onUploadManuscript,
-      });
+      problems.push({ id: "no-manuscripts", message: "No manuscripts are available to check yet.", action: onUploadManuscript });
     } else if (manuscriptId === "" || !selectedManuscript) {
       problems.push({ id: "manuscript", message: "Choose a manuscript.", action: () => manuscriptSelectRef.current?.focus() });
     }
     if (activeFamilies.length === 0) {
-      // BUG-298: the missing format is the FIRST step, so it gets a direct
-      // way forward -- the Required format screen, where it is uploaded.
+      // BUG-298: the missing rubric is the first step, so it gets a direct
+      // way forward to the Rubrics screen.
       problems.push({
         id: "no-rubric",
         message: "No rubric is active yet.",
@@ -214,19 +213,12 @@ export function NewCheckModal({
         },
       });
     } else if (noEligibleRubricForProgram) {
-      // AC4: explained, not silently hidden -- names the manuscript's
-      // own program so the instructor can see WHY nothing was offered,
-      // not just that nothing was.
       problems.push({
         id: "no-eligible-rubric",
         message: `No active rubric is set up for this manuscript's program (${selectedManuscript!.program}). Set a rubric's program on the Rubrics screen, or clear this manuscript's program.`,
       });
-    } else if (eligibleFamilies.length > 1 && rubricId === "") {
-      problems.push({
-        id: "rubric",
-        message: "Choose the rubric for this check.",
-        action: () => rubricSelectRef.current?.focus(),
-      });
+    } else if (selected.length === 0) {
+      problems.push({ id: "rubric", message: "Select at least one rubric.", action: () => firstRubricRef.current?.focus() });
     }
     return problems;
   }
@@ -238,30 +230,25 @@ export function NewCheckModal({
       setFocusSummaryToken((t) => t + 1);
       return;
     }
+    if (blockedReason) return;
     create.mutate(
-      { manuscript_id: manuscriptId as number, rubric_id: rubricId as number },
+      {
+        manuscript_id: manuscriptId as number,
+        rubric_ids: selected,
+        // Every role is sent as shown, so the check is exactly what was on screen.
+        rubric_roles: Object.fromEntries(selected.map((id) => [id, roles[id]])),
+      },
       { onSuccess: (run) => navigate(reviewDeskDestination(`/checks/${run.id}`, location)) },
     );
   }
 
-  // BUG-039: structural blockers ("no manuscripts"/"no active rubric")
-  // are facts, not something to validate only after an attempted
-  // submit — they show as soon as they're genuinely known (not while
-  // still loading, and not during a fetch error — those already have
-  // their own dedicated loading/error UI below, and `readyManuscripts`/
-  // `activeFamilies` are both empty in those states too, which would
-  // otherwise wrongly surface "no manuscripts"/"no active rubric" on
-  // top of the real loading/error message). Choice blockers ("choose a
-  // manuscript"/"choose a rubric") still wait for `submitAttempted`,
-  // unchanged.
+  // BUG-039: structural blockers show as soon as they are known; choice
+  // blockers wait for a Start attempt.
   const currentProblems = computeProblems().filter((p) => {
     if (submitAttempted) return true;
     if (p.id === "no-manuscripts") return !manuscriptsPending && !manuscriptsError;
     if (p.id === "deleted-manuscript") return !manuscriptsPending && !manuscriptsError;
     if (p.id === "no-rubric") return !familiesPending && !familiesError;
-    // Same reasoning as "no-manuscripts"/"no-rubric": a fact about this
-    // manuscript's program, not something the instructor forgot to fill
-    // in -- visible as soon as it's known, not gated on a submit attempt.
     if (p.id === "no-eligible-rubric") return !familiesPending && !familiesError;
     return false;
   });
@@ -273,216 +260,268 @@ export function NewCheckModal({
       : create.error
         ? "Could not start the check. Please try again."
         : null;
+  const groups: { kind: RubricKind; label: string; items: RubricListItem[] }[] = [
+    { kind: "general" as const, label: "General rubrics", items: eligibleFamilies.filter((f) => kinds[f.id] !== "student_outcome") },
+    { kind: "student_outcome" as const, label: "Student outcome rubrics", items: eligibleFamilies.filter((f) => kinds[f.id] === "student_outcome") },
+  ].filter((group) => group.items.length > 0);
+  const estimateRubrics = new Map((estimate.data?.rubrics ?? []).map((item) => [item.rubric_id, item]));
+  let firstRendered = false;
 
   return (
     <Dialog
-        title="New manuscript check"
-        onClose={create.isPending ? undefined : onClose} actions={
-          <>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={create.isPending}
-              className="signal-button signal-button--secondary"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleStart}
-              disabled={create.isPending || requestedDeleted}
-              aria-busy={create.isPending ? "true" : undefined}
-              className="signal-button signal-button--brand"
-            >
-              {create.isPending ? "Starting check." : "Start check"}
-            </button>
-          </>
-        }
-      >
-        <div className="signal-group-flow">
-          {currentProblems.length > 0 && (
-            <div
-              ref={summaryRef}
-              tabIndex={-1}
-              role="alert"
-              className="signal-note signal-note--warning"
-            >
-              <p className="signal-text-strong">Fix the following before starting this check:</p>
-              <ul className="signal-bullets signal-gap-before">
-                {currentProblems.map((p) => (
-                  <li key={p.id}>
-                    {p.action ? (
-                      <button type="button" onClick={p.action} className="signal-link-button">
-                        {p.message}
-                      </button>
-                    ) : (
-                      p.message
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* A plain div, not a <label> wrapping the whole field: <button>
-              is an HTML-labelable element, so a <label> that also
-              contains the "Try again" retry button (error state) would
-              fold the label's own text into that button's computed
-              accessible name (confirmed live in dom-accessibility-api —
-              the button's name became "Manuscript Could not load your
-              manuscripts. ." instead of "Try again"). aria-labelledby on
-              the select alone avoids this while still naming it. */}
-          <div className="signal-attached-flow">
-            <span id="manuscript-label" className="signal-text-label">
-              Manuscript
-            </span>
-            {manuscriptsPending ? (
-              <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
-                <SpinnerIcon />
-                Loading manuscripts.
-              </div>
-            ) : manuscriptsError ? (
-              <div role="alert" className="signal-note signal-note--warning">
-                Could not load your manuscripts.{" "}
-                <button type="button" onClick={() => refetchManuscripts()} className="signal-link-button">
-                  Try again
-                </button>
-                .
-              </div>
-            ) : readyManuscripts.length === 0 ? (
-              <p className="signal-note">
-                {manuscripts && manuscripts.length === 0
-                  ? "No manuscripts have been ingested yet. Once one finishes processing, it will appear here."
-                  : pendingManuscripts.length > 0
-                    ? "Your manuscripts are still being processed. This can take a few minutes. Check back shortly."
-                    : "None of your ingested manuscripts finished successfully. Close this and check the dashboard for why each one failed."}
-              </p>
-            ) : (
-              <>
-                <select
-                  ref={manuscriptSelectRef}
-                  aria-labelledby="manuscript-label"
-                  value={manuscriptId}
-                  onChange={(event) =>
-                    setManuscriptId(event.target.value === "" ? "" : Number(event.target.value))
-                  }
-                  aria-invalid={manuscriptInvalid ? "true" : undefined}
-                  aria-describedby={manuscriptInvalid ? "manuscript-err" : undefined}
-                  className="signal-input"
-                >
-                  <option value="">Select a manuscript.</option>
-                  {readyManuscripts.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {formatManuscriptOption(
-                        manuscriptIdentity(m.group_label, m.original_filename),
-                        formatDateTime(m.created_at),
-                      )} · Upload {m.id}
-                    </option>
-                  ))}
-                </select>
-                {manuscriptInvalid && (
-                  <p id="manuscript-err" className="signal-text-warning">
-                    Choose a manuscript.
-                  </p>
-                )}
-                {selectedManuscript &&
-                  (() => {
-                    const identity = manuscriptIdentity(
-                      selectedManuscript.group_label,
-                      selectedManuscript.original_filename,
-                    );
-                    return (
-                      <p className="signal-text-help signal-wrap">
-                        Selected: <b className="signal-text-label">{identity.primary}</b>
-                        {identity.secondary && <> ({identity.secondary})</>}, uploaded{" "}
-                        {formatDateTime(selectedManuscript.created_at)}. Upload {selectedManuscript.id}.
-                      </p>
-                    );
-                  })()}
-                {/* AC3: not a blocker -- an unset program never narrows the
-                    rubric choice, this just tells the instructor why every
-                    active rubric is still on offer. */}
-                {selectedManuscript && selectedManuscript.program == null && (
-                  <p className="signal-text-help">
-                    This manuscript's program is not set, so every active rubric is offered.
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-
-          {familiesForPicker.length > 1 && (
-            <fieldset className="signal-format-choices" aria-describedby={rubricInvalid ? "rubric-hint rubric-err" : "rubric-hint"}>
-              <legend id="rubric-label" className="signal-text-label">Rubric</legend>
-              <p id="rubric-hint" className="signal-text-help">Choose the requirements for this check.</p>
-              {familiesPending ? (
-                <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
-                  <SpinnerIcon />
-                  Loading rubrics.
-                </div>
-              ) : familiesError ? (
-                <div role="alert" className="signal-note signal-note--warning">
-                  Could not load your rubrics.{" "}
-                  <button type="button" onClick={() => refetchFamilies()} className="signal-link-button">
-                    Try again
-                  </button>
-                  .
-                </div>
-              ) : (
-                <>
-                  {familiesForPicker.map((f, index) => <label key={f.id} className="signal-choice">
-                    <input ref={index === 0 ? rubricSelectRef : undefined} type="radio" name="rubric" value={f.id}
-                      checked={rubricId === f.id} onChange={() => setChosenRubricId(f.id)} aria-invalid={rubricInvalid ? "true" : undefined} />
-                    <span><strong>{f.title} <span>Version {f.version}</span></strong><span className="signal-format-choice-context">{formatChoiceContext(f, familiesForPicker)}</span></span>
-                  </label>)}
-                  {rubricInvalid && (
-                    <p id="rubric-err" className="signal-text-warning">
-                      Choose the rubric for this check.
-                    </p>
+      title="Start a check"
+      size="lg"
+      onClose={create.isPending ? undefined : onClose}
+      footerNote={blockedReason && selected.length > 0 && selectedManuscript ? <span id="start-check-blocked">{blockedReason}</span> : undefined}
+      actions={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={create.isPending}
+            className="signal-button signal-button--secondary"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleStart}
+            disabled={create.isPending || requestedDeleted || Boolean(blockedReason && selectedManuscript && selected.length > 0)}
+            aria-busy={create.isPending ? "true" : undefined}
+            aria-describedby={blockedReason && selected.length > 0 && selectedManuscript ? "start-check-blocked" : undefined}
+            className="signal-button signal-button--brand"
+          >
+            {create.isPending ? "Starting check." : "Start check"}
+          </button>
+        </>
+      }
+    >
+      <div className="signal-group-flow">
+        {currentProblems.length > 0 && (
+          <div ref={summaryRef} tabIndex={-1} role="alert" className="signal-note signal-note--warning">
+            <p className="signal-text-strong">Fix the following before starting this check:</p>
+            <ul className="signal-bullets signal-gap-before">
+              {currentProblems.map((p) => (
+                <li key={p.id}>
+                  {p.action ? (
+                    <button type="button" onClick={p.action} className="signal-link-button">{p.message}</button>
+                  ) : (
+                    p.message
                   )}
-                </>
-              )}
-            </fieldset>
-          )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-          {selectedRubric && (
-            // Wraps rather than truncates (unlike Chip.tsx's per-row table
-            // cells, this box has the modal's full width to work with) —
-            // a `title` tooltip is mouse-hover-only and unreachable by
-            // keyboard/touch, so the safer fix is not hiding anything in
-            // the first place (UX review finding, V-055 4f review).
-            <div className="signal-note signal-note--info signal-wrap">
-              Selected requirements: <b>{selectedRubric.title}</b>, version {selectedRubric.version}, with {formatCriteriaCount(selectedRubric.criteria_count)}.
+        {/* A plain div, not a <label> around the field: the retry button in
+            the error state would otherwise take the label text into its name. */}
+        <div className="signal-attached-flow">
+          <span id="manuscript-label" className="signal-text-label">Manuscript</span>
+          {manuscriptsPending ? (
+            <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
+              <SpinnerIcon />
+              Loading manuscripts.
             </div>
-          )}
-          {selectedRubric && <FormatRequirements key={`${selectedRubric.id}:${selectedRubric.rubric_family_id}:${selectedRubric.version}`} selected={selectedRubric} onUnconfirmed={refetchFamilies} />}
-
-          {/* V-064 (UX review finding, AC4): with exactly one eligible
-              rubric, the picker above never renders at all (its own
-              length > 1 gate) -- without this, an excluded rubric's
-              existence was invisible whenever at least one other rubric
-              remained eligible, same "explained, not silently hidden"
-              gap AC4 already covers for the zero-eligible case. */}
-          {excludedForProgramCount > 0 && eligibleFamilies.length > 0 && (
-            <p className="signal-text-help">
-              {excludedForProgramCount} other active rubric{excludedForProgramCount === 1 ? "" : "s"} not
-              shown: {excludedForProgramCount === 1 ? "its" : "their"} program doesn't match this
-              manuscript's ({selectedManuscript!.program}).
+          ) : manuscriptsError ? (
+            <div role="alert" className="signal-note signal-note--warning">
+              Could not load your manuscripts.{" "}
+              <button type="button" onClick={() => refetchManuscripts()} className="signal-link-button">Try again</button>
+              .
+            </div>
+          ) : readyManuscripts.length === 0 ? (
+            <p className="signal-note">
+              {manuscripts && manuscripts.length === 0
+                ? "No manuscripts have been ingested yet. Once one finishes processing, it will appear here."
+                : pendingManuscripts.length > 0
+                  ? "Your manuscripts are still being processed. This can take a few minutes. Check back shortly."
+                  : "None of your ingested manuscripts finished successfully. Close this and check the dashboard for why each one failed."}
             </p>
-          )}
-
-          <p className="signal-text-help">
-            Checks run one at a time. If another is already in progress, this one queues automatically and starts
-            as soon as it's free.
-          </p>
-
-          {serverError && (
-            <p role="alert" className="signal-text-warning">
-              <span className="signal-visually-hidden">Error: </span>
-              {serverError}
-            </p>
+          ) : (
+            <>
+              <select
+                ref={manuscriptSelectRef}
+                aria-labelledby="manuscript-label"
+                value={manuscriptId}
+                onChange={(event) => setManuscriptId(event.target.value === "" ? "" : Number(event.target.value))}
+                aria-invalid={manuscriptInvalid ? "true" : undefined}
+                aria-describedby={manuscriptInvalid ? "manuscript-err" : undefined}
+                className="signal-input"
+              >
+                <option value="">Select a manuscript.</option>
+                {readyManuscripts.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {formatManuscriptOption(manuscriptIdentity(m.group_label, m.original_filename), formatDateTime(m.created_at))} · Upload {m.id}
+                  </option>
+                ))}
+              </select>
+              {manuscriptInvalid && <p id="manuscript-err" className="signal-text-warning">Choose a manuscript.</p>}
+              {selectedManuscript && (() => {
+                const identity = manuscriptIdentity(selectedManuscript.group_label, selectedManuscript.original_filename);
+                return (
+                  <p className="signal-text-help signal-wrap">
+                    Selected: <b className="signal-text-label">{identity.primary}</b>
+                    {identity.secondary && <> ({identity.secondary})</>}, uploaded{" "}
+                    {formatDateTime(selectedManuscript.created_at)}. Upload {selectedManuscript.id}.
+                  </p>
+                );
+              })()}
+              {/* V-064 AC3: an unset program never narrows the choice. */}
+              {selectedManuscript && selectedManuscript.program == null && (
+                <p className="signal-text-help">This manuscript's program is not set, so every active rubric is offered.</p>
+              )}
+            </>
           )}
         </div>
-      </Dialog>
+
+        {(familiesPending || familiesError || eligibleFamilies.length > 0) && (
+          <fieldset className="signal-rubric-picker" aria-describedby={rubricInvalid ? "rubric-hint rubric-err" : "rubric-hint"}>
+            <legend className="signal-text-label">Rubrics to apply</legend>
+            <p id="rubric-hint" className="signal-text-help">
+              Select at least one. The four integrity checks run once for the manuscript, however many rubrics you choose.
+            </p>
+            {familiesPending ? (
+              <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
+                <SpinnerIcon />
+                Loading rubrics.
+              </div>
+            ) : familiesError ? (
+              <div role="alert" className="signal-note signal-note--warning">
+                Could not load your rubrics.{" "}
+                <button type="button" onClick={() => refetchFamilies()} className="signal-link-button">Try again</button>
+                .
+              </div>
+            ) : (
+              <>
+                {groups.map((group) => (
+                  <div key={group.kind} className="signal-rubric-picker__group">
+                    {groups.length > 1 && <p className="signal-rubric-picker__group-title">{group.label}</p>}
+                    <ul className="signal-rubric-picker__list">
+                      {group.items.map((f) => {
+                        const detail = details.get(f.id);
+                        const index = eligibleFamilies.indexOf(f);
+                        const failed = detailQueries[index]?.isError || (detailQueries[index]?.isSuccess && !detail);
+                        const priced = estimateRubrics.get(f.id);
+                        const isFirst = !firstRendered;
+                        firstRendered = true;
+                        const checked = selected.includes(f.id);
+                        return (
+                          <li key={f.id} className="signal-rubric-picker__row">
+                            <label className="signal-rubric-picker__choice">
+                              <input
+                                ref={isFirst ? firstRubricRef : undefined}
+                                type="checkbox"
+                                checked={checked}
+                                aria-invalid={rubricInvalid ? "true" : undefined}
+                                onChange={() => setSelection(toggleRubric(selected, f.id))}
+                              />
+                              <span className="signal-rubric-picker__text">
+                                <strong>{f.title} <span>Version {f.version}</span></strong>
+                                <span className="signal-format-choice-context">{formatChoiceContext(f, eligibleFamilies)}</span>
+                                {detail && (
+                                  <span className="signal-rubric-picker__facts">
+                                    <StatusChip>{kindLabel(detail.kind)}</StatusChip>
+                                    <span>{passMarkLabel(detail)}</span>
+                                    <span>{criteriaBreakdown(detail.criteria)}</span>
+                                  </span>
+                                )}
+                                {failed && <span className="signal-text-help">Kind and pass mark could not be loaded.</span>}
+                                {checked && priced && (
+                                  <span className="signal-text-help">
+                                    {priced.predicted_grading_calls === 0
+                                      ? "No AI requests for grading."
+                                      : `About ${priced.predicted_grading_calls} ${requestsWord(priced.predicted_grading_calls)} to grade, up to ${priced.predicted_grading_calls_worst_case}.`}
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                            <Link to={`/rubric/${f.id}/review`} target="_blank" rel="noopener noreferrer" className="signal-text-link"
+                              aria-label={`View criteria of ${f.title}, version ${f.version}${eligibleFamilies.some((other) => other.id !== f.id && other.title === f.title && other.version === f.version) ? `, rubric #${f.id}` : ""} (opens in a new tab)`}>View criteria</Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+                {rubricInvalid && <p id="rubric-err" className="signal-text-warning">Select at least one rubric.</p>}
+              </>
+            )}
+          </fieldset>
+        )}
+
+        {/* V-064 AC4: a rubric left out for its program is counted, never silently hidden. */}
+        {excludedForProgramCount > 0 && eligibleFamilies.length > 0 && (
+          <p className="signal-text-help">
+            {excludedForProgramCount} other active rubric{excludedForProgramCount === 1 ? "" : "s"} not
+            shown: {excludedForProgramCount === 1 ? "its" : "their"} program doesn't match this
+            manuscript's ({selectedManuscript!.program}).
+          </p>
+        )}
+
+        {selected.length > 1 && (
+          <section className="signal-rubric-order" aria-labelledby="rubric-order-heading">
+            <h3 id="rubric-order-heading" className="signal-text-label">Report order and roles</h3>
+            <p className="signal-text-help">
+              The first rubric is the primary one and its section comes first. A rubric that counts toward readiness is part
+              of the readiness band. A reported only rubric gets its own section and points but does not move the band. At
+              least one rubric must count.
+            </p>
+            <ol className="signal-rubric-order__list">
+              {selected.map((id, position) => {
+                const family = familyById.get(id);
+                if (!family) return null;
+                return (
+                  <li key={id} className="signal-rubric-order__row">
+                    <div className="signal-rubric-order__identity">
+                      <span className="signal-rubric-order__position" aria-hidden="true">{position + 1}</span>
+                      <span><strong>{family.title}</strong>{position === 0 && <span className="signal-text-help"> Primary rubric</span>}</span>
+                    </div>
+                    <div className="signal-control-cluster">
+                      <button type="button" className="signal-button signal-button--quiet" disabled={position === 0}
+                        aria-label={`Move ${family.title} up`} onClick={() => setSelection(moveRubric(selected, id, -1))}>Move up</button>
+                      <button type="button" className="signal-button signal-button--quiet" disabled={position === selected.length - 1}
+                        aria-label={`Move ${family.title} down`} onClick={() => setSelection(moveRubric(selected, id, 1))}>Move down</button>
+                    </div>
+                    <fieldset className="signal-rubric-order__roles">
+                      <legend className="signal-visually-hidden">Role of {family.title}</legend>
+                      {(["counts", "reported_only"] as const).map((role) => (
+                        <label key={role} className="signal-inline-row">
+                          <input type="radio" name={`rubric-role-${id}`} value={role} checked={roles[id] === role}
+                            onChange={() => setRoleOverrides((current) => ({ ...current, [id]: role }))} />
+                          {ROLE_LABEL[role]}
+                        </label>
+                      ))}
+                    </fieldset>
+                  </li>
+                );
+              })}
+            </ol>
+            {noneCounts && (
+              <p role="alert" className="signal-text-warning">
+                At least one rubric must count toward readiness. Set one of them to Counts toward readiness.
+              </p>
+            )}
+          </section>
+        )}
+
+        <SelectionEstimate
+          state={estimateView}
+          rubricCount={selected.length}
+          resetAt={quota.data?.reset_at}
+          selected={selected.map((id) => ({ id, title: familyById.get(id)?.title ?? `Rubric ${id}` }))}
+          onRemove={(id) => setSelection(selected.filter((item) => item !== id))}
+          onRetry={() => { void estimate.refetch(); }}
+        />
+
+        <p className="signal-text-help">
+          Checks run one at a time. If another is already in progress, this one queues automatically and starts as soon as
+          it's free.
+        </p>
+
+        {serverError && (
+          <Alert title="The check could not be started. Nothing was spent." tone="error" role="alert">{serverError}</Alert>
+        )}
+      </div>
+    </Dialog>
   );
 }
