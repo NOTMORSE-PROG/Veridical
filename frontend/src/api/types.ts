@@ -1545,6 +1545,269 @@ export interface PublicFindingDetailOut {
   citation_metadata_review_warning?: FlagOut["citation_metadata_review_warning"];
 }
 
+// ---------------------------------------------------------------------------
+// V-108: several rubrics per check, rubric kind and pass mark, criterion
+// scope, Student Outcome sets and tags, the per-rubric report sections and
+// the outcome roll-up (backend V-099, V-101, V-102). Fields on existing
+// shapes are added by interface merging so this block stays in one place.
+// ---------------------------------------------------------------------------
+
+export type RubricKind = "general" | "student_outcome";
+export type CriterionScope = "paper" | "presentation";
+export type RubricRole = "counts" | "reported_only";
+
+/** A criterion's Student Outcome tag, as returned on a rubric's criteria. */
+export interface CriterionOutcomeTag {
+  id: number;
+  code: string;
+  title: string;
+  so_set_id: number;
+}
+
+/** A criterion of the version before whose tags were not copied. `reason`:
+ * "no_match", "ambiguous" or "outcome_not_allowed". */
+export interface TagNotCarried {
+  criterion_id: number;
+  text: string;
+  reason: string;
+}
+
+export interface TagCarryReport {
+  from_rubric_id: number;
+  from_version: number;
+  carried_count: number;
+  not_carried_count: number;
+  not_carried: TagNotCarried[];
+}
+
+export interface Criterion {
+  scope?: CriterionScope;
+  student_outcomes?: CriterionOutcomeTag[];
+}
+
+export interface Rubric {
+  program?: string | null;
+  kind?: RubricKind;
+  /** This rubric's own pass mark; null when the configured default applies. */
+  pass_mark?: number | null;
+  /** The pass mark reports use: the rubric's own, or the default. */
+  effective_pass_mark?: number;
+  tag_carry_report?: TagCarryReport | null;
+}
+
+export interface OutcomeTagsUpdateIn {
+  criteria: { criterion_id: number; so_outcome_ids: number[] }[];
+}
+
+export interface StudentOutcome {
+  id: number;
+  code: string;
+  title: string;
+  description: string | null;
+  position: number;
+  tagged_criteria_count: number;
+}
+
+export interface StudentOutcomeSet {
+  id: number;
+  title: string;
+  program_id: number | null;
+  program: string | null;
+  created_at: string;
+  updated_at: string;
+  outcomes: StudentOutcome[];
+}
+
+export interface StudentOutcomeSetSummary {
+  id: number;
+  title: string;
+  program_id: number | null;
+  program: string | null;
+  created_at: string;
+  updated_at: string;
+  outcome_count: number;
+  tagged_criteria_count: number;
+}
+
+export interface PaginatedStudentOutcomeSets {
+  items: StudentOutcomeSetSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface StudentOutcomeIn {
+  id?: number | null;
+  code: string;
+  title: string;
+  description?: string | null;
+}
+
+export interface OutcomesReplaceOut {
+  so_set: StudentOutcomeSet;
+  removed_outcome_ids: number[];
+  removed_tag_count: number;
+}
+
+export interface StudentOutcomeSetDeleteOut {
+  deleted_so_set_id: number;
+  removed_tag_count: number;
+}
+
+/** One problem in a refused outcome list or import (422 invalid_student_outcomes). */
+export interface StudentOutcomeRowError {
+  row: number | null;
+  field: string | null;
+  message: string;
+}
+
+export interface OutcomeTagsRefreshOut {
+  check_run_id: number;
+  rows_before: number;
+  rows_after: number;
+  refreshed_at: string;
+  after_decision: boolean;
+}
+
+export interface CheckRunRubric {
+  id: number;
+  title: string;
+  kind: string;
+  position: number;
+  counts_toward_readiness: boolean;
+}
+
+export interface CheckRun {
+  rubrics?: CheckRunRubric[];
+}
+
+export interface CreateCheckRunIn {
+  manuscript_id: number;
+  rubric_id?: number;
+  rubric_ids?: number[];
+  rubric_roles?: Record<number, RubricRole>;
+}
+
+export interface ManuscriptListItem {
+  latest_done_rubric_ids?: number[];
+  latest_done_rubric_family_ids?: string[];
+  latest_done_rubric_roles?: Record<string, RubricRole>;
+}
+
+export interface RerunEstimateItem {
+  estimate_basis?: "measured" | "modelled";
+  integrity_checks_included?: boolean;
+  predicted_calls_typical?: number;
+  predicted_calls_worst_case?: number;
+}
+
+export interface RubricCallEstimate {
+  rubric_id: number;
+  title: string;
+  ai_graded_criteria: number;
+  presentation_criteria: number;
+  counts_toward_readiness: boolean;
+  predicted_grading_calls: number;
+  predicted_grading_calls_worst_case: number;
+}
+
+export interface RerunEstimateOut {
+  rubrics?: RubricCallEstimate[];
+  predicted_calls_typical?: number;
+  predicted_calls?: number;
+  predicted_calls_worst_case?: number;
+  integrity_checks_included?: boolean;
+  manuscripts_without_integrity_calls?: number;
+  /** Null when today's remaining calls could not be read. */
+  calls_remaining?: number | null;
+  daily_limit?: number | null;
+  /** Whether the worst case fits what is left today; null when unknown. */
+  fits_remaining_quota?: boolean | null;
+  fits_typical?: boolean | null;
+}
+
+/** V-102: why the automatic grading proposed this level and what the next
+ * level asks for. Instructor rows only; never a decision. */
+export interface AiSuggestion {
+  level_rationale: string | null;
+  next_level_gap: string | null;
+  raise_actions: string[];
+  for_level: string;
+  label: string;
+  /** True when it explains a level other than the recorded grade. */
+  proposed_only: boolean;
+}
+
+export interface CriterionResultOut {
+  ai_suggestion?: AiSuggestion | null;
+}
+
+export type RatingBasis = "recorded" | "automatic";
+
+/** One applied rubric's own points and pass mark. Never the readiness band. */
+export interface RubricSection {
+  rubric_id: number;
+  title: string;
+  kind: RubricKind;
+  position: number;
+  counts_toward_readiness: boolean;
+  achieved_points: number | null;
+  max_points: number | null;
+  rating_percent: number | null;
+  rating_basis: RatingBasis | null;
+  rating_basis_label: string | null;
+  pass_mark: number;
+  /** Stated only for recorded points with every levelled criterion decided. */
+  meets_pass_mark: boolean | null;
+  /** What automatic points would give. Only ever shown as a suggestion. */
+  provisional_meets_pass_mark?: boolean | null;
+  n_decided: number;
+  n_levelled: number;
+  pending_presentation_points: number;
+  n_presentation_criteria: number;
+  is_current: boolean;
+  needs_review: boolean;
+  criteria: CriterionResultOut[];
+}
+
+export interface OutcomeContributingRubric {
+  position: number;
+  title: string;
+  counts_toward_readiness: boolean;
+}
+
+export interface OutcomeRollupRow {
+  so_set_id: number;
+  so_set_title: string;
+  outcome_id: number | null;
+  code: string;
+  title: string;
+  achieved_points: number | null;
+  max_points: number | null;
+  rating_percent: number | null;
+  rating_percent_label: string;
+  rating_basis: RatingBasis | null;
+  rating_basis_label: string | null;
+  n_criteria: number;
+  n_shared_criteria: number;
+  n_decided: number;
+  n_levelled: number;
+  contributing_rubrics: OutcomeContributingRubric[];
+  reported_only_note: string | null;
+  pending_presentation_points: number;
+}
+
+export interface ReportOut {
+  rubric_sections?: RubricSection[];
+  /** Which rubrics the band rests on, as one sentence. Null for one rubric. */
+  readiness_basis?: string | null;
+  so_rollup?: OutcomeRollupRow[];
+  so_untagged_criteria?: number;
+  so_rollup_note?: string | null;
+  so_tags_refreshed_at?: string | null;
+  so_tags_refreshed_note?: string | null;
+}
+
 // V-110: the Overview's originality and reuse data (GET /stats/originality,
 // V-106) and the statistics correction (POST /flags/{id}/correct-values,
 // V-105). Bands and counts only; the API exposes no similarity share.

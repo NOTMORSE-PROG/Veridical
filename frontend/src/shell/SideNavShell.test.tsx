@@ -48,6 +48,7 @@ describe("navigation data", () => {
       ["Overview", "/overview"],
       ["Manuscripts", "/dashboard"],
       ["Rubrics", "/rubric"],
+      ["Student Outcomes", "/outcomes"],
       ["Library", "/library"],
       ["History", "/audit"],
       ["Settings", "/settings"],

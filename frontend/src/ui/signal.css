@@ -10897,3 +10897,596 @@
     }
   }
 }
+
+/* ---- V-108: rubrics library, criteria scope and tags, Student Outcomes,
+   the multi-rubric picker, rubric points and the outcome roll-up ---- */
+@layer components {
+  .signal-disclosure {
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+  .signal-disclosure--boxed {
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-space-3) var(--signal-space-4);
+  }
+  .signal-disclosure__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-block-size: var(--signal-control-height);
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-signal-ink);
+    font: inherit;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: var(--signal-link-underline-offset);
+    cursor: pointer;
+  }
+  .signal-disclosure__region[hidden] {
+    display: none;
+  }
+
+  /* A suggestion is drawn apart from quoted evidence: dashed, muted, no brand bar. */
+  .signal-ai-suggestion {
+    display: grid;
+    gap: var(--signal-space-3);
+    border: var(--signal-border-hairline) dashed var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface-muted);
+    padding: var(--signal-space-4);
+    color: var(--color-signal-ink);
+  }
+  .signal-ai-suggestion__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--signal-space-2);
+  }
+  .signal-ai-suggestion__title {
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-ai-suggestion__label {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+  .signal-ai-suggestion__facts {
+    display: grid;
+    gap: var(--signal-space-3);
+    margin: 0;
+  }
+  .signal-ai-suggestion__facts dt {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-ai-suggestion__facts dd {
+    margin: 0;
+  }
+  .signal-ai-suggestion__actions {
+    margin: 0;
+    padding-inline-start: var(--signal-space-5);
+  }
+
+  .signal-score-summary {
+    display: grid;
+    gap: var(--signal-space-3);
+  }
+  .signal-score-summary__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-4) var(--signal-space-8);
+    margin: 0;
+  }
+  .signal-score-summary__facts dt {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-score-summary__facts dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .signal-score-summary__score {
+    font-size: var(--signal-type-subhead);
+    font-weight: var(--signal-weight-bold);
+  }
+  .signal-score-summary p,
+  .signal-rubric-points p,
+  .signal-rubric-sections > p {
+    margin: 0;
+  }
+  .signal-rubric-section__markers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-rubric-points__list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-rubric-points__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    padding-block: var(--signal-space-3);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    font-variant-numeric: tabular-nums;
+  }
+  .signal-rubric-points__title {
+    display: grid;
+    flex: 1 1 var(--signal-fact-row-label-max);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .signal-rubric-points__value {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-points-table__scroll {
+    max-inline-size: 100%;
+    overflow-x: auto;
+  }
+  .signal-points-table {
+    inline-size: 100%;
+    min-inline-size: var(--signal-points-table-min);
+    border-collapse: collapse;
+    font-size: var(--signal-type-body);
+    line-height: var(--signal-line-body);
+  }
+  .signal-points-table th,
+  .signal-points-table td {
+    padding: var(--signal-space-3);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    text-align: start;
+    vertical-align: top;
+  }
+  .signal-points-table thead th {
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-points-table tbody th {
+    font-weight: var(--signal-weight-semibold);
+  }
+  /* Stays a table cell, so row rules line up; its parts stack inside it. */
+  .signal-points-table__criterion {
+    min-inline-size: var(--signal-fact-row-label-max);
+    overflow-wrap: anywhere;
+  }
+  .signal-points-table__criterion > * {
+    display: block;
+  }
+  .signal-points-table__criterion > * + * {
+    margin-block-start: var(--signal-space-1);
+  }
+  .signal-points-table__criterion > span:first-child {
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-points-table__caption {
+    padding-block-end: var(--signal-space-2);
+    font-weight: var(--signal-weight-semibold);
+    text-align: start;
+  }
+  .signal-points-table .signal-meter {
+    display: block;
+    margin-block-start: var(--signal-space-1);
+  }
+  .signal-outcome-table__rubrics,
+  .signal-outcome-rollup__notes,
+  .signal-carry-list,
+  .signal-import-errors {
+    margin: 0;
+    padding-inline-start: var(--signal-space-5);
+  }
+  .signal-outcome-table__rubrics {
+    padding-inline-start: 0;
+    list-style: none;
+  }
+
+  .signal-rubric-picker {
+    display: grid;
+    gap: var(--signal-space-3);
+    min-inline-size: 0;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+  .signal-rubric-picker__group {
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+  .signal-rubric-picker__group-title {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-rubric-picker__list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+  }
+  .signal-rubric-picker__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    min-block-size: var(--signal-review-queue-row-min-height);
+    padding: var(--signal-space-3) var(--signal-space-4);
+  }
+  .signal-rubric-picker__row + .signal-rubric-picker__row {
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+  .signal-rubric-picker__choice {
+    display: flex;
+    flex: 1 1 var(--signal-pair-card-min);
+    align-items: start;
+    gap: var(--signal-space-3);
+    min-inline-size: 0;
+    cursor: pointer;
+  }
+  .signal-rubric-picker__choice input {
+    flex: none;
+    margin-block-start: var(--signal-space-1);
+  }
+  .signal-rubric-picker__text {
+    display: grid;
+    gap: var(--signal-space-1);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .signal-rubric-picker__facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-rubric-order {
+    display: grid;
+    gap: var(--signal-space-3);
+  }
+  .signal-rubric-order h3,
+  .signal-rubric-order p {
+    margin: 0;
+  }
+  .signal-rubric-order__list {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-rubric-order__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-3);
+  }
+  .signal-rubric-order__identity {
+    display: flex;
+    flex: 1 1 var(--signal-fact-row-label-max);
+    align-items: center;
+    gap: var(--signal-space-3);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .signal-rubric-order__position {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--signal-criterion-number-size);
+    block-size: var(--signal-criterion-number-size);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-surface-muted);
+    font-weight: var(--signal-weight-bold);
+  }
+  .signal-rubric-order__roles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+  .signal-selection-estimate {
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+  .signal-selection-estimate.signal-panel {
+    padding: var(--signal-space-4);
+  }
+  .signal-selection-estimate p {
+    margin: 0;
+  }
+  .signal-selection-estimate__remove {
+    margin: var(--signal-space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-form-field {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+  .signal-form-field > label {
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-form-field p {
+    margin: 0;
+  }
+  .signal-import-example {
+    min-inline-size: 0;
+  }
+
+  .signal-outcomes__set-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--signal-space-3) var(--signal-space-6);
+  }
+  .signal-outcomes__set-select {
+    flex: 0 1 var(--signal-pair-card-min);
+  }
+  .signal-outcomes__facts {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2) var(--signal-space-5);
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+  }
+  .signal-outcomes__empty {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-3);
+    padding: var(--signal-space-5);
+  }
+  .signal-outcomes__empty p {
+    margin: 0;
+  }
+  .signal-outcomes-table th:first-child {
+    inline-size: var(--signal-outcome-code-width);
+  }
+  .signal-outcomes-table td:last-child {
+    min-inline-size: var(--signal-outcome-actions-width);
+  }
+  .signal-outcomes-first-use__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: var(--signal-space-6);
+    padding: var(--signal-space-5);
+  }
+  .signal-outcomes-first-use__grid p {
+    margin: 0;
+  }
+
+  .signal-outcome-tags {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+  .signal-outcome-tags p {
+    margin: 0;
+  }
+  .signal-outcome-tags__label {
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-outcome-tags__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-outcome-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-1);
+    min-block-size: var(--signal-control-height);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    padding-inline: var(--signal-space-3);
+    font: inherit;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    cursor: pointer;
+  }
+  .signal-outcome-tag:disabled {
+    cursor: default;
+    color: var(--color-signal-ink-muted);
+  }
+
+  .signal-criterion-card__outcomes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--signal-pair-card-min)), 1fr));
+    gap: var(--signal-space-4);
+    margin-block: var(--signal-space-4);
+  }
+  .signal-scope-choice,
+  .signal-rubric-identity__row {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+  .signal-scope-choice legend,
+  .signal-rubric-identity__row legend,
+  .signal-rubric-identity__row > label {
+    padding: 0;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-scope-choice p,
+  .signal-rubric-identity__row p {
+    margin: 0;
+  }
+  .signal-scope-choice__options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2) var(--signal-space-5);
+  }
+  .signal-scope-choice__options label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-block-size: var(--signal-control-height);
+    cursor: pointer;
+  }
+  .signal-scope-choice__note {
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface-muted);
+    padding: var(--signal-space-2) var(--signal-space-3);
+  }
+  .signal-tag-save {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-3);
+  }
+  .signal-tag-save p {
+    margin: 0;
+  }
+
+  .signal-rubric-identity {
+    margin-block: var(--signal-space-4);
+  }
+  .signal-rubric-identity__pass {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-3);
+  }
+  .signal-rubric-identity__pass-input {
+    inline-size: var(--signal-criterion-weight-width);
+  }
+  .signal-rubric-identity__facts {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+  }
+  .signal-rubric-identity__facts > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-3);
+  }
+  .signal-rubric-identity__facts dt {
+    min-inline-size: var(--signal-fact-row-label-min);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-rubric-identity__facts dd {
+    margin: 0;
+  }
+  .signal-rubric-identity__lock {
+    margin: 0;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface-muted);
+    padding: var(--signal-space-3);
+  }
+
+  .signal-rubric-library {
+    display: grid;
+    grid-template-columns: var(--signal-rubric-library-grid);
+    align-items: start;
+    gap: var(--signal-space-6);
+  }
+  .signal-rubric-library__detail {
+    min-inline-size: 0;
+  }
+  .signal-rubric-list__filter {
+    padding: var(--signal-space-3) var(--signal-space-4);
+  }
+  .signal-rubric-list__items {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-rubric-list__item {
+    display: grid;
+    gap: var(--signal-space-1);
+    padding: var(--signal-space-3) var(--signal-space-4);
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-inline-start: var(--signal-focus-ring-width) solid transparent;
+  }
+  /* Yellow marks where the instructor is: the selected rubric. */
+  .signal-rubric-list__item--current {
+    border-inline-start-color: var(--color-signal-brand);
+    background: var(--color-signal-surface-muted);
+  }
+  .signal-rubric-list__title {
+    font-weight: var(--signal-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+  .signal-rubric-list__meta {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+  }
+  .signal-rubric-list__empty {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-2);
+    padding: var(--signal-space-4);
+  }
+  .signal-rubric-list__empty p {
+    margin: 0;
+  }
+  .signal-report-hero__basis {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  /* Beside the list, the selected rubric has two thirds of the page: its
+     actions move under the identity instead of taking a column of their own. */
+  @media (max-width: 1199px) {
+    .signal-rubric-library__detail .signal-active-format {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--signal-space-5);
+    }
+    .signal-rubric-library__detail .signal-active-format__rail {
+      display: none;
+    }
+    .signal-rubric-library__detail .signal-active-format__actions {
+      display: flex;
+      flex-wrap: wrap;
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .signal-rubric-library,
+    .signal-outcomes-first-use__grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

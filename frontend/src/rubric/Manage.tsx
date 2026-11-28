@@ -1,9 +1,11 @@
-// V-073 screen 4m — Rubric Studio. The active format is the workspace;
-// versions form an explicit timeline and never look like interchangeable rows.
+// V-073 screen 4m — Rubrics. A list of every rubric with its kind and pass
+// mark (V-108), the selected rubric as the workspace, and its versions as an
+// explicit timeline that never looks like interchangeable rows.
 import { useEffect, useId, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { RubricListItem } from "../api/types";
+import type { Rubric, RubricKind } from "../api/types";
 import { formatChoiceLabel } from "../domain/formatIdentity";
 import { usePrograms } from "../dashboard/useDashboard";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -18,10 +20,17 @@ import { CitationRecencySetting } from "./CitationRecencySetting";
 import {
   useActivateRubric,
   useDeleteRubric,
+  useRubric,
+  useRubricDetails,
   useRubricFamilies,
   useRubricVersions,
   useSetRubricFamilyProgram,
 } from "./useRubric";
+import { Disclosure } from "../ui/Disclosure";
+import { Panel } from "../ui/Panel";
+import { StatusChip } from "../ui/StatusChip";
+import { RubricIdentityForm } from "./RubricIdentityForm";
+import { KIND_LABEL, isRubricDetail, kindLabel, passMarkLabel } from "./rubricFacts";
 import { PageHeader } from "../ui/PageHeader";
 import { formatDate } from "../domain/localDate";
 
@@ -73,6 +82,77 @@ function VersionState({ version, latest }: { version: RubricListItem; latest: nu
   return <span className={`signal-version-state signal-version-state--${label.toLowerCase()}`}>{label}</span>;
 }
 
+type KindFilter = "all" | RubricKind;
+
+// The master list: every rubric family with its kind, pass mark, version and
+// program. Rows are links, so the selection lives in the address.
+function RubricList({ families, selectedId, details }: {
+  families: readonly RubricListItem[];
+  selectedId: string;
+  details: ReadonlyMap<number, Rubric>;
+}) {
+  const [filter, setFilter] = useState<KindFilter>("all");
+  const kindOf = (family: RubricListItem): RubricKind => details.get(family.id)?.kind ?? "general";
+  const counts = {
+    all: families.length,
+    general: families.filter((family) => kindOf(family) === "general").length,
+    student_outcome: families.filter((family) => kindOf(family) === "student_outcome").length,
+  };
+  const shown = families.filter((family) => filter === "all" || kindOf(family) === filter);
+  return (
+    <Panel title="Your rubrics" headingLevel={2} headingId="rubric-list-heading" flush className="signal-rubric-list">
+      <div className="signal-segmented signal-rubric-list__filter" role="group" aria-label="Show rubrics of kind">
+        {(["all", "general", "student_outcome"] as const).map((value) => (
+          <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            {value === "all" ? "All" : KIND_LABEL[value]} <span aria-hidden="true">{counts[value]}</span>
+            <span className="signal-visually-hidden">, {counts[value]}</span>
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? (
+        <div className="signal-rubric-list__empty">
+          <p>No {filter === "student_outcome" ? "student outcome" : "general"} rubric yet.</p>
+          <Button variant="quiet" onClick={() => setFilter("all")}>Show all rubrics</Button>
+        </div>
+      ) : (
+        <ul className="signal-rubric-list__items">
+          {shown.map((family) => {
+            const detail = details.get(family.id);
+            const current = family.rubric_family_id === selectedId;
+            return (
+              <li key={family.rubric_family_id} className={current ? "signal-rubric-list__item signal-rubric-list__item--current" : "signal-rubric-list__item"}>
+                <Link to={`?family=${family.rubric_family_id}`} aria-current={current ? "true" : undefined}
+                  aria-label={`${formatChoiceLabel(family, families)}${detail ? `, ${kindLabel(detail.kind)}, ${passMarkLabel(detail)}` : ""}`}>
+                  <span className="signal-rubric-list__title">{family.title}</span>
+                </Link>
+                <span className="signal-rubric-list__meta">{detail ? `${kindLabel(detail.kind)} · ${passMarkLabel(detail)}` : "Kind and pass mark loading"}</span>
+                <span className="signal-rubric-list__meta">
+                  {family.criteria_count} {family.criteria_count === 1 ? "criterion" : "criteria"} · v{family.version} {family.is_active ? "Active" : "Draft"}
+                  {family.program ? ` · ${family.program}` : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function IdentitySection({ rubricId }: { rubricId: number }) {
+  const { data, isPending, isError, refetch } = useRubric(rubricId);
+  if (isPending) return <p role="status" aria-busy="true" className="signal-field-hint">Loading kind and pass mark</p>;
+  if (isError || !isRubricDetail(data)) {
+    return (
+      <Alert title="Kind and pass mark could not be loaded" tone="error" role="alert">
+        <p>Your rubric has not changed.</p>
+        <Button variant="secondary" onClick={() => { void refetch(); }}>Try again</Button>
+      </Alert>
+    );
+  }
+  return <RubricIdentityForm rubric={data} />;
+}
+
 export function ManageRubricPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const historyHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -85,6 +165,12 @@ export function ManageRubricPage() {
   const family = (families ?? []).find((item) => item.rubric_family_id === selectedFamilyId)
     ?? defaultFamily;
   const { data: versions } = useRubricVersions(family?.rubric_family_id);
+  const detailQueries = useRubricDetails((families ?? []).map((item) => item.id));
+  const details = new Map<number, Rubric>();
+  (families ?? []).forEach((item, index) => {
+    const data = detailQueries[index]?.data;
+    if (isRubricDetail(data)) details.set(item.id, data);
+  });
   const activate = useActivateRubric();
   const remove = useDeleteRubric();
   const [uploadTarget, setUploadTarget] = useState<{ familyId?: string; familyLabel?: string } | null>(null);
@@ -196,26 +282,9 @@ export function ManageRubricPage() {
         <ActionLink to={`/rubric/${blockedVersion.version.id}/review`}>Review Version {blockedVersion.version.version}</ActionLink>
       </Alert>}
 
-      {(families?.length ?? 0) > 1 && (
-        <div className="signal-family-switcher">
-          <label htmlFor="required-format-family">Rubric</label>
-          <select
-            id="required-format-family"
-            value={family.rubric_family_id}
-            aria-describedby="selected-format-identity"
-            onChange={(event) => {
-              const next = new URLSearchParams(searchParams);
-              next.set("family", event.target.value);
-              setSearchParams(next);
-            }}
-          >
-            {families?.map((item) => <option key={item.rubric_family_id} value={item.rubric_family_id}>{formatChoiceLabel(item, families)}</option>)}
-          </select>
-          <p id="selected-format-identity" className="signal-family-switcher__identity">Selected rubric: {formatChoiceLabel(family, families ?? [])}.</p>
-          <p>{families?.length} rubric families are available. Reports remain pinned to the version that produced them.</p>
-        </div>
-      )}
-
+      <div className="signal-rubric-library">
+      <RubricList families={families ?? []} selectedId={family.rubric_family_id} details={details} />
+      <div className="signal-section-flow signal-rubric-library__detail">
       <section className="signal-active-format" aria-labelledby="active-format-heading">
         <div className="signal-active-format__rail" aria-hidden="true"><span /></div>
         <div>
@@ -226,9 +295,14 @@ export function ManageRubricPage() {
             <span>{displayVersion.criteria_count} {displayVersion.criteria_count === 1 ? "criterion" : "criteria"}</span>
             <VersionState version={displayVersion} latest={latestVersion} />
             <FormatReviewStateTag rubricId={displayVersion.id} />
+            {details.get(displayVersion.id) && <StatusChip>{kindLabel(details.get(displayVersion.id)!.kind)}</StatusChip>}
           </div>
+          <IdentitySection rubricId={displayVersion.id} />
           <ProgramControl familyId={family.rubric_family_id} program={displayVersion.program} />
-          <CitationRecencySetting familyId={family.rubric_family_id} rubricId={displayVersion.id} />
+          {/* Kept out of the identity block: a check setting, not what the rubric is. */}
+          <Disclosure summary="Check settings for this rubric (citation recency)" variant="boxed">
+            <CitationRecencySetting familyId={family.rubric_family_id} rubricId={displayVersion.id} />
+          </Disclosure>
           {!activeVersion && <Alert title="No active version" tone="warning">Review and activate a version before starting manuscript checks.</Alert>}
         </div>
         <div className="signal-active-format__actions">
@@ -278,6 +352,8 @@ export function ManageRubricPage() {
           ))}
         </ol>
       </section>
+      </div>
+      </div>
 
       {deleteTarget && (
         <Dialog

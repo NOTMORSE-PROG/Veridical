@@ -337,6 +337,44 @@ describe("RerunModal", () => {
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
   });
 
+  it("runs again with every rubric of the last check at its active version, in the same roles", async () => {
+    const families: RubricListItem[] = [
+      ...ACTIVE_FAMILY,
+      { ...ACTIVE_FAMILY[0], id: 14, rubric_family_id: "fam-so", title: "SO Research", version: 3 },
+    ];
+    const posted: unknown[] = [];
+    const estimates: URL[] = [];
+    const base = stubBase({
+      "/manuscripts": { items: [manuscript({
+        latest_done_rubric_ids: [5, 6],
+        latest_done_rubric_family_ids: ["fam-1", "fam-so"],
+        latest_done_rubric_roles: { 5: "counts", 6: "reported_only" },
+      })], total: 1, page: 1, page_size: 200 },
+      "/rubric-families": families,
+    });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/check-runs/rerun-estimate") {
+        estimates.push(url);
+        return new Response(JSON.stringify({ items: [{ manuscript_id: 1, estimated_calls: 4 }], total_estimated_calls: 4, manuscripts_with_no_estimate: 0,
+          predicted_calls_typical: 4, predicted_calls_worst_case: 11, calls_remaining: 100, fits_remaining_quota: true }), { status: 200 });
+      }
+      if (url.pathname === "/check-runs" && init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: 99, manuscript_id: 1, rubric_id: 9, status: "queued" }), { status: 201 });
+      }
+      return base(input, init);
+    }));
+    renderWithProviders(<RerunModal onClose={() => {}} />);
+    expect(await screen.findByText("Rubrics: TIP Rubric (counts toward readiness), SO Research (reported only).")).toBeVisible();
+    expect(await screen.findByText(/Estimated AI usage for 2 rubrics: about/)).toBeVisible();
+    expect(estimates.at(-1)?.searchParams.getAll("rubric_ids")).toEqual(["9", "14"]);
+    expect(estimates.at(-1)?.searchParams.getAll("reported_only_rubric_ids")).toEqual(["14"]);
+    fireEvent.click(screen.getByRole("button", { name: "Run 1 manuscript again" }));
+    expect(await screen.findByText("Submitted")).toBeInTheDocument();
+    expect(posted).toEqual([{ manuscript_id: 1, rubric_ids: [9, 14], rubric_roles: { 9: "counts", 14: "reported_only" } }]);
+  });
+
   it("keeps keyboard focus inside the dialog while the submitting footer replaces its trigger", async () => {
     let release: (value: Response) => void = () => {};
     const accepted = new Promise<Response>((resolve) => { release = resolve; });

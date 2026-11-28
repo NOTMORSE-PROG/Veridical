@@ -1,4 +1,5 @@
 import { AUTOMATIC_GRADE_COPY, automaticGradeCaution, automaticGradeChip, automaticGradeLines, automaticGradePasses } from "../domain/automaticGrade";
+import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { RecordedEvidencePage } from "./RecordedEvidencePage";
 import { EvidenceItem } from "./EvidenceItem";
 import { sharedFindingsIntro } from "./sharedModuleStatus";
@@ -877,6 +878,8 @@ function SignalResolutionCard({ item, checkRunId, sharedReasonId, sourceTarget, 
         </div>
         </>}
       </section>
+      {/* V-108: the automatic grading's explanation of its proposed level, set apart from the quoted evidence. */}
+      {canonical && <AiSuggestionDisclosure suggestion={canonical.ai_suggestion} level={canonical.level} criterionText={item.criterion_text} />}
       <section className="signal-item-section signal-criterion-packet" aria-label={`Quoted evidence for ${item.criterion_text}`}>
         <h4 className="signal-item-section__title">{CRITERION_REVIEW_COPY.evidenceSection}</h4>
         <p id={sourceQualificationId} className="signal-field-hint">{RECORDED_GRADE_BASIS.qualification}</p>
@@ -1393,6 +1396,7 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
           return <li key={row.criterion_id} className="signal-result-card signal-result-card--waiting"><div className="signal-result-card__top"><span className="signal-result-card__number">{index + 1}</span><span className="signal-outcome signal-outcome--review">{GRADE_LIST_COPY.waiting}</span></div>
             <h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1}>{row.text}</h3>
             <p className="signal-resolution-note">{GRADE_LIST_COPY.waitingNote}</p>
+            <AiSuggestionDisclosure suggestion={(row as CriterionResultOut).ai_suggestion} level={row.level} criterionText={row.text} />
             <ActionLink to={`${workspaceStepPath(checkRunId, "criteria")}&${SELECTED_CRITERION_PARAM}=${row.criterion_id}`} variant="secondary" aria-label={`${GRADE_LIST_COPY.gradeIt}: ${row.text}`}>{GRADE_LIST_COPY.gradeIt}</ActionLink></li>;
         }
         const display = resultDisplay(row);
@@ -1512,6 +1516,8 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
                 && <ActionLink variant="quiet" aria-label={`Change grade in review: ${row.text}`}
                   to={`${workspaceStepPath(checkRunId, "grades")}&${SAVED_CRITERION_PARAM}=${row.criterion_id}#${criterionRecordId(checkRunId, row.criterion_id)}`}>Change grade in review</ActionLink>}
               {assessment.ruleScopeUnconfirmed && assessment.instructorRecorded && <RuleScopeNotice earlier />}
+              {/* V-108: the automatic grading's explanation, closed and apart from evidence. Instructor rows only. */}
+              {!publicView && <AiSuggestionDisclosure suggestion={(row as CriterionResultOut).ai_suggestion} level={row.level} criterionText={row.text} />}
               {detailsInDialog && !publicSelection ? <>
                 {detailsNote(assessment.summary) && <p className="signal-field-hint signal-result-card__details-note">{detailsNote(assessment.summary)}</p>}
                 <Button id={evidenceSummaryId} variant="secondary" className="signal-result-card__details" aria-haspopup="dialog"

@@ -33,6 +33,7 @@ import { SignalReportPage } from "./report/SignalReport";
 import { CriterionReviewLayout } from "./report/CriterionReviewScope";
 import { RouteFrame } from "./routing/RouteFrame";
 import { ManageRubricPage } from "./rubric/Manage";
+import { StudentOutcomesPage } from "./outcomes/StudentOutcomes";
 import { SignalReviewCriteriaPage } from "./rubric/SignalReviewCriteria";
 import { SettingsPage } from "./settings/Settings";
 import { StoredFilesPage } from "./storedFiles/StoredFiles";
@@ -61,6 +62,7 @@ const router = createBrowserRouter(
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/rubric" element={<ManageRubricPage />} />
+          <Route path="/outcomes" element={<StudentOutcomesPage />} />
           <Route path="/library" element={<SignalLibraryPage />} />
           <Route path="/library/compare" element={<SignalLibraryComparePage />} />
           {/* V-077: static paths stay ahead of the record route. */}

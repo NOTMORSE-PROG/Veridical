@@ -43,10 +43,12 @@ import { Tabs } from "../ui/Tabs";
 import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { buildProcessSteps } from "../domain/processSteps";
+import { RubricPointsPanel, RubricSectionList } from "./RubricSections";
+import { OutcomeRollup } from "./OutcomeRollup";
 
-type RecordTab = "grades" | "findings" | "images" | "limits";
+type RecordTab = "grades" | "rubrics" | "outcomes" | "findings" | "images" | "limits";
 const RECORD_TAB_PARAM = "section";
-const RECORD_TABS: RecordTab[] = ["grades", "findings", "images", "limits"];
+const RECORD_TABS: RecordTab[] = ["grades", "rubrics", "outcomes", "findings", "images", "limits"];
 
 // The record below the summary is split into tabs. A section hash (Audit
 // returns, the findings count, the limits link) or an older review_step
@@ -201,7 +203,7 @@ export function SignalReportPage() {
           {readFailed && <ReportReadNotice retrying={fetchStatus === "fetching"} onRetry={() => { void refetch(); }} />}
           <p role="status" aria-live="polite" className={missingSourceAction ? undefined : "signal-visually-hidden"}>{missingSourceAction ? "The original source action is no longer available. Review the current report below." : ""}</p>
           <section className="signal-report-hero" aria-labelledby="readiness-band-heading" aria-describedby={readFailed ? "report-read-failure" : undefined}>
-            <div className="signal-report-hero__summary"><p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="readiness-band-heading"><ReadinessBand status={report.status} /></h2>{needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}<p>{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p><RuleScopeSummary rows={report.results} checkRunId={id} />
+            <div className="signal-report-hero__summary"><p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="readiness-band-heading"><ReadinessBand status={report.status} /></h2>{needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}<p>{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p>{report.readiness_basis && <p className="signal-report-hero__basis">{report.readiness_basis}</p>}<RuleScopeSummary rows={report.results} checkRunId={id} />
               <div className="signal-control-cluster signal-report-task-actions">
               {limits.length > 0 && <Link to={jumpTo("coverage-statement-heading")} onClick={focusReportJumpTarget}>{limits.length} assessment {limits.length === 1 ? "limit" : "limits"}</Link>}
             </div>
@@ -228,6 +230,8 @@ export function SignalReportPage() {
               <div><dt>Instructor decision</dt><dd>{report.decision ? DECISION_LABEL[report.decision] : "Not recorded"}</dd></div>
             </dl>
           </section>
+          {/* A rubric's own points sit in their own panel, never in the band's (D-038). */}
+          <RubricPointsPanel sections={report.rubric_sections ?? []} />
 
             <div className="signal-attached-flow signal-report-tools">
               <div className="signal-report-actions signal-control-cluster">
@@ -265,6 +269,8 @@ export function SignalReportPage() {
               onChange={selectTab}
               tabs={[
                 { id: "grades", label: "Criterion records", count: report.results.length },
+                ...(report.rubric_sections?.length ? [{ id: "rubrics" as const, label: "Rubric points", count: report.rubric_sections.length }] : []),
+                ...(report.rubric_sections?.length ? [{ id: "outcomes" as const, label: "Student Outcomes", count: report.so_rollup?.length ?? 0 }] : []),
                 { id: "findings", label: "Integrity findings", count: flagsQuery.data ? flagsQuery.data.filter(flag => !isOptionalComparisonLead(flag) && !isUncountedRecencyNote(flag) && !isLegacyUndecided(flag)).length : undefined },
                 { id: "images", label: `Image descriptions (${report.figure_readings?.filter((item) => item.status === "available").length ?? 0} of ${report.figure_readings?.length ?? 0})` },
                 { id: "limits", label: "Assessment limits", count: limits.length },
@@ -273,6 +279,14 @@ export function SignalReportPage() {
             <div role="tabpanel" id="record-panel-grades" aria-labelledby="record-tab-grades" hidden={tab !== "grades"}>
               <SignalCriteriaResults results={report.results} checkRunId={report.check_run_id} detailsInDialog readOnly />
             </div>
+            {report.rubric_sections?.length ? <>
+              <div role="tabpanel" id="record-panel-rubrics" aria-labelledby="record-tab-rubrics" hidden={tab !== "rubrics"}>
+                <RubricSectionList sections={report.rubric_sections} checkRunId={report.check_run_id} readinessBasis={report.readiness_basis} />
+              </div>
+              <div role="tabpanel" id="record-panel-outcomes" aria-labelledby="record-tab-outcomes" hidden={tab !== "outcomes"}>
+                <OutcomeRollup report={report} />
+              </div>
+            </> : null}
             <div role="tabpanel" id="record-panel-findings" aria-labelledby="record-tab-findings" hidden={tab !== "findings"}>
               <SignalFlagsPanel checkRunId={report.check_run_id} unresolvedHighFlagCount={report.unresolved_high_flag_count} originalityScope={report.originality_scope} statisticalScope={report.statistical_check_scope} active={tab === "findings"} />
             </div>

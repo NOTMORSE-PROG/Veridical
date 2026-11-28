@@ -11,6 +11,7 @@ import { groupOwnerCurrent, ownedGroupQueryKey, readOwnedGroup, useGroupQueryOwn
 import type {
   CheckRun,
   ConfirmGroupResponse,
+  CreateCheckRunIn,
   ManuscriptGroup,
   PaginatedManuscripts,
   RerunEstimateOut,
@@ -122,7 +123,7 @@ export function useConfirmGroup(manuscriptId: number | undefined) {
 export function useCreateCheckRun() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { manuscript_id: number; rubric_id: number }) =>
+    mutationFn: (body: CreateCheckRunIn) =>
       api.post<CheckRun>("/check-runs", body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["check-runs"] });
@@ -142,16 +143,56 @@ export function useCreateCheckRun() {
 // re-run against `rubricId`. Not Gemini-billed itself (reads audit_log,
 // a cheap DB aggregate) -- `staleTime` exists to avoid re-querying on
 // every checkbox toggle within one modal session, not to protect quota.
-export function useRerunEstimate(manuscriptIds: number[], rubricId: number | undefined) {
+export function useRerunEstimate(
+  manuscriptIds: number[],
+  rubricId: number | undefined,
+  // V-108: the full rubric set and roles, when every selected manuscript
+  // re-runs the same set; otherwise the primary rubric alone is priced.
+  rubricSet?: { rubricIds: number[]; roles: Record<number, "counts" | "reported_only"> } | null,
+) {
   const sortedKey = [...manuscriptIds].sort((a, b) => a - b).join(",");
+  const setKey = rubricSet ? rubricSet.rubricIds.map((id) => `${id}:${rubricSet.roles[id] ?? ""}`).join(",") : "";
   return useQuery({
-    queryKey: ["rerun-estimate", rubricId, sortedKey],
+    queryKey: ["rerun-estimate", rubricId, sortedKey, setKey],
     queryFn: () => {
-      const params = new URLSearchParams({ rubric_id: String(rubricId) });
+      const params = new URLSearchParams();
+      if (rubricSet && rubricSet.rubricIds.length > 1) {
+        for (const id of rubricSet.rubricIds) params.append("rubric_ids", String(id));
+        for (const id of rubricSet.rubricIds) {
+          const role = rubricSet.roles[id];
+          if (role) params.append(role === "counts" ? "counts_rubric_ids" : "reported_only_rubric_ids", String(id));
+        }
+      } else {
+        params.append("rubric_id", String(rubricId));
+      }
       for (const id of manuscriptIds) params.append("manuscript_id", String(id));
       return api.get<RerunEstimateOut>(`/check-runs/rerun-estimate?${params.toString()}`);
     },
     enabled: manuscriptIds.length > 0 && rubricId !== undefined,
+    staleTime: 30_000,
+  });
+}
+
+// V-108 (screen 4e): the quota estimate for one manuscript and a chosen set
+// of rubrics, with any role the instructor changed. An audit-log aggregate on
+// the server, so it spends no AI requests.
+export function useSelectionEstimate({ manuscriptId, rubricIds, roleOverrides, enabled }: {
+  manuscriptId: number | undefined;
+  rubricIds: readonly number[];
+  roleOverrides: Readonly<Record<number, "counts" | "reported_only">>;
+  enabled: boolean;
+}) {
+  const overrides = rubricIds.filter((id) => roleOverrides[id]).map((id) => [id, roleOverrides[id]] as const);
+  return useQuery({
+    queryKey: ["selection-estimate", manuscriptId, rubricIds.join(","), overrides.map(([id, role]) => `${id}:${role}`).join(",")],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      for (const id of rubricIds) params.append("rubric_ids", String(id));
+      for (const [id, role] of overrides) params.append(role === "counts" ? "counts_rubric_ids" : "reported_only_rubric_ids", String(id));
+      if (manuscriptId !== undefined) params.append("manuscript_id", String(manuscriptId));
+      return api.get<RerunEstimateOut>(`/check-runs/rerun-estimate?${params.toString()}`);
+    },
+    enabled: enabled && manuscriptId !== undefined && rubricIds.length > 0,
     staleTime: 30_000,
   });
 }

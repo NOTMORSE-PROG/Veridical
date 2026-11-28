@@ -1338,3 +1338,55 @@ describe("readiness report review fixes", () => {
     expect(screen.queryByText(/in step 1/i)).not.toBeInTheDocument();
   });
 });
+
+describe("rubric sections on the report (V-108)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const SECTIONS_REPORT: ReportOut = {
+    ...BASE_REPORT,
+    readiness_basis: "The readiness band is based on: T.I.P. Capstone Rubric. Reported only, not part of the readiness band: SO Research.",
+    results: [{ ...BASE_REPORT.results[0], ai_suggestion: { level_rationale: "Stated and bounded.", next_level_gap: null, raise_actions: [], for_level: "pass",
+      label: "Suggestion from automatic grading. Not checked against the manuscript and not part of the grade.", proposed_only: false } }],
+    rubric_sections: [
+      { rubric_id: 9, title: "T.I.P. Capstone Rubric", kind: "general", position: 0, counts_toward_readiness: true, achieved_points: 43, max_points: 50,
+        rating_percent: 86, rating_basis: "recorded", rating_basis_label: "Recorded points", pass_mark: 80, meets_pass_mark: true,
+        n_decided: 1, n_levelled: 1, pending_presentation_points: 0, n_presentation_criteria: 0, is_current: true, needs_review: false, criteria: [] },
+      { rubric_id: 12, title: "SO Research", kind: "student_outcome", position: 1, counts_toward_readiness: false, achieved_points: 21, max_points: 36,
+        rating_percent: 58.3, rating_basis: "automatic", rating_basis_label: "Suggested points", pass_mark: 80, meets_pass_mark: null,
+        provisional_meets_pass_mark: false, n_decided: 0, n_levelled: 3, pending_presentation_points: 0, n_presentation_criteria: 0,
+        is_current: true, needs_review: false, criteria: [] },
+    ],
+    so_rollup: [],
+  };
+
+  it("puts the readiness basis with the band and each rubric's points in a separate panel", async () => {
+    stubReport(SECTIONS_REPORT);
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const hero = (await screen.findByRole("heading", { name: "Ready" })).closest("section")!;
+    expect(within(hero).getByText(/The readiness band is based on: T.I.P. Capstone Rubric/)).toBeVisible();
+    expect(within(hero).queryByText(/43 of 50/)).not.toBeInTheDocument();
+    const points = screen.getByRole("region", { name: "Rubric points" });
+    expect(hero.contains(points)).toBe(false);
+    expect(within(points).getByText("43 of 50 points")).toBeVisible();
+    expect(within(points).getByText("Suggested: would be below")).toBeVisible();
+    expect(screen.getByRole("tab", { name: /Rubric points/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Student Outcomes/ })).toBeInTheDocument();
+  });
+
+  it("offers the level explanation on a criterion record when the row carries one", async () => {
+    stubReport(SECTIONS_REPORT);
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const toggle = await screen.findByRole("button", { name: `Why this level, and what would raise it: ${BASE_REPORT.results[0].text}` });
+    fireEvent.click(toggle);
+    expect(screen.getByText("Suggestion from automatic grading. Not checked against the manuscript and not part of the grade.")).toBeVisible();
+  });
+
+  it("shows no rubric panel or explanation for a report recorded before them", async () => {
+    stubReport();
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    await screen.findByRole("heading", { name: "Ready" });
+    expect(screen.queryByRole("region", { name: "Rubric points" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Why this level/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Student Outcomes/ })).not.toBeInTheDocument();
+  });
+});

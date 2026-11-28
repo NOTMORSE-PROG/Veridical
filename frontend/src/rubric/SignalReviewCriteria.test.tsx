@@ -170,7 +170,8 @@ describe("SignalReviewCriteriaPage", () => {
     const summary = await screen.findByRole("alert");
     expect(summary).toHaveFocus();
     expect(screen.getByRole("button", { name: "Criterion 1 has no text." })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The rubric read only: no save was sent (the outcome list is read beside it).
+    expect(fetchMock.mock.calls.filter((call: unknown[]) => !String(call[0]).includes("/so-sets"))).toHaveLength(1);
   });
 
   it.each(["Save draft", "Confirm and activate rubric"])("%s rejects incomplete added criteria before sending a request", async (action) => {
@@ -212,7 +213,8 @@ describe("SignalReviewCriteriaPage", () => {
     const summary = await screen.findByRole("alert");
     await waitFor(() => expect(summary).toHaveFocus());
     expect(within(summary).getByRole("button", { name: "Add at least one criterion." })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The rubric read only: no save was sent (the outcome list is read beside it).
+    expect(fetchMock.mock.calls.filter((call: unknown[]) => !String(call[0]).includes("/so-sets"))).toHaveLength(1);
   });
 
   it("invalid save-and-leave closes the dialog, focuses errors, and keeps dirty edits", async () => {

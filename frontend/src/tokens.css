@@ -516,6 +516,11 @@
   /* An inline text action still meets the 24px target minimum (WCAG 2.5.8). */
   --signal-inline-action-min-height: 1.5rem;
   --signal-review-queue-row-min-height: 4.5rem;
+  /* V-108 rubrics, picker and outcomes. */
+  --signal-rubric-library-grid: minmax(0, 1fr) minmax(0, 2fr);
+  --signal-outcome-code-width: 6rem;
+  --signal-points-table-min: 36rem;
+  --signal-outcome-actions-width: 18rem;
   --signal-border-hairline: 1px;
   --signal-border-emphasis: 2px;
   --signal-border-error-rail: 5px;

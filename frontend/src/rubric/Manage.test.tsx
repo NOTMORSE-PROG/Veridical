@@ -34,6 +34,21 @@ const V1: RubricListItem = {
   program: null,
 };
 
+function rubricDetail(item: RubricListItem, extra: Record<string, unknown> = {}) {
+  return {
+    id: item.id, rubric_family_id: item.rubric_family_id, version: item.version, title: item.title,
+    parse_status: "parsed", parse_issues: null, is_active: item.is_active, is_latest_version: true, can_edit_criteria: true,
+    revision: 3, program: item.program, kind: "general", pass_mark: null, effective_pass_mark: 80,
+    criteria: [
+      { id: 1, type: "semantic", text: "Discussion compares findings", evidence: null, weight: 1, position: 0, scope: "paper",
+        levels: [{ level: 1, name: "Beginning", descriptor: "d", points: 1 }, { level: 2, name: "Exemplary", descriptor: "d", points: 4 }],
+        student_outcomes: [{ id: 7, code: "SO1", title: "Apply knowledge", so_set_id: 3 }] },
+      { id: 2, type: "not_assessable", text: "Clear delivery", evidence: null, weight: 1, position: 1, scope: "presentation", student_outcomes: [] },
+    ],
+    ...extra,
+  };
+}
+
 function CurrentLocation() {
   const location = useLocation();
   return <output aria-label="Current location">{location.pathname}{location.search}</output>;
@@ -84,7 +99,8 @@ describe("ManageRubricPage", () => {
     expect(posts).toHaveLength(2);
     expect(posts[1].searchParams.has("family_id")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.change(screen.getByLabelText("Rubric"), { target: { value: FAMILY_ID } });
+    fireEvent.click(screen.getByRole("link", { name: /Rubric #10/ }));
+    await waitFor(() => expect(screen.getByRole("link", { name: /Rubric #10/ })).toHaveAttribute("aria-current", "true"));
     fireEvent.click(screen.getByRole("button", { name: "Upload new version" }));
     expect(screen.getByRole("dialog", { name: "Upload new rubric version" })).toHaveTextContent(/New version of V1.pdf.*Rubric #10/);
     await send();
@@ -175,10 +191,9 @@ describe("ManageRubricPage", () => {
       }),
     );
     renderWithProviders(<ManageRubricPage />);
-    expect(
-      await screen.findByText(/2 rubric families are available/),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Rubric")).toBeInTheDocument();
+    const list = await screen.findByRole("region", { name: "Your rubrics" });
+    expect(within(list).getAllByRole("link")).toHaveLength(2);
+    expect(within(list).getByRole("button", { name: /^All/ })).toHaveTextContent("2");
   });
 
   it("keeps duplicate-title rubrics distinguishable and selects the URL's family", async () => {
@@ -189,13 +204,12 @@ describe("ManageRubricPage", () => {
       [`/rubric-families/${second.rubric_family_id}/versions`]: [second],
     }));
     renderWithProviders(<><ManageRubricPage /><CurrentLocation /></>, { route: `/rubric?family=${second.rubric_family_id}` });
-    const select = await screen.findByLabelText("Rubric");
-    expect(select).toHaveValue(second.rubric_family_id);
-    expect(screen.getByRole("option", { name: /V1.pdf \(v1\).*4 criteria.*Rubric #10/ })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /V1.pdf \(v1\).*4 criteria.*Rubric #99/ })).toBeInTheDocument();
-    expect(select).toHaveAccessibleDescription(/Selected rubric: V1.pdf \(v1\).*4 criteria.*Rubric #99/);
+    const chosen = await screen.findByRole("link", { name: /V1.pdf \(v1\).*4 criteria.*Rubric #99/ });
+    expect(chosen).toHaveAttribute("aria-current", "true");
+    const other = screen.getByRole("link", { name: /V1.pdf \(v1\).*4 criteria.*Rubric #10/ });
+    expect(other).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "View criteria" })).toHaveAttribute("href", "/rubric/99/review");
-    fireEvent.change(select, { target: { value: FAMILY_ID } });
+    fireEvent.click(other);
     await waitFor(() => expect(screen.getByLabelText("Current location")).toHaveTextContent(`/rubric?family=${FAMILY_ID}`));
     expect(screen.getByRole("link", { name: "View criteria" })).toHaveAttribute("href", "/rubric/10/review");
   });
@@ -237,11 +251,13 @@ describe("ManageRubricPage", () => {
       }
       if (path === "/rubric-families") return new Response(JSON.stringify([V1]), { status: 200 });
       if (path === `/rubric-families/${FAMILY_ID}/versions`) return new Response(JSON.stringify([V2, V1]), { status: 200 });
+      if (path === `/rubrics/${V1.id}`) return new Response(JSON.stringify(rubricDetail(V1)), { status: 200 });
       return new Response("{}", { status: 200 });
     }));
     renderWithProviders(<ManageRubricPage />);
 
     await screen.findByText("V2.pdf");
+    await screen.findByRole("group", { name: "Kind" });
     fireEvent.click(screen.getByRole("button", { name: "Activate" }));
 
     const alert = await screen.findByRole("alert");
@@ -452,5 +468,70 @@ describe("ManageRubricPage", () => {
     renderWithProviders(<ManageRubricPage />);
     await screen.findAllByText("Active");
     expect(screen.queryByLabelText("Program")).not.toBeInTheDocument();
+  });
+});
+
+describe("rubric kind and pass mark (V-108)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubDetail(extra: Record<string, unknown> = {}, onPut?: (body: unknown) => Response) {
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (init?.method === "PUT" && url.pathname === `/rubrics/${V1.id}/criteria`) {
+        return onPut ? onPut(JSON.parse(String(init.body))) : new Response(JSON.stringify(rubricDetail(V1, extra)), { status: 200 });
+      }
+      return stubFetchByPath({
+        "/rubric-families": [V1, { ...V2, id: 30, rubric_family_id: "44444444-4444-4444-4444-444444444444", title: "SO Rubric", is_active: true }],
+        [`/rubric-families/${FAMILY_ID}/versions`]: [V1],
+        [`/rubrics/${V1.id}`]: rubricDetail(V1, extra),
+        "/rubrics/30": rubricDetail({ ...V2, id: 30, title: "SO Rubric" }, { kind: "student_outcome", pass_mark: 70, effective_pass_mark: 70 }),
+      })(input, init);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    return fetcher;
+  }
+
+  it("lists each rubric with its kind and pass mark, and filters by kind", async () => {
+    stubDetail();
+    renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
+    const list = await screen.findByRole("region", { name: "Your rubrics" });
+    expect(await within(list).findByText("General · Pass mark 80 (default)")).toBeVisible();
+    expect(await within(list).findByText("Student outcome · Pass mark 70")).toBeVisible();
+    fireEvent.click(within(list).getByRole("button", { name: /^Student outcome/ }));
+    expect(within(list).getAllByRole("link")).toHaveLength(1);
+    expect(within(list).getByRole("link")).toHaveAccessibleName(/SO Rubric/);
+  });
+
+  it("saves the kind and pass mark through the criteria save, with every criterion unchanged", async () => {
+    const bodies: unknown[] = [];
+    stubDetail({}, (body) => { bodies.push(body); return new Response(JSON.stringify(rubricDetail(V1, { kind: "student_outcome", pass_mark: 75 })), { status: 200 }); });
+    renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
+    const kind = await screen.findByRole("group", { name: "Kind" });
+    expect(screen.getByText("Criteria", { selector: "dt" }).nextSibling).toHaveTextContent("2 criteria: 1 paper, 1 presentation");
+    expect(screen.getByText("1 of 2 criteria tagged")).toBeVisible();
+    expect(screen.getByText(/Uses the default pass mark, 80. Points possible: 4. A manuscript meets this rubric at 3.2 points or more./)).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save).toBeDisabled();
+    const pass = screen.getByLabelText("Pass mark");
+    fireEvent.change(pass, { target: { value: "150" } });
+    fireEvent.click(save);
+    expect(await screen.findByText("Enter a pass mark from 1 to 100, with at most two decimals.")).toBeVisible();
+    expect(bodies).toHaveLength(0);
+    fireEvent.change(pass, { target: { value: "75" } });
+    fireEvent.click(within(kind).getByRole("radio", { name: "Student outcome" }));
+    fireEvent.click(save);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ confirm: false, expected_revision: 3, kind: "student_outcome", pass_mark: 75 });
+    const sent = (bodies[0] as { criteria: Record<string, unknown>[] }).criteria;
+    expect(sent.map((row) => [row.id, row.scope, "so_outcome_ids" in row])).toEqual([[1, "paper", false], [2, "presentation", false]]);
+    expect(await screen.findByText(/Saved. New checks use this kind and pass mark/)).toBeInTheDocument();
+  });
+
+  it("shows the lock when a check already used the version, with no way to save", async () => {
+    stubDetail({ can_edit_criteria: false });
+    renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
+    expect(await screen.findByText(/A check already used this version, so its kind and pass mark are fixed/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Pass mark")).toBeDisabled();
   });
 });
