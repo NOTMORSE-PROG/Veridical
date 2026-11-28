@@ -321,6 +321,7 @@ def _public_so_rollup(report: ReportOut) -> list[PublicSoRollupRowOut]:
             n_criteria=row.n_criteria,
             n_shared_criteria=row.n_shared_criteria,
             n_decided=row.n_decided,
+            n_confirmed=row.n_confirmed,
             n_levelled=row.n_levelled,
             contributing_rubrics=row.contributing_rubrics,
             reported_only_note=row.reported_only_note,

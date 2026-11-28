@@ -15,5 +15,17 @@
   "no_points_scale": "{title}: this rubric has no points scale for the written paper, so no rating is shown for it.",
   "glance_heading": "Rubric: {title}",
   "readiness_basis_counting": "The readiness band is based on: {titles}.",
-  "readiness_basis_reported_only": "Reported only, not part of the readiness band: {titles}."
+  "readiness_basis_reported_only": "Reported only, not part of the readiness band: {titles}.",
+  "panel_heading": "Panel scores",
+  "panel_intro": "The panel members' own scores on each rubric, presentation criteria included. They are kept apart from the readiness band and from the instructor's rubric points.",
+  "panel_progress": "{submitted} of {assigned} score sheets submitted.",
+  "panel_section": "{title}: panel mean {mean} of {possible} points. Pass mark: {pass_mark} out of 100 ({needed} of {possible} points).",
+  "panel_section_no_mean": "{title}: no score sheet submitted yet. Pass mark: {pass_mark} out of 100 ({needed} of {possible} points).",
+  "panel_no_scale": "{title}: no points scale, so the panel has nothing to score.",
+  "panel_met": "The panel mean reaches the pass mark.",
+  "panel_not_met": "The panel mean is below the pass mark.",
+  "panel_waiting": "Met or not met is stated once every panel member has submitted.",
+  "readiness_nothing_proposed": "No criterion is confirmed yet and the system proposed no grades, so there is nothing to add up. Review the criteria yourself before deciding.",
+  "readiness_proposed_one": "No criterion is confirmed yet. The system proposed a grade for {n_proposed} of the {n_total} criteria; confirm it to see recorded points.",
+  "readiness_proposed_many": "No criterion is confirmed yet. The system proposed grades for {n_proposed} of the {n_total} criteria; confirm them to see recorded points."
 }

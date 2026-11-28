@@ -92,7 +92,12 @@ from app.report.docx_images import manuscript_docx_image_for
 from app.report.module_scope import integrity_modules
 from app.report.page_images import build_page_evidence_images
 from app.report.rating import compute_levelled_rating
-from app.report.rubric_sections import build_rubric_sections, readiness_basis_statement
+from app.report.rubric_sections import (
+    build_rubric_sections,
+    grade_state,
+    readiness_basis_statement,
+    readiness_reason_without_points,
+)
 from app.report.rule_facts import project_rule_facts, project_rule_scope_unconfirmed
 from app.report.schemas import (
     COVERAGE_REASONS,
@@ -1295,6 +1300,17 @@ async def report_out_for_check_run(
         decision_recorded=report is not None and report.decision is not None,
         reported_only=reported_only,
     )
+    states = [
+        grade_state(result, decision_recorded=report is not None and report.decision is not None)
+        for result, _criterion in rows
+    ]
+    n_confirmed = states.count("confirmed")
+    n_proposed = states.count("proposed")
+    if scoring_payload["composite_score"] is None and assessment_provenance == "current":
+        # Nothing counts toward the band yet. Say so in the same words the
+        # rest of the report uses, and name the proposals that do exist, so
+        # the line does not read "nothing graded" beside suggested points.
+        scoring_payload["reason"] = readiness_reason_without_points(n_proposed, len(rows))
     return ReportOut(
         historical_native_math_unverified=(
             check_run.status == CheckRunStatus.done
@@ -1342,6 +1358,8 @@ async def report_out_for_check_run(
         composite_score=scoring_payload["composite_score"],
         thresholds=scoring_payload["thresholds"],
         reason=scoring_payload["reason"],
+        n_criteria_confirmed=n_confirmed,
+        n_criteria_proposed=n_proposed,
         flag_deduction=scoring_payload["flag_deduction"],
         unresolved_high_flag_count=scoring_payload["unresolved_high_flag_count"],
         llm_mode=check_run.llm_mode.value,

@@ -191,9 +191,11 @@ def test_points_from_a_reported_only_rubric_are_marked_on_the_row():
         True,
         False,
     ]
+    # The note names the set as well as the code, since two sets can share a code.
     assert by_code["SO1"].reported_only_note == so_rollup_copy()["reported_only_note"].format(
-        code="SO1", titles="Outcomes rubric"
+        code="SO1", set_title=by_code["SO1"].so_set_title, titles="Outcomes rubric"
     )
+    assert f"SO1 ({by_code['SO1'].so_set_title}) includes" in by_code["SO1"].reported_only_note
     assert by_code["SO2"].reported_only_note is None
 
 

@@ -467,7 +467,10 @@ class RubricSectionOut(BaseModel):
     # What the automatic points would give, for the instructor to see before
     # confirming. Null once the points are recorded. Never a final result.
     provisional_meets_pass_mark: bool | None = None
+    # Levelled paper criteria with a level, and of those how many a person
+    # stands behind (`n_confirmed`); the rest are proposed by the system.
     n_decided: int = 0
+    n_confirmed: int = 0
     n_levelled: int = 0
     # Points of the presentation criteria, which people grade at the
     # defense. Not part of `max_points` or the rating above.
@@ -516,7 +519,10 @@ class SoRollupRowOut(BaseModel):
     n_criteria: int
     # Of those, how many also count toward another outcome in this roll-up.
     n_shared_criteria: int = 0
+    # Levelled paper criteria with a level, and of those how many are
+    # confirmed by a person; the rest are proposed by the system.
     n_decided: int = 0
+    n_confirmed: int = 0
     n_levelled: int = 0
     contributing_rubrics: list[SoContributingRubricOut] = Field(default_factory=list)
     # One plain line when some of the points come from a rubric that is
@@ -532,6 +538,8 @@ class PanelSummarySectionOut(BaseModel):
     rubric's own printed scale (D-038); never merged with the band."""
 
     position: int
+    rubric_id: int | None = None
+    title: str = ""
     # Mean total over submitted sheets of panelists on the panel; null with none.
     panel_mean_points: float | None
     # Points possible on the sheet: every levelled criterion, paper and
@@ -580,6 +588,12 @@ class ReportOut(BaseModel):
     composite_score: float | None
     thresholds: dict[str, float]
     reason: str | None
+    # Criterion rows a person stands behind (an instructor's grade, or any
+    # grade once the decision is recorded), and rows that only carry a grade
+    # the system proposed. The report says "confirmed" and "proposed" with
+    # these, so its lines never count the same rows two ways.
+    n_criteria_confirmed: int = 0
+    n_criteria_proposed: int = 0
     # Already computed by score_check_run (scoring.py) but previously
     # dropped before reaching the API — without these the frontend could
     # only hedge ("Not Ready because the score is X% OR a flag exists")
@@ -686,7 +700,10 @@ class PublicSoRollupRowOut(BaseModel):
     rating_basis_label: str | None = None
     n_criteria: int
     n_shared_criteria: int = 0
+    # Levelled paper criteria with a level, and of those how many are
+    # confirmed by a person; the rest are proposed by the system.
     n_decided: int = 0
+    n_confirmed: int = 0
     n_levelled: int = 0
     contributing_rubrics: list[SoContributingRubricOut] = Field(default_factory=list)
     reported_only_note: str | None = None

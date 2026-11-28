@@ -84,6 +84,63 @@ def rating_basis(
     return "recorded" if counted and confirmed else "automatic"
 
 
+def count_confirmed_levels(
+    criteria: list[Any], results_by_criterion_id: dict[int, Any], *, decision_recorded: bool
+) -> int:
+    """Levelled criteria whose level a person stands behind: the instructor
+    set it, or recorded the report's final decision. The other levels that
+    count toward the points are the system's proposals."""
+    confirmed = 0
+    for criterion in criteria:
+        if not is_levelled(criterion):
+            continue
+        result = results_by_criterion_id.get(criterion.id)
+        if _level_points(result) is None:
+            continue
+        if decision_recorded or (getattr(result, "detail", None) or {}).get("resolution"):
+            confirmed += 1
+    return confirmed
+
+
+GradeState = Literal["confirmed", "proposed"]
+_GRADED_OUTCOMES = {"passed", "failed"}
+
+
+def grade_state(result: Any, *, decision_recorded: bool) -> GradeState | None:
+    """Whether a criterion's grade is confirmed by a person, only proposed by
+    the system, or neither. Proposed covers an automatic grade nobody has
+    confirmed, a level kept on a criterion sent for review, and the level
+    the grading passes agreed on when the system left it for a person (the
+    one the instructor's "Accept the suggested level" offers)."""
+    detail = (getattr(result, "detail", None) or {}) if result is not None else {}
+    outcome = getattr(getattr(result, "outcome", None), "value", None)
+    if detail.get("resolution") or (decision_recorded and outcome in _GRADED_OUTCOMES):
+        return "confirmed"
+    if outcome in _GRADED_OUTCOMES or isinstance(detail.get("level"), dict):
+        return "proposed"
+    verdict = detail.get("verdict")
+    if (
+        outcome == "escalated"
+        and isinstance(verdict, str)
+        and verdict.strip()
+        and not detail.get("verdict_unrecognized")
+        and not detail.get("support_withheld")
+    ):
+        return "proposed"
+    return None
+
+
+def readiness_reason_without_points(n_proposed: int, n_total: int) -> str:
+    """The readiness line when no grade counts toward the band yet. Says
+    whether the system proposed grades the instructor can confirm, so it
+    never reads as "nothing was graded" beside suggested points."""
+    copy = rubric_section_copy()
+    if n_proposed <= 0:
+        return copy["readiness_nothing_proposed"]
+    key = "readiness_proposed_one" if n_proposed == 1 else "readiness_proposed_many"
+    return copy[key].format(n_proposed=n_proposed, n_total=n_total)
+
+
 def build_rubric_sections(
     rubrics: list[Rubric],
     results_by_criterion_id: dict[int, Any],
@@ -138,6 +195,9 @@ def build_rubric_sections(
                 meets_pass_mark=final,
                 provisional_meets_pass_mark=provisional,
                 n_decided=rating.n_decided if rating else 0,
+                n_confirmed=count_confirmed_levels(
+                    paper, results_by_criterion_id, decision_recorded=decision_recorded
+                ),
                 n_levelled=rating.n_levelled if rating else 0,
                 pending_presentation_points=sum(
                     max_points(c) or 0.0 for c in presentation if is_levelled(c)

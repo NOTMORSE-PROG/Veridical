@@ -29,6 +29,7 @@ a bug -- check the actual rendered page before treating one as real.
 import contextlib
 import json
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -1304,6 +1305,57 @@ def _merged_images_line(merged: int, pieces: int) -> str:
     )
 
 
+def _panel_score_flowables(report, styles: dict[str, ParagraphStyle]) -> list:
+    """The panel's scores per rubric, printed apart from the readiness band
+    and the instructor's points. Only the instructor's export carries
+    `panel_summary`; the share link and the panelist view never do."""
+    summary = getattr(report, "panel_summary", None)
+    if summary is None:
+        return []
+    copy = rubric_section_copy()
+    flowables: list = [
+        Spacer(1, 8),
+        Paragraph(escape(copy["panel_heading"]), styles["body_bold"]),
+        Paragraph(escape(copy["panel_intro"]), styles["caption"]),
+        Paragraph(
+            escape(
+                copy["panel_progress"].format(
+                    submitted=summary.submitted, assigned=summary.assigned
+                )
+            ),
+            styles["caption"],
+        ),
+    ]
+    for section in summary.sections:
+        needed = round(section.max_points * section.pass_mark / 100, 2)
+        values = {
+            "title": section.title,
+            "possible": f"{section.max_points:g}",
+            "pass_mark": f"{section.pass_mark:g}",
+            "needed": f"{needed:g}",
+        }
+        if section.max_points <= 0:
+            line = copy["panel_no_scale"].format(title=section.title)
+        elif section.panel_mean_points is None:
+            line = copy["panel_section_no_mean"].format(**values)
+        else:
+            line = copy["panel_section"].format(mean=f"{section.panel_mean_points:g}", **values)
+            if section.meets_pass_mark_by_panel_mean is None:
+                line += " " + copy["panel_waiting"]
+            else:
+                key = "panel_met" if section.meets_pass_mark_by_panel_mean else "panel_not_met"
+                line += " " + copy[key]
+        flowables.append(Spacer(1, 2))
+        flowables.append(Paragraph(escape(line), styles["caption"]))
+    return flowables
+
+
+def whole_out_of_100(value: float) -> str:
+    """A share of possible points as a whole number, rounded half up, the way
+    rubric ratings are shown on screen ("43 out of 100", never 42.9)."""
+    return str(int(Decimal(str(value)).quantize(Decimal(1), rounding=ROUND_HALF_UP)))
+
+
 def _so_rollup_flowables(report, styles: dict[str, ParagraphStyle], width: float) -> list:
     """The Student Outcome roll-up as a table: one row per outcome, with the
     points, whose grades they are, and how many criteria count. Suggested
@@ -1348,15 +1400,25 @@ def _so_rollup_flowables(report, styles: dict[str, ParagraphStyle], width: float
                     ),
                     cell,
                 ),
-                Paragraph(escape(f"{row.rating_percent}%" if has_points else ""), cell),
+                Paragraph(
+                    escape(
+                        copy["rating_cell"].format(rating=whole_out_of_100(row.rating_percent))
+                        if has_points and row.rating_percent is not None
+                        else ""
+                    ),
+                    cell,
+                ),
                 Paragraph(escape(row.rating_basis_label or ""), cell),
                 Paragraph(
                     escape(
                         copy["criteria_cell"].format(
-                            n_decided=row.n_decided,
-                            n_levelled=row.n_levelled,
                             n_criteria=row.n_criteria,
+                            n_levelled=row.n_levelled,
+                            n_confirmed=row.n_confirmed,
+                            n_proposed=max(row.n_decided - row.n_confirmed, 0),
                         )
+                        if row.n_levelled
+                        else copy["criteria_cell_no_levels"].format(n_criteria=row.n_criteria)
                     ),
                     cell,
                 ),
@@ -1366,7 +1428,9 @@ def _so_rollup_flowables(report, styles: dict[str, ParagraphStyle], width: float
         if row.pending_presentation_points > 0:
             pending.append(
                 copy["presentation_pending"].format(
-                    code=row.code, points=f"{row.pending_presentation_points:g}"
+                    code=row.code,
+                    set_title=row.so_set_title,
+                    points=f"{row.pending_presentation_points:g}",
                 )
             )
     table = Table(
@@ -1762,6 +1826,7 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     # V-101: the Student Outcome roll-up follows the rubric sections it is
     # built from. Not printed when no applied criterion is tagged.
     calculation_details.extend(_so_rollup_flowables(report, styles, source_width))
+    calculation_details.extend(_panel_score_flowables(report, styles))
     calculation_start = len(flow)
     flow.append(
         _navigation_heading(

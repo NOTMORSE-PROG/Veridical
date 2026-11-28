@@ -24,7 +24,7 @@ from app.checks.levels import is_levelled, max_points
 from app.models.rubric import Rubric
 from app.pipeline.applied_rubrics import is_presentation
 from app.report.rating import compute_levelled_rating
-from app.report.rubric_sections import rating_basis, rubric_section_copy
+from app.report.rubric_sections import count_confirmed_levels, rating_basis, rubric_section_copy
 from app.report.schemas import SoContributingRubricOut, SoRollupRowOut
 
 
@@ -129,10 +129,15 @@ def build_so_rollup(
                 n_criteria=len(tagged),
                 n_shared_criteria=sum(1 for c in tagged if c.id in shared_ids),
                 n_decided=rating.n_decided if rating else 0,
+                n_confirmed=count_confirmed_levels(
+                    paper, results_by_criterion_id, decision_recorded=decision_recorded
+                ),
                 n_levelled=rating.n_levelled if rating else 0,
                 contributing_rubrics=contributing,
                 reported_only_note=(
-                    copy["reported_only_note"].format(code=tag.code, titles="; ".join(reported))
+                    copy["reported_only_note"].format(
+                        code=tag.code, set_title=tag.so_set_title, titles="; ".join(reported)
+                    )
                     if reported
                     else None
                 ),

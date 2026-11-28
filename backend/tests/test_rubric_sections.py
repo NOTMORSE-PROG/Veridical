@@ -357,3 +357,45 @@ def test_basis_statement_with_every_rubric_counting_names_only_those():
 
 def test_a_single_rubric_has_no_basis_statement():
     assert readiness_basis_statement(_sections([FakeRubric(1, "Paper", [])], {})) is None
+
+
+def test_grade_state_says_confirmed_or_proposed_in_one_vocabulary():
+    from types import SimpleNamespace
+
+    from app.models.enums import ResultOutcome
+    from app.report.rubric_sections import grade_state
+
+    def row(outcome, **detail):
+        return SimpleNamespace(outcome=ResultOutcome(outcome), detail=detail)
+
+    assert (
+        grade_state(row("passed", resolution={"type": "mark_level"}), decision_recorded=False)
+        == "confirmed"
+    )
+    assert grade_state(row("passed"), decision_recorded=True) == "confirmed"
+    assert grade_state(row("passed"), decision_recorded=False) == "proposed"
+    assert grade_state(row("escalated", level={"points": 2}), decision_recorded=False) == "proposed"
+    assert (
+        grade_state(row("escalated", verdict="Developing"), decision_recorded=False) == "proposed"
+    )
+    assert (
+        grade_state(
+            row("escalated", verdict="x", verdict_unrecognized=True), decision_recorded=False
+        )
+        is None
+    )
+    assert (
+        grade_state(
+            row("escalated", proposed_verdict="x", support_withheld=True), decision_recorded=False
+        )
+        is None
+    )
+    assert grade_state(row("quota_exhausted"), decision_recorded=False) is None
+
+
+def test_a_share_of_points_prints_as_a_whole_number():
+    from app.report.export import whole_out_of_100
+
+    assert whole_out_of_100(42.857) == "43"
+    assert whole_out_of_100(42.5) == "43"
+    assert whole_out_of_100(75.0) == "75"

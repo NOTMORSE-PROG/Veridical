@@ -1232,8 +1232,11 @@ async def test_pdf_export_prints_the_rollup_table_after_the_rubric_sections(sess
 
         assert "Student Outcomes" in printed
         assert "SO1 Outcome SO1" in printed
-        assert "6/8" in printed and "75.0%" in printed
-        assert "SO2: 4 presentation points are graded by people at the defense" in printed
+        # A share of possible points is a whole number "out of 100", never a percent.
+        assert "6/8" in printed and "75 out of 100" in printed and "75.0%" not in printed
+        assert "with levels: " in printed and " confirmed, " in printed
+        assert "presentation points are graded by people at the defense" in printed
+        assert "SO2 (" in printed
         assert "1 applied criterion is not tagged with any Student Outcome" in printed
         assert "counts toward each of them" in printed
         assert printed.index("Rubric formula detail, Outcomes rubric") < printed.index(

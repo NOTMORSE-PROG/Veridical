@@ -395,6 +395,8 @@ async def panel_summary_for_run(
         sections.append(
             PanelSummarySectionOut(
                 position=part.position,
+                rubric_id=part.rubric.id,
+                title=part.rubric.title,
                 panel_mean_points=rounded(mean_total, settings.panel_mean_decimals),
                 max_points=float(part.max_points),
                 pass_mark=float(part.pass_mark),

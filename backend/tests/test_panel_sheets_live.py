@@ -1090,6 +1090,7 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
     assert outcomes["panel_mean_total"] == 5.5
 
     report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    rubric_ids = [section["rubric_id"] for section in body["sections"]]
     assert report["panel_summary"] == {
         "assigned": 3,
         "submitted": 2,
@@ -1097,6 +1098,8 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
         "sections": [
             {
                 "position": 0,
+                "rubric_id": rubric_ids[0],
+                "title": "Paper rubric",
                 "panel_mean_points": 7.5,
                 "max_points": 12.0,
                 "pass_mark": 80.0,
@@ -1104,6 +1107,8 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
             },
             {
                 "position": 1,
+                "rubric_id": rubric_ids[1],
+                "title": "Outcomes rubric",
                 "panel_mean_points": 5.5,
                 "max_points": 8.0,
                 "pass_mark": 75.0,
@@ -1131,6 +1136,84 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
     assert decided["n_submitted"] == 1 and decided["mean_points"] == 3.0
     assert decided["spread"] is None and decided["disagreement"] is False
     assert len(decided["entries"]) == 3
+
+
+def test_the_instructors_pdf_prints_the_panel_scores(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _fill_and_submit(
+        client, ids, "p1", {"escalated": "Developing", "talk": "Proficient", "talk2": "Exemplary"}
+    )
+    text = _instructor_pdf_text(url, ids["run1"], ids["a"])
+    assert "Panel scores" in text
+    assert "1 of 2 score sheets submitted." in text
+    # P1: 3 + 2 + 3 = 8 of 12 on the paper rubric, pass mark 80 = 9.6 points.
+    assert "Paper rubric: panel mean 8 of 12 points." in text
+    assert "Pass mark: 80 out of 100 (9.6 of 12 points)." in text
+    assert "Met or not met is stated once every panel member has submitted." in text
+    # Nothing about the panel without a panel.
+    assert "Panel scores" not in _instructor_pdf_text(url, ids["run2"], ids["a"])
+
+
+def _instructor_pdf_text(url: str, run_id: int, instructor_id: int) -> str:
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.db import sqlalchemy_url
+    from app.report.export import build_report_pdf
+    from app.report.service import get_report_export_data
+    from tests.test_v099_multi_rubric_live import _pdf_text
+
+    async def go():
+        engine = create_async_engine(sqlalchemy_url(url))
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+                data = await get_report_export_data(session, run_id, instructor_id)
+                return build_report_pdf(data)
+        finally:
+            await engine.dispose()
+
+    return _pdf_text(asyncio.run(go()))
+
+
+def test_report_counts_confirmed_and_proposed_grades_in_one_vocabulary(world):
+    client, ids, url = world
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    # Confirmed: the instructor's regrade. Proposed: the automatic grades
+    # nobody confirmed (decided, pass/fail). The escalated row's level was
+    # withheld by the quote check, so it proposes nothing.
+    assert (report["n_criteria_confirmed"], report["n_criteria_proposed"]) == (1, 2)
+    paper, outcomes = report["rubric_sections"]
+    assert (paper["n_decided"], paper["n_confirmed"]) == (1, 0)
+    assert (outcomes["n_decided"], outcomes["n_confirmed"]) == (1, 1)
+
+    # With nothing counted toward the band, the readiness line names the
+    # proposals instead of saying nothing was graded.
+    _make_escalated_unsure(url, ids)
+    _run_sql(
+        url,
+        "UPDATE check_result SET outcome = 'escalated', score = NULL "
+        "WHERE check_run_id = $1 AND criterion_id IS NOT NULL AND criterion_id <> $2",
+        ids["run1"],
+        ids["c_escalated"],
+    )
+    _run_sql(
+        url,
+        "UPDATE check_result SET detail = detail - 'resolution' - 'original_result' "
+        "WHERE check_run_id = $1",
+        ids["run1"],
+    )
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert report["composite_score"] is None
+    assert report["n_criteria_confirmed"] == 0
+    # The decided and regraded rows keep their stored level, and the
+    # escalated row has an agreed verdict; the pass/fail row has neither.
+    assert report["n_criteria_proposed"] == 3
+    assert report["reason"] == (
+        "No criterion is confirmed yet. The system proposed grades for 3 of the 4 criteria; "
+        "confirm them to see recorded points."
+    )
+    empty = client.get(f"/check-runs/{ids['run2']}/report", headers=_as(ids["a"])).json()
+    assert empty["reason"].startswith("No criterion is confirmed yet and the system proposed no")
 
 
 def test_comparison_is_only_for_the_owning_instructor(world):
