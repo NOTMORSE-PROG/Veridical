@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.auth.dependencies import get_current_instructor
+from app.auth.dependencies import get_current_instructor, get_current_panelist
 from app.config import Settings, get_settings
 from app.db import BIGINT_MAX, BIGINT_MIN, DbInt, get_session
 from app.flags.schemas import BulkResolveFlagsIn, OverrideFlagIn
@@ -48,8 +48,18 @@ def _body_ints():
             if name not in seen:
                 walk(components[name], operation, trail, seen | {name})
             return
-        for alt in schema.get("anyOf", []) + schema.get("oneOf", []) + schema.get("allOf", []):
+        for alt in schema.get("anyOf", []) + schema.get("allOf", []):
             walk(alt, operation, trail, seen)
+        # A tagged union only reaches a branch's fields when the body names
+        # the branch, so the trail carries the tag: body.anchor<kind=x>.page.
+        tags = {ref: tag for tag, ref in schema.get("discriminator", {}).get("mapping", {}).items()}
+        for alt in schema.get("oneOf", []):
+            tag = tags.get(alt.get("$ref"))
+            if tag is None:
+                walk(alt, operation, trail, seen)
+            else:
+                key = schema["discriminator"]["propertyName"]
+                walk(alt, operation, f"{trail}<{key}={tag}>", seen)
         if schema.get("type") == "integer":
             found.append((operation, trail, schema))
         if schema.get("type") == "array" and "items" in schema:
@@ -133,6 +143,7 @@ def client():
     saved = app.dependency_overrides.copy()
     app.dependency_overrides[get_session] = lambda: object()
     app.dependency_overrides[get_current_instructor] = lambda: Row(id=INSTRUCTOR_ID)
+    app.dependency_overrides[get_current_panelist] = lambda: Row(id=INSTRUCTOR_ID)
     client = TestClient(app, raise_server_exceptions=False)
     try:
         yield client
@@ -180,12 +191,24 @@ def test_integer_outside_bigint_is_refused_not_a_server_error(
     assert any(error["loc"][-1] == target["name"] for error in response.json()["detail"])
 
 
+def _split_tag(step):
+    """("anchor", ("kind", "pdf_region")) for "anchor<kind=pdf_region>"."""
+    if not step.endswith(">"):
+        return step, None
+    name, tag = step[:-1].split("<", 1)
+    return name, tuple(tag.split("=", 1))
+
+
 def _body_with(trail, value):
-    """The smallest JSON body that puts `value` at `trail` (body.a[].b)."""
+    """The smallest JSON body that puts `value` at `trail` (body.a[].b),
+    naming the branch of any tagged union on the way."""
     steps = trail.split(".")[1:]
     body = value
     for step in reversed(steps):
-        name, lists = step.rstrip("[]"), step.count("[]")
+        name, tag = _split_tag(step)
+        name, lists = name.rstrip("[]"), name.count("[]")
+        if tag is not None:
+            body = {tag[0]: tag[1], **body}
         for _ in range(lists):
             body = [body]
         body = {name: body}
@@ -195,8 +218,11 @@ def _body_with(trail, value):
 def _loc_for(trail):
     loc = []
     for step in trail.split(".")[1:]:
-        loc.append(step.rstrip("[]"))
-        loc.extend([0] * step.count("[]"))
+        name, tag = _split_tag(step)
+        loc.append(name.rstrip("[]"))
+        loc.extend([0] * name.count("[]"))
+        if tag is not None:
+            loc.append(tag[1])
     return loc
 
 
@@ -209,6 +235,7 @@ def _route_url(operation):
         "rubric_id",
         "criterion_id",
         "check_result_id",
+        "comment_id",
     ):
         path = path.replace("{" + name + "}", "1")
     return method, path.replace("{family_id}", "a" * 64)

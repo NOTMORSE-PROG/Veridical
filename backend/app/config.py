@@ -779,6 +779,21 @@ class Settings(BaseSettings):
     frontend_base_url: str = "http://localhost:5173"
     panelist_list_default_page_size: int = Field(default=50, gt=0)
 
+    # --- Comments pinned to places on the manuscript (V-104, F10) -------------
+    # Characters in one comment. Long enough for a paragraph of feedback; the
+    # bound keeps one request from storing a whole chapter of text.
+    comment_body_max_chars: int = Field(default=4000, gt=0)
+    # Characters of selected manuscript text kept with a comment so a reader
+    # can see what it was about without the file.
+    comment_quote_max_chars: int = Field(default=1000, gt=0)
+    # Rectangles in one PDF anchor. A text selection sends one per line, so
+    # this allows a selection of about a page while bounding each row's size.
+    comment_rects_max: int = Field(default=60, gt=0)
+    # Comments one account may have on one check at a time (deleted ones do
+    # not count). A defense rarely needs more than a few dozen per person.
+    comment_max_per_author_per_run: int = Field(default=200, gt=0)
+    comment_list_default_page_size: int = Field(default=100, gt=0)
+
     @property
     def invite_base_url(self) -> str:
         if "frontend_base_url" in self.model_fields_set:
@@ -1633,6 +1648,8 @@ class Settings(BaseSettings):
             )
         if self.audit_list_max_page < 1:
             raise ValueError("audit_list_max_page must be at least 1")
+        if self.comment_list_default_page_size > self.list_max_page_size:
+            raise ValueError("comment_list_default_page_size must not exceed list_max_page_size")
         # A page cap is the only thing keeping a list query's OFFSET inside
         # BIGINT, so a cap too large for its page size would bring BUG-536 back.
         if (

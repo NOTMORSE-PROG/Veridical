@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.comments.service import comments_marker
 from app.config import get_settings
 from app.db import DbInt, get_session_factory
 from app.errors import (
@@ -51,6 +52,9 @@ class ExportBinding:
     content_hash: str | None
     file_ref: str
     purged_at: object
+    # Count and newest change of the run's comments: a comment added, edited
+    # or deleted after a PDF was prepared must not be served the old PDF.
+    comments: tuple = ()
 
 
 async def export_binding(session, run: int, owner: int) -> ExportBinding:
@@ -72,7 +76,7 @@ async def export_binding(session, run: int, owner: int) -> ExportBinding:
     ).one_or_none()
     if row is None:
         raise NotFoundError("Report not found.")
-    return ExportBinding(owner, run, *row)
+    return ExportBinding(owner, run, *row, comments=await comments_marker(session, run))
 
 
 @dataclass

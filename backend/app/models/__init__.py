@@ -9,6 +9,7 @@ from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.citation import Citation
 from app.models.citation_cache import CitationCache
+from app.models.comment import ManuscriptComment
 from app.models.group import Group, GroupMember, Program
 from app.models.instructor import Instructor
 from app.models.library import LibraryEntry
@@ -48,6 +49,7 @@ __all__ = [
     "Manuscript",
     "ManuscriptArchive",
     "ManuscriptChapterArchive",
+    "ManuscriptComment",
     "Program",
     "ReadinessReport",
     "Rubric",

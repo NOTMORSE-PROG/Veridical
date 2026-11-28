@@ -50,6 +50,7 @@ EXPECTED_TABLES = {
     "flag_stat_correction",  # V-105 (migration 0056)
     "account_invite",  # V-100 (migration 0054)
     "check_run_rubric",  # V-099 (migration 0051)
+    "manuscript_comment",  # V-104 (migration 0057)
 }
 
 

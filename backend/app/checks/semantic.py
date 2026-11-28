@@ -403,6 +403,14 @@ def _verify_quotes(
     return anchors
 
 
+def quote_found(quote: str, blocks: list[TextBlock], anchor_kind: str) -> bool:
+    """True when `quote` occurs in `blocks` at one page or paragraph, by the
+    same whitespace and case rules that verify a grader's evidence quotes.
+    Other features that need to check a quote against the manuscript use
+    this, so every quote in the product is held to one rule."""
+    return _verify_quotes([quote], blocks, anchor_kind) is not None
+
+
 _OMISSION = r"(?:(?:\.\s*){2}\.|…)"
 _OMISSION_MARK = re.compile(_OMISSION)
 _LEADING_OMISSION = re.compile(rf"^{_OMISSION}\s*")

@@ -18,6 +18,38 @@ ticket for the full account of why this docstring was corrected instead.
 """
 
 ROLE_FORBIDDEN = "This account does not have access to this page."
+
+# Comments pinned to places on the manuscript (V-104).
+COMMENT_NOT_FOUND = "This comment could not be found. It may have been deleted."
+COMMENT_BODY_EMPTY = "Write a comment before saving."
+COMMENT_BODY_TOO_LONG = "A comment can be up to {max_chars} characters. Shorten it and save again."
+COMMENT_QUOTE_TOO_LONG = (
+    "The selected text is longer than {max_chars} characters. Select a shorter passage."
+)
+COMMENT_TOO_MANY_RECTS = (
+    "The selected area has more than {max_rects} parts. Select a smaller passage."
+)
+COMMENT_PAGE_OUT_OF_RANGE = "Page {page} is not in this manuscript, which has {page_count} pages."
+COMMENT_PARAGRAPH_NOT_FOUND = (
+    "That paragraph is not in this manuscript. Reload the document and select it again."
+)
+COMMENT_PDF_ANCHOR_ON_DOCX = (
+    "This manuscript is a Word file, which has no fixed pages. Pin the comment to a paragraph."
+)
+COMMENT_DOCX_ANCHOR_ON_PDF = "This manuscript is a PDF. Pin the comment to a place on a page."
+COMMENT_SOURCE_PURGED = (
+    "This manuscript's file was deleted, so new comments cannot be pinned to it. "
+    "Existing comments are still shown."
+)
+COMMENT_LIMIT_REACHED = (
+    "You already have {limit} comments on this check, the most allowed. "
+    "Delete one you no longer need to add another."
+)
+COMMENT_NOTHING_TO_CHANGE = "Send a new comment text or a new place to change."
+COMMENT_EDIT_NOT_AUTHOR = "Only the person who wrote a comment can change it."
+COMMENT_DELETE_NOT_ALLOWED = (
+    "Only the person who wrote a comment, or the instructor, can delete it."
+)
 INVITE_INVALID = "This link is no longer valid. Ask your instructor for a new one."
 INVITE_RATE_LIMITED = "Too many attempts. Please try again in a few minutes."
 ACCOUNT_EMAIL_IN_USE = (

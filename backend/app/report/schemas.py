@@ -552,6 +552,10 @@ class ReportOut(BaseModel):
     # Which rubrics the readiness band is based on and which are reported
     # only, as one sentence. None for a one-rubric check.
     readiness_basis: str | None = None
+    # V-104: live comments pinned to the manuscript, by every author. The
+    # comments themselves come from /check-runs/{id}/comments; the public
+    # share view never carries this field (PublicReportOut is an allowlist).
+    comment_count: int = 0
 
 
 class PublicCriterionResultOut(BaseModel):
@@ -1151,6 +1155,24 @@ class SourceEvidencePrintOut(BaseModel):
     max_print_height: float | None = Field(default=None, gt=0)
 
 
+class CommentExportOut(BaseModel):
+    """V-104: one comment as the PDF export prints it, already in page
+    order. `place` is a reader-facing label ("Page 3", "Extracted paragraph
+    12"); `quote` is the text the commenter selected, and `quote_verified`
+    says whether it was found in the manuscript when the comment was saved.
+    `author_role` is None when the author's account was deleted. Text fields
+    are plain text and are escaped when printed."""
+
+    author_name: str
+    author_role: Literal["instructor", "panelist"] | None
+    place: str
+    quote: str | None
+    quote_verified: bool = False
+    body: str
+    created_at: datetime
+    edited: bool
+
+
 class ReportExportData(BaseModel):
     """V-039: everything the PDF export needs, gathered once. `flags`
     mirrors the report's own flags panel (BUG-033) exactly -- the export
@@ -1173,3 +1195,6 @@ class ReportExportData(BaseModel):
     source_format: Literal["pdf", "docx", "unknown"] = "unknown"
     # None is legacy payload absence; [] is an authoritative empty collection.
     source_evidence: list[SourceEvidencePrintOut] | None = None
+    # V-104: live comments in page order; the section is printed only when
+    # there is at least one.
+    comments: list[CommentExportOut] = Field(default_factory=list)
