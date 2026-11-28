@@ -227,76 +227,318 @@
     color: var(--color-signal-ready-text);
   }
 
-  .signal-public-frame {
-    min-height: var(--signal-viewport-min-height);
+  /* ---- Public pages (landing, sign-in, invite) ----
+     The same composition as the signed-in area: a carbon bar that carries
+     the mark, a canvas page, and content in Panels. Yellow appears only in
+     the mark and on the page's one forward action.
+     The `.signal-auth-*` and `.signal-project-label` selectors below are the
+     earlier sign-in class names, still used by the invite page; they share
+     these rules so that page matches until it renders through
+     PublicAuthLayout (ui/PublicPage.tsx). */
+  .signal-public,
+  .signal-auth-frame {
+    min-block-size: var(--signal-viewport-min-height);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    background: var(--color-signal-foundation);
+    background: var(--color-signal-canvas);
   }
 
   .signal-public-header {
     display: flex;
-    min-height: var(--signal-public-header-min-height);
+    min-block-size: var(--signal-public-header-min-height);
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--signal-space-6);
+    gap: var(--signal-space-2) var(--signal-space-6);
     border-block-end: var(--signal-border-hairline) solid var(--color-signal-border-on-dark);
-    padding: var(--signal-space-3) var(--signal-page-gutter-fluid);
+    padding: var(--signal-space-3) var(--signal-workspace-padding);
     background: var(--color-signal-foundation);
     color: var(--color-signal-surface);
   }
 
+  .signal-public-header__note,
   .signal-project-label {
-    max-width: var(--signal-project-label-width);
+    max-inline-size: var(--signal-project-label-width);
+    margin: 0;
     color: var(--color-signal-surface-muted);
-    font-size: var(--signal-type-meta);
-    line-height: var(--signal-line-meta);
-    text-align: right;
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
   }
 
-  .signal-landing-grid {
+  .signal-public__main,
+  .signal-auth-main {
+    inline-size: 100%;
+    max-inline-size: var(--signal-workbench-width);
+    margin-inline: auto;
+    padding: var(--signal-space-10) var(--signal-workspace-padding);
+  }
+
+  .signal-public-footer {
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-5) var(--signal-workspace-padding);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-public-footer p {
+    max-inline-size: var(--signal-prose-width);
+    margin: 0;
+  }
+
+  .signal-public-title,
+  .signal-auth-statement__lead {
+    max-inline-size: var(--signal-hero-title-measure);
+    margin: 0;
+    color: var(--color-signal-ink);
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-hero);
+    font-weight: var(--signal-weight-semibold);
+    letter-spacing: var(--signal-tracking-display);
+    line-height: var(--signal-line-page);
+    text-wrap: balance;
+  }
+
+  .signal-public-lead {
+    max-inline-size: var(--signal-hero-body-measure);
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-body-lg);
+    line-height: var(--signal-line-body);
+  }
+
+  .signal-public-note {
+    max-inline-size: var(--signal-hero-body-measure);
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+  }
+
+  /* Landing: the message and the action beside the two roles. */
+  .signal-public-intro {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(var(--signal-public-process-min-width), 2fr);
-    min-height: var(--signal-public-main-min-height);
+    grid-template-columns: minmax(0, 3fr) minmax(var(--signal-settings-column-min), 2fr);
+    align-items: start;
+    gap: var(--signal-rhythm-related);
   }
 
-  .signal-hero {
-    position: relative;
-    isolation: isolate;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    overflow: hidden;
-    padding: var(--signal-hero-padding-block) var(--signal-hero-padding-inline);
+  .signal-public-intro__copy {
+    padding-block: var(--signal-space-4);
+  }
+
+  .signal-public-roles,
+  .signal-public-principles {
+    display: grid;
+    gap: var(--signal-rhythm-group);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-public-roles li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--signal-space-3);
+    align-items: start;
+  }
+
+  .signal-public-roles .signal-icon {
+    margin-block-start: var(--signal-space-1);
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-public-roles h3,
+  .signal-public-steps h3 {
+    margin: 0;
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-body-lg);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+  }
+
+  .signal-public-roles p,
+  .signal-public-steps p {
+    margin: var(--signal-space-1) 0 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-body);
+  }
+
+  /* The six steps are explanation, not progress: neutral markers, no
+     current step, so nothing here is yellow. */
+  .signal-public-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--signal-rhythm-related);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-public-steps li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--signal-space-3);
+    align-items: start;
+  }
+
+  .signal-public-steps__marker {
+    inline-size: var(--signal-review-marker-size);
+    block-size: var(--signal-review-marker-size);
+    display: grid;
+    place-items: center;
+    border-radius: var(--signal-radius-pill);
     background: var(--color-signal-foundation);
     color: var(--color-signal-surface);
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-label);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-tight);
   }
 
-  .signal-hero::before,
-  .signal-hero::after {
-    content: "";
-    position: absolute;
-    z-index: var(--signal-z-behind);
-    background: var(--color-signal-brand);
+  .signal-public-principles li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--signal-space-3);
+    align-items: start;
+    color: var(--color-signal-ink);
   }
 
-  .signal-hero::before {
-    inset-block-start: var(--signal-space-12);
-    inset-inline-end: var(--signal-hero-axis-inset);
-    width: var(--signal-border-emphasis);
-    height: var(--signal-space-16);
-    opacity: var(--signal-rail-opacity);
+  .signal-public-principles .signal-icon {
+    margin-block-start: var(--signal-space-1);
+    color: var(--color-signal-ink-secondary);
   }
 
-  .signal-hero::after {
-    inset-block-start: var(--signal-space-12);
-    inset-inline-end: var(--signal-hero-axis-inset);
-    width: var(--signal-space-12);
-    height: var(--signal-border-emphasis);
+  /* Sign-in and invite: a short statement beside the form card. */
+  .signal-public-auth,
+  .signal-auth-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(var(--signal-auth-card-min-width), var(--signal-auth-card-width));
+    align-items: start;
+    gap: var(--signal-space-10);
   }
 
-  /* Brand yellow only passes contrast on the dark hero surfaces; everywhere
-     else the eyebrow uses the secondary text tone. */
+  .signal-public-auth__statement,
+  .signal-auth-statement {
+    padding-block-start: var(--signal-space-4);
+  }
+
+  .signal-auth-statement {
+    display: grid;
+    gap: var(--signal-rhythm-copy);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-body-lg);
+  }
+
+  .signal-public-auth__statement .signal-public-title,
+  .signal-auth-statement__lead {
+    max-inline-size: var(--signal-auth-lead-measure);
+    font-size: var(--signal-type-page);
+  }
+
+  /* The invite card in the earlier markup: the Panel box, with the same
+     group spacing the Panel body gives the sign-in card. */
+  .signal-auth-card {
+    display: grid;
+    align-content: start;
+    gap: var(--signal-rhythm-group);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-space-5);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+  }
+
+  .signal-auth-intro {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-public-auth__card h1,
+  .signal-auth-card h1 {
+    margin: 0;
+    color: var(--color-signal-ink);
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-section);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+  }
+
+  .signal-public-auth__card .signal-form,
+  .signal-auth-card .signal-form {
+    margin-block-start: 0;
+  }
+
+  .signal-public-access {
+    display: grid;
+    gap: var(--signal-rhythm-attached);
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-public-access p {
+    margin: 0;
+  }
+
+  .signal-public-access strong {
+    color: var(--color-signal-ink);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-public-auth__help {
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding-block-start: var(--signal-space-4);
+  }
+
+  .signal-public-auth__help p {
+    max-inline-size: var(--signal-prose-width);
+    margin: var(--signal-space-2) 0 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+  }
+
+  @media (max-width: 1199px) {
+    .signal-public-steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .signal-public-intro,
+    .signal-public-auth,
+    .signal-auth-main {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Zoomed or narrow windows: the form comes first so it starts on the
+       first screen. The statement holds no controls, so focus order does
+       not change. */
+    .signal-public-auth__card,
+    .signal-auth-card {
+      order: -1;
+      max-inline-size: var(--signal-auth-card-max-width);
+    }
+  }
+
+  @media (max-width: 767px) {
+    .signal-public-steps {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .signal-public__main,
+    .signal-auth-main {
+      padding-block: var(--signal-space-6);
+    }
+
+    .signal-public-title,
+    .signal-auth-statement__lead {
+      font-size: var(--signal-type-page);
+    }
+  }
+
+  /* The eyebrow uses the secondary text tone; brand yellow would fail
+     contrast on a light surface. */
   .signal-eyebrow {
     margin: 0;
     color: var(--color-signal-ink-secondary);
@@ -305,129 +547,6 @@
     font-weight: var(--signal-weight-bold);
     letter-spacing: var(--signal-tracking-label);
     text-transform: uppercase;
-  }
-
-  .signal-hero h1,
-  .signal-auth-statement__lead {
-    max-width: var(--signal-hero-title-measure);
-    margin: var(--signal-space-5) 0 0;
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-hero);
-    font-weight: var(--signal-weight-semibold);
-    letter-spacing: var(--signal-tracking-display);
-    line-height: var(--signal-line-hero);
-    text-wrap: balance;
-  }
-
-  .signal-hero .signal-eyebrow,
-  .signal-auth-statement .signal-eyebrow {
-    color: var(--color-signal-brand);
-  }
-
-  .signal-hero__body {
-    max-width: var(--signal-hero-body-measure);
-    margin: var(--signal-space-6) 0 0;
-    color: var(--color-signal-surface-muted);
-    font-size: var(--signal-type-body-lg);
-  }
-
-  .signal-hero__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--signal-space-4);
-    margin-block-start: var(--signal-space-8);
-  }
-
-  .signal-hero__account-note {
-    max-width: var(--signal-hero-note-measure);
-    margin: 0;
-    color: var(--color-signal-surface-muted);
-    font-size: var(--signal-type-label);
-  }
-
-  .signal-process {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: var(--signal-process-padding-block) var(--signal-process-padding-inline);
-    background: var(--color-signal-canvas);
-    color: var(--color-signal-ink);
-  }
-
-  .signal-process h2 {
-    max-width: var(--signal-process-title-measure);
-    margin: 0;
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-section);
-    line-height: var(--signal-line-section);
-  }
-
-  .signal-process ol {
-    position: relative;
-    display: grid;
-    gap: var(--signal-space-5);
-    margin: var(--signal-space-8) 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .signal-process li {
-    position: relative;
-    display: grid;
-    grid-template-columns: var(--signal-space-8) minmax(0, 1fr);
-    gap: var(--signal-space-4);
-  }
-
-  .signal-process li:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    inset-block-start: var(--signal-space-8);
-    inset-block-end: calc(var(--signal-space-5) * -1);
-    inset-inline-start: calc(var(--signal-space-4) - var(--signal-border-hairline));
-    width: var(--signal-border-emphasis);
-    background: var(--color-signal-border-strong);
-  }
-
-  .signal-process__number {
-    width: var(--signal-space-8);
-    height: var(--signal-space-8);
-    display: grid;
-    place-items: center;
-    border-radius: var(--signal-radius-pill);
-    background: var(--color-signal-brand);
-    color: var(--color-signal-foundation-deep);
-    font-family: var(--font-signal-display);
-    font-weight: var(--signal-weight-bold);
-  }
-
-  .signal-process h3 {
-    margin: 0;
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-body-lg);
-  }
-
-  .signal-process p {
-    margin: var(--signal-space-1) 0 0;
-    color: var(--color-signal-ink-secondary);
-    font-size: var(--signal-type-label);
-  }
-
-  /* The footer mirrors the header: same dark ground, same gutter, same
-     muted light text, with a hairline above, so the page is framed rather
-     than trailing off into a white strip. */
-  .signal-public-footer {
-    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border-on-dark);
-    padding: var(--signal-space-5) var(--signal-page-gutter-fluid);
-    background: var(--color-signal-foundation);
-    color: var(--color-signal-surface-muted);
-    font-size: var(--signal-type-label);
-    line-height: var(--signal-line-label);
-  }
-
-  .signal-public-footer p {
-    max-width: var(--signal-prose-width);
-    margin: 0;
   }
 
   .signal-pending {
@@ -488,69 +607,6 @@
 
   .signal-service-error p {
     margin: 0;
-    color: var(--color-signal-ink-secondary);
-  }
-
-  .signal-auth-frame {
-    min-height: var(--signal-viewport-min-height);
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    background: var(--color-signal-foundation);
-  }
-
-  .signal-auth-main {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(var(--signal-auth-card-min-width), var(--signal-auth-card-width));
-    align-items: center;
-    gap: var(--signal-auth-main-gap);
-    overflow: hidden;
-    padding: var(--signal-auth-main-padding);
-  }
-
-  .signal-auth-main::before {
-    display: none;
-  }
-
-  .signal-auth-statement {
-    color: var(--color-signal-surface);
-  }
-
-  .signal-auth-statement__lead {
-    max-width: var(--signal-auth-lead-measure);
-    color: var(--color-signal-surface);
-    font-size: var(--signal-type-auth-lead);
-    line-height: var(--signal-line-page);
-  }
-
-  .signal-auth-statement p:last-child {
-    max-width: var(--signal-auth-copy-measure);
-    margin: var(--signal-space-6) 0 0;
-    color: var(--color-signal-surface-muted);
-    font-size: var(--signal-type-body-lg);
-  }
-
-  .signal-auth-card {
-    width: 100%;
-    max-width: var(--signal-auth-card-width);
-    justify-self: end;
-    border-block-start: var(--signal-border-brand) solid var(--color-signal-brand);
-    border-radius: var(--signal-radius-panel);
-    padding: var(--signal-auth-card-padding);
-    background: var(--color-signal-surface);
-    box-shadow: var(--signal-shadow-modal);
-  }
-
-  .signal-auth-card h1 {
-    margin: var(--signal-space-2) 0 0;
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-page);
-    line-height: var(--signal-line-page);
-  }
-
-  .signal-auth-intro {
-    margin: var(--signal-space-4) 0 0;
     color: var(--color-signal-ink-secondary);
   }
 
@@ -636,24 +692,6 @@
     display: flex;
     align-items: center;
     gap: var(--signal-space-4);
-  }
-
-  .signal-help {
-    margin-block-start: var(--signal-space-8);
-    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
-    padding-block-start: var(--signal-space-4);
-  }
-
-  .signal-help summary {
-    color: var(--color-signal-link);
-    font-weight: var(--signal-weight-semibold);
-    cursor: pointer;
-  }
-
-  .signal-help p {
-    margin: var(--signal-space-3) 0 0;
-    color: var(--color-signal-ink-secondary);
-    font-size: var(--signal-type-label);
   }
 
   .signal-account {
@@ -6866,67 +6904,9 @@
       flex-direction: column;
     }
 
-    .signal-public-header {
-      align-items: center;
-      flex-direction: row;
-      gap: var(--signal-space-4);
-      min-height: var(--signal-public-header-min-height);
-    }
-
-    .signal-project-label {
-      max-width: var(--signal-project-label-width);
-      font-size: var(--signal-type-meta);
-      text-align: right;
-    }
-
-    .signal-landing-grid,
-    .signal-auth-main {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .signal-hero {
-      min-height: var(--signal-phone-hero-min-height);
-      padding: var(--signal-space-16) var(--signal-space-5);
-    }
-
-    .signal-hero::before,
-    .signal-hero::after,
-    .signal-auth-main::before {
-      display: none;
-    }
-
-    .signal-hero__actions,
     .signal-form__actions {
       align-items: stretch;
       flex-direction: column;
-    }
-
-    .signal-process {
-      padding: var(--signal-space-12) var(--signal-space-5);
-    }
-
-    .signal-public-footer {
-      padding: var(--signal-space-6) var(--signal-space-5);
-    }
-
-    .signal-auth-main {
-      gap: var(--signal-space-10);
-      overflow: visible;
-      padding: var(--signal-space-8) var(--signal-space-5) var(--signal-space-16);
-      background: var(--color-signal-foundation);
-    }
-
-    .signal-auth-statement__lead {
-      font-size: var(--signal-type-auth-lead-phone);
-    }
-
-    .signal-auth-statement p:last-child {
-      font-size: var(--signal-type-body);
-    }
-
-    .signal-auth-card {
-      justify-self: stretch;
-      padding: var(--signal-space-8) var(--signal-space-6);
     }
 
     .signal-route-header {
@@ -7270,13 +7250,12 @@
 
   @media (forced-colors: active) {
     .signal-mark__junction,
-    .signal-process__number,
+    .signal-public-steps__marker,
     .signal-alert__marker {
       forced-color-adjust: auto;
       border: var(--signal-border-emphasis) solid currentColor;
     }
 
-    .signal-auth-card,
     .signal-service-error__panel {
       border: var(--signal-border-emphasis) solid CanvasText;
     }

@@ -1,45 +1,46 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate } from "react-router";
+import { Navigate } from "react-router";
 import { useMe } from "../auth/useAuth";
 import { accountRole, SIGNAL_NAVIGATION_HOME } from "../config/signalRoutes";
 import { UI_TIMING } from "../config/ui";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Button } from "../ui/Button";
+import { SignalIcon } from "../ui/icons";
+import { Panel } from "../ui/Panel";
+import { PublicPageLayout } from "../ui/PublicPage";
 import { SignalMark, SignalWordmark } from "../ui/SignalMark";
 
-const STAGES = [
+// The six steps every manuscript goes through, named as in the product's
+// process stepper. Explanation only: nothing here is a link or a status.
+const STEPS = [
   {
-    name: "Prepare",
-    description: "Upload the required format, then confirm the criteria the system found.",
+    name: "Rubrics",
+    description: "Upload your rubric or required format, then confirm the criteria VERIDICAL read from it.",
+  },
+  {
+    name: "Manuscript",
+    description: "Add the group's manuscript and confirm which group it belongs to.",
   },
   {
     name: "Check",
-    description: "Add a manuscript and run the structural, semantic, and integrity checks.",
+    description:
+      "VERIDICAL checks structure with fixed rules, grades the other criteria with AI, and checks citations, statistics, internal agreement and reused wording.",
   },
   {
     name: "Review",
-    description: "Inspect unresolved criteria and verify every possible issue against evidence.",
+    description: "You judge the criteria that need a person and check each possible issue against its quoted evidence.",
   },
   {
-    name: "Decide",
-    description: "Record the instructor decision, then export or share a read-only report.",
+    name: "Panel",
+    description:
+      "Panel members you invite score the manuscript. They see AI suggestions and confirm or change each level.",
+  },
+  {
+    name: "Result",
+    description: "You record the decision. The report is the record, and you can export it or share it read-only.",
   },
 ] as const;
-
-function PublicHeader() {
-  return (
-    <header className="signal-public-header">
-      <Link to="/" className="signal-brand-link signal-on-dark" aria-label="VERIDICAL home">
-        <SignalMark inverse />
-        <SignalWordmark inverse />
-      </Link>
-      <p className="signal-project-label">
-        Student capstone at T.I.P. Manila. Not an official service.
-      </p>
-    </header>
-  );
-}
 
 function LandingPending() {
   const [stage, setStage] = useState<"hidden" | "checking" | "delayed">("hidden");
@@ -118,57 +119,95 @@ function LandingPage() {
   useRouteFocus("VERIDICAL", headingRef);
 
   return (
-    <div className="signal-theme signal-public-frame" data-design="signal">
-      <a href="#main-content" className="signal-skip-link">
-        Skip to main content
-      </a>
-      <PublicHeader />
-
-      <main id="main-content" tabIndex={-1} className="signal-landing-grid">
-        <section className="signal-hero" aria-labelledby="landing-heading">
-          <p className="signal-eyebrow">BSIT capstone project at T.I.P. Manila</p>
-          <h1 id="landing-heading" ref={headingRef} tabIndex={-1}>
+    <PublicPageLayout mainClassName="signal-page-flow">
+      <section className="signal-public-intro" aria-labelledby="landing-heading">
+        <div className="signal-public-intro__copy signal-copy-flow">
+          <h1 id="landing-heading" ref={headingRef} tabIndex={-1} className="signal-public-title">
             Check the manuscript. Keep the decision human.
           </h1>
-          <p className="signal-hero__body">
-            VERIDICAL helps capstone instructors prepare criteria, check manuscripts, review
-            evidence, and record a final decision.
+          <p className="signal-public-lead">
+            VERIDICAL checks CS and IT capstone manuscripts against your rubric and shows the
+            evidence behind each finding. It never approves or blocks a defense: the instructor
+            records the decision.
           </p>
-          <div className="signal-hero__actions">
+          <div className="signal-control-cluster">
             <ActionLink to="/signin" variant="brand">
-              Sign in as instructor
+              Sign in
             </ActionLink>
-            <p className="signal-hero__account-note">
-              Accounts are issued by your program administrator.
-            </p>
           </div>
-        </section>
+          <p className="signal-public-note">
+            There is no public sign-up. Accounts come from your program administrator or, for
+            panel members, an invite from your instructor.
+          </p>
+        </div>
 
-        <section className="signal-process" aria-labelledby="process-heading">
-          <p className="signal-eyebrow">One review path</p>
-          <h2 id="process-heading">Four stages from format to final decision.</h2>
-          <ol>
-            {STAGES.map((stage, index) => (
-              <li key={stage.name}>
-                <span aria-hidden="true" className="signal-process__number">
-                  {index + 1}
-                </span>
-                <div>
-                  <h3>{stage.name}</h3>
-                  <p>{stage.description}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-      </main>
+        <Panel title="Who signs in" headingId="roles-heading" flow="none">
+          <ul className="signal-public-roles">
+            <li>
+              <SignalIcon name="manuscripts" />
+              <div>
+                <h3>Instructor</h3>
+                <p>
+                  Sets up rubrics, runs checks, reviews the evidence and records the decision.
+                  Your program administrator issues your account.
+                </p>
+              </div>
+            </li>
+            <li>
+              <SignalIcon name="panel" />
+              <div>
+                <h3>Panel member</h3>
+                <p>
+                  Scores the manuscripts your instructor assigns to you. You join by invitation:
+                  your instructor sends you a link to set your password, then you sign in.
+                </p>
+              </div>
+            </li>
+          </ul>
+        </Panel>
+      </section>
 
-      <footer className="signal-public-footer">
-        <p>
-          VERIDICAL is an independent capstone project by BSIT students at Technological
-          Institute of the Philippines, Manila. It is not an official T.I.P. service.
-        </p>
-      </footer>
-    </div>
+      <Panel title="The review path in six steps" headingId="process-heading" flow="none">
+        <ol className="signal-public-steps">
+          {STEPS.map((step, index) => (
+            <li key={step.name}>
+              <span aria-hidden="true" className="signal-public-steps__marker">
+                {index + 1}
+              </span>
+              <div>
+                <h3>
+                  <span className="signal-visually-hidden">Step {index + 1}: </span>
+                  {step.name}
+                </h3>
+                <p>{step.description}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </Panel>
+
+      <Panel title="What stays with people" headingId="principles-heading" variant="muted" flow="none">
+        <ul className="signal-public-principles">
+          <li>
+            <SignalIcon name="check-circle" />
+            <span>The instructor records every decision. VERIDICAL suggests; it does not decide.</span>
+          </li>
+          <li>
+            <SignalIcon name="check-circle" />
+            <span>
+              AI results are marked as suggestions. A person confirms or changes each one, and
+              unclear results go to the instructor instead of being decided.
+            </span>
+          </li>
+          <li>
+            <SignalIcon name="check-circle" />
+            <span>
+              A possible issue comes with the quoted passage and where it is, so you can check it
+              yourself. It describes a possible inconsistency, not an accusation.
+            </span>
+          </li>
+        </ul>
+      </Panel>
+    </PublicPageLayout>
   );
 }

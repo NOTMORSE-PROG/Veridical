@@ -74,6 +74,56 @@ describe("SignInPage", () => {
     expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-describedby");
   });
 
+  it("tells instructors and panel members how each gets an account", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({ "/auth/me": SIGNED_OUT }));
+    renderWithProviders(<SignInPage />);
+    await waitFor(() => screen.getByRole("button", { name: "Sign in" }));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Sign in to VERIDICAL" })).toBeInTheDocument();
+    expect(
+      screen.getByText((_, element) =>
+        element?.tagName === "P"
+        && element.textContent === "Instructors: accounts are issued by your program administrator.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText((_, element) =>
+        element?.tagName === "P"
+        && element.textContent
+          === "Panel members: use the invite link your instructor sent you, then sign in here.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a too-many-attempts warning, focused, when sign-in is rate limited", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubFetchByPath({
+        "/auth/me": SIGNED_OUT,
+        "/auth/login": new Response(
+          JSON.stringify({ error: { code: "rate_limited", message: "Too many attempts." } }),
+          { status: 429 },
+        ),
+      }),
+    );
+    renderWithProviders(<SignInPage />);
+    await waitFor(() => screen.getByRole("button", { name: "Sign in" }));
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "prof@tip.edu.ph" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    const warning = await screen.findByRole("alert");
+    expect(warning).toHaveTextContent("Too many sign-in attempts");
+    expect(warning).toHaveTextContent("Wait a few minutes, then try again.");
+    expect(warning).toHaveClass("signal-alert--warning");
+    await waitFor(() => expect(document.activeElement).toBe(warning));
+    // A wait is not a wrong password: the fields are not marked invalid.
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("aria-invalid", "false");
+  });
+
   it("toggles password visibility via a labeled custom control, not a native affordance", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/auth/me": SIGNED_OUT }));
     renderWithProviders(<SignInPage />);

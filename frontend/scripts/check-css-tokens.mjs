@@ -63,7 +63,10 @@ const SIGNAL_ROUTE_FILES = new Set([
   "panel/comments/CommentsRail.tsx",
   "shell/ChangePasswordDialog.tsx",
 ]);
-const SIGNAL_SELF_BOUNDARY_FILES = new Set(["pages/Landing.tsx", "pages/SignIn.tsx", "panel/InvitePage.tsx"]);
+// The public pages draw their route boundary through the shared public layout;
+// the invite page still draws its own.
+const SIGNAL_SELF_BOUNDARY_FILES = new Set(["ui/PublicPage.tsx", "panel/InvitePage.tsx"]);
+const PUBLIC_LAYOUT_PAGES = ["pages/Landing.tsx", "pages/SignIn.tsx"];
 const SIGNAL_PAGE_FLOW_FILES = new Set([
   "pages/Dashboard.tsx",
   "overview/Overview.tsx",
@@ -111,12 +114,13 @@ const failures = [];
 // nothing referenced them. Measured on the running app, the variable
 // resolved to "". This single assertion would have caught it that day.
 const REQUIRED_IN_BUILD = [
-  "--motion-duration-base",
-  "--motion-ease-standard",
-  "--z-modal",
-  "--z-skip-link",
-  "--elevation-overlay",
-  "--color-scrim",
+  "--signal-motion-instant",
+  "--signal-motion-ease-exit",
+  "--signal-z-toast",
+  "--signal-shadow-floating",
+  "--color-signal-scrim",
+  "--signal-focus-ring-width",
+  "--signal-shared-wording-surface",
   "--color-signal-brand",
   "--font-signal-display",
   "--font-signal-interface",
@@ -380,16 +384,15 @@ const LEGACY_TOKEN_CLASS = new RegExp(
 );
 const LEGACY_TOKEN_REFERENCE =
   /var\(\s*--(?:color-(?:page|panel|ink|border|action|on-action|link|danger|on-danger|accent|focus-inner|status|severity|step|neutral|tip|on-tip|scrim)|font-sans|text-(?:xs|sm|md|base|lg|xl|2xl)|radius-(?:sm|md|lg|pill)|border-width-|shadow-|z-|elevation-|motion-|animate-|header-height|spacing)/;
-// A brand-coloured top border belongs to the public pages and the shared
-// adviser view only. Inside the product, yellow marks the current place,
-// step or selection, never a card.
+// A brand-coloured top border belongs to the shared adviser view only; the
+// public pages dropped theirs with V-111. Inside the product, yellow marks
+// the current place, step or selection, never a card.
 const BRAND_TOP_BORDER = /border-(?:block-start|top)\s*:[^;]*var\(--color-signal-brand\)/;
 // A brand bar at the start edge marks quoted evidence or the selected item.
 // On an information callout it is decoration, so it is refused.
 const BRAND_START_BORDER = /border-inline-start\s*:[^;]*var\(--color-signal-brand\)/;
 const BRAND_START_BORDER_ALLOWED = /quote|select|shared|suggestion/;
 const BRAND_TOP_BORDER_ALLOWED = new Set([
-  ".signal-auth-card",
   ".signal-shared-verdict",
   ".signal-shared-decision",
 ]);
@@ -415,6 +418,44 @@ const MEDIA_BREAKPOINT = /^@media \(max-width: (?:767|1023|1199)px\) \{$/;
 
 function isCommentLine(code) {
   return code.startsWith("//") || code.startsWith("*") || code.startsWith("/*");
+}
+
+// Custom properties the legacy token block declared. A declaration or a
+// var() read of any of them in a stylesheet fails the check.
+const RETIRED_TOKEN_PATTERN =
+  "--(?:color-(?:neutral|tip|on-tip|page|panel|ink|border|action|on-action|link|danger|on-danger|accent|focus-inner|status|reuse|severity|scrim)(?:-[a-z0-9-]+)?"
+  + "|font-sans|text-(?:xs|sm|base|md|lg|xl|2xl|3xl)(?:--line-height)?|tracking-(?:header|display)"
+  + "|spacing-[0-9]+|header-height(?:-mobile)?|radius-(?:sm|md|lg|full)|border-width-(?:sm|md|lg)"
+  + "|shadow-(?:sm|md|lg)|z-[a-z-]+|elevation-[a-z]+|motion-[a-z-]+|animate-[a-z-]+)";
+const RETIRED_TOKEN_DECLARATION = new RegExp(String.raw`(?:^|[\s;{])${RETIRED_TOKEN_PATTERN}\s*:`);
+const RETIRED_TOKEN_READ = new RegExp(String.raw`var\(\s*${RETIRED_TOKEN_PATTERN}\b`);
+const RETIRED_TOKEN_NAMES = [
+  "--color-page",
+  "--color-ink",
+  "--color-accent",
+  "--z-modal",
+  "--motion-duration-base",
+  "--animate-dialog-in",
+];
+const PUBLIC_SANS = /public[\s_-]?sans/i;
+
+function scanRetiredCss(name, source, target) {
+  for (const [index, line] of source.split(/\r?\n/).entries()) {
+    const code = line.trim();
+    if (!code || isCommentLine(code)) continue;
+    if (RETIRED_TOKEN_DECLARATION.test(line) || RETIRED_TOKEN_READ.test(line)) {
+      target.push(`${name}:${index + 1} retired legacy token -- use a Signal token`);
+    }
+  }
+  scanPublicSans(name, source, target);
+}
+
+function scanPublicSans(name, source, target) {
+  for (const [index, line] of source.split(/\r?\n/).entries()) {
+    if (PUBLIC_SANS.test(line)) {
+      target.push(`${name}:${index + 1} Public Sans is retired -- use the Signal font tokens`);
+    }
+  }
 }
 
 function scanLegacyTokens(name, source, target) {
@@ -561,6 +602,37 @@ scanSignalCss(signalCss, failures);
 scanLegacyTokens("ui/signal.css", signalCss, failures);
 scanBrandBorders(signalCss, failures);
 
+for (const normalized of PUBLIC_LAYOUT_PAGES) {
+  const source = readFileSync(join(SRC_DIR, normalized), "utf8");
+  if (!/\bPublic(?:Page|Auth)Layout\b/.test(source)) {
+    failures.push(`${normalized} does not render through the shared public layout (ui/PublicPage.tsx)`);
+  }
+}
+
+// V-111: the legacy token block and the Public Sans font are retired. No
+// stylesheet may declare or read a legacy token again, and Public Sans may
+// not come back through an import, a font stack or a dependency.
+const cssSourceFiles = readdirSync(SRC_DIR, { recursive: true })
+  .map(String)
+  .filter((name) => name.endsWith(".css"));
+for (const name of cssSourceFiles) {
+  const normalized = name.replaceAll("\\", "/");
+  scanRetiredCss(normalized, readFileSync(join(SRC_DIR, name), "utf8"), failures);
+}
+for (const name of sourceFiles) {
+  const normalized = name.replaceAll("\\", "/");
+  scanPublicSans(normalized, readFileSync(join(SRC_DIR, name), "utf8"), failures);
+}
+for (const name of ["package.json", "index.html"]) {
+  scanPublicSans(name, readFileSync(join(FRONTEND_ROOT, name), "utf8"), failures);
+}
+scanPublicSans("dist/assets/*.css", builtCss, failures);
+for (const token of RETIRED_TOKEN_NAMES) {
+  if (new RegExp(String.raw`${token}\s*:`).test(builtCss)) {
+    failures.push(`built CSS still declares the retired legacy token ${token}`);
+  }
+}
+
 // Permanent negative controls. Each planted defect is passed through the same
 // scanner as production source. A regex rewrite cannot keep printing OK after
 // it loses the ability to see the defect it claims to reject.
@@ -608,6 +680,31 @@ const negativeControls = [
   ["brand bar on a callout", () => {
     const found = [];
     scanBrandBorders(".signal-x-callout {\n  border-inline-start: var(--signal-border-brand) solid var(--color-signal-brand);\n}", found);
+    return found;
+  }],
+  ["retired legacy token declared in a stylesheet", () => {
+    const found = [];
+    scanRetiredCss("negative.css", ":root {\n  --color-page: var(--color-signal-canvas);\n}", found);
+    return found;
+  }],
+  ["retired legacy token read in a stylesheet", () => {
+    const found = [];
+    scanRetiredCss("negative.css", "body {\n  outline: var(--border-width-lg) solid red;\n}", found);
+    return found;
+  }],
+  ["Public Sans import", () => {
+    const found = [];
+    scanRetiredCss("negative.css", '@import "@fontsource/public-sans/400.css";', found);
+    return found;
+  }],
+  ["Public Sans dependency", () => {
+    const found = [];
+    scanPublicSans("package.json", '    "@fontsource/public-sans": "5.3.0",', found);
+    return found;
+  }],
+  ["Public Sans in a font stack", () => {
+    const found = [];
+    scanPublicSans("negative.tsx", 'const stack = "Public Sans, sans-serif";', found);
     return found;
   }],
   ["raw CSS size", () => {
@@ -669,5 +766,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `check-css-tokens: OK -- ${sourceFiles.length} source files free of legacy tokens, ${REQUIRED_IN_BUILD.length} required tokens emitted, Signal source tokenized, ${negativeControls.length} negative controls rejected`,
+  `check-css-tokens: OK -- ${sourceFiles.length} source files and ${cssSourceFiles.length} stylesheets free of legacy tokens and Public Sans, ${REQUIRED_IN_BUILD.length} required tokens emitted, Signal source tokenized, ${negativeControls.length} negative controls rejected`,
 );
