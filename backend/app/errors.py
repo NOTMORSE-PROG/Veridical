@@ -294,16 +294,23 @@ class StudentOutcomeInUseError(ConflictError):
         self.details = {"outcome_ids": outcome_ids, "tag_count": tag_count}
 
 
-class StudentOutcomeInReportUseError(ConflictError):
-    """These outcomes tag criteria of a format version a check already
-    applied. Removing them would change what finished reports show, so it is
-    refused even with `force`."""
+class OutcomeTagsAfterDecisionError(ConflictError):
+    """Replacing a check's copy of its Student Outcome tags after its final
+    decision was recorded needs `confirm_after_decision`. Nothing changed."""
 
-    code = "student_outcome_in_report_use"
+    code = "outcome_tags_after_decision"
 
-    def __init__(self, message: str, *, outcome_ids: list[int]) -> None:
+
+class OutcomeProgramConflictError(ConflictError):
+    """A program change that would leave criteria tagged with outcomes from a
+    set tied to another program. `details.conflicts` lists each tag as
+    `{criterion_id, outcome_id, so_set_id}`. Nothing changed."""
+
+    code = "outcome_program_conflict"
+
+    def __init__(self, message: str, conflicts: list[dict]) -> None:
         super().__init__(message)
-        self.details = {"outcome_ids": outcome_ids}
+        self.details = {"conflicts": conflicts}
 
 
 class InvalidOutcomeTagsError(VeridicalError):
@@ -356,7 +363,8 @@ HTTP_STATUS: dict[str, int] = {
     "invalid_student_outcomes": 422,
     "unsupported_import_format": 415,
     "student_outcome_in_use": 409,
-    "student_outcome_in_report_use": 409,
+    "outcome_tags_after_decision": 409,
+    "outcome_program_conflict": 409,
     "invalid_outcome_tags": 422,
     # A rubric-decomposition parse that failed schema validation (V-010) —
     # user-actionable (re-review/re-upload); V-011 wraps this in a retry

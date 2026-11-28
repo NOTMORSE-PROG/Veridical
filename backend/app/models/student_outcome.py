@@ -33,7 +33,10 @@ class SoSet(Base, PkCreatedMixin):
     )
     title: Mapped[str] = mapped_column(String(300))
     # NULL means the set is not tied to a program and may tag any rubric.
-    program_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("program.id"))
+    # Deleting the program unties the set rather than blocking the delete.
+    program_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("program.id", ondelete="SET NULL")
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -92,3 +95,36 @@ criterion_student_outcome = Table(
         index=True,
     ),
 )
+
+
+class CheckRunOutcomeTag(Base):
+    """The Student Outcome tags of one check's criteria, copied when the check
+    starts (V-101). Reports, the share link and the PDF read only this copy,
+    so renaming, reordering or removing outcomes later, or retagging the
+    format, never changes a finished report. The instructor can replace the
+    copy on purpose (`POST /check-runs/{id}/outcome-tags/refresh`).
+
+    Labels are stored as text, not looked up: `outcome_id` is kept for
+    traceability and set to NULL if that outcome is removed. These values
+    are only ever shown as text; no spreadsheet export exists, so no
+    formula escaping is applied when they are stored."""
+
+    __tablename__ = "check_run_outcome_tag"
+
+    check_run_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("check_run.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Plain id: a version a check applied keeps its criteria, and the copy
+    # must never block or follow later changes.
+    criterion_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    so_set_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), primary_key=True)
+    outcome_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("student_outcome.id", ondelete="SET NULL"), index=True
+    )
+    so_set_title: Mapped[str] = mapped_column(String(300))
+    title: Mapped[str] = mapped_column(String(500))
+    # Display order: sets in the order of their ids (1, 2, ...) within this
+    # check, then each outcome's place in its set.
+    set_order: Mapped[int]
+    outcome_position: Mapped[int]

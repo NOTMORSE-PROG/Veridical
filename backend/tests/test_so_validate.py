@@ -182,3 +182,22 @@ def test_other_formats_are_refused_saying_csv_and_json_only(filename, content_ty
         import_kind(filename, content_type)
 
     assert "CSV and JSON" in str(excinfo.value)
+
+
+def test_deeply_nested_json_is_a_file_error_not_a_crash():
+    data = b"[" * 100_000 + b"]" * 100_000
+
+    with pytest.raises(StudentOutcomesInvalidError) as excinfo:
+        parse_import(data, "json", get_settings())
+
+    assert excinfo.value.details["errors"][0]["row"] is None
+
+
+@pytest.mark.parametrize("variant", ["SO 1", "so1", "ＳＯ１", " S O1 "])
+def test_codes_that_read_the_same_clash(variant):
+    rows = [RawOutcome(1, "SO1", "First"), RawOutcome(2, variant, "Second")]
+
+    with pytest.raises(StudentOutcomesInvalidError) as excinfo:
+        clean_outcomes(rows, get_settings())
+
+    assert [(e["row"], e["field"]) for e in excinfo.value.details["errors"]] == [(2, "code")]

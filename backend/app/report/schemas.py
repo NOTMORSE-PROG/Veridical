@@ -460,6 +460,8 @@ class SoContributingRubricOut(BaseModel):
 
     position: int
     title: str
+    # False when this rubric is reported only in this check.
+    counts_toward_readiness: bool = True
 
 
 class SoRollupRowOut(BaseModel):
@@ -472,13 +474,18 @@ class SoRollupRowOut(BaseModel):
 
     so_set_id: int
     so_set_title: str
-    outcome_id: int
+    # None when the outcome has since been removed from its set; the code
+    # and title are the check's own copy either way.
+    outcome_id: int | None
     code: str
     title: str
     # None when no tagged paper criterion has a points scale.
     achieved_points: float | None = None
     max_points: float | None = None
+    # Achieved as a share of possible points; `rating_percent_label` is the
+    # wording to show with it.
     rating_percent: float | None = None
+    rating_percent_label: str = ""
     rating_basis: Literal["recorded", "automatic"] | None = None
     rating_basis_label: str | None = None
     # Every applied criterion tagged with this outcome, paper or presentation.
@@ -488,6 +495,9 @@ class SoRollupRowOut(BaseModel):
     n_decided: int = 0
     n_levelled: int = 0
     contributing_rubrics: list[SoContributingRubricOut] = Field(default_factory=list)
+    # One plain line when some of the points come from a rubric that is
+    # reported only in this check.
+    reported_only_note: str | None = None
     # Points of tagged presentation criteria, graded by people at the
     # defense. Not part of `max_points` or the rating above.
     pending_presentation_points: float = 0.0
@@ -598,6 +608,11 @@ class ReportOut(BaseModel):
     so_rollup: list[SoRollupRowOut] = Field(default_factory=list)
     so_untagged_criteria: int = 0
     so_rollup_note: str | None = None
+    # When the instructor last replaced this check's copy of the tags (null:
+    # the copy made when the check started), and a plain line when that was
+    # after the final decision.
+    so_tags_refreshed_at: datetime | None = None
+    so_tags_refreshed_note: str | None = None
 
 
 class PublicSoRollupRowOut(BaseModel):
@@ -612,6 +627,7 @@ class PublicSoRollupRowOut(BaseModel):
     achieved_points: float | None = None
     max_points: float | None = None
     rating_percent: float | None = None
+    rating_percent_label: str = ""
     rating_basis: Literal["recorded", "automatic"] | None = None
     rating_basis_label: str | None = None
     n_criteria: int
@@ -619,6 +635,7 @@ class PublicSoRollupRowOut(BaseModel):
     n_decided: int = 0
     n_levelled: int = 0
     contributing_rubrics: list[SoContributingRubricOut] = Field(default_factory=list)
+    reported_only_note: str | None = None
     pending_presentation_points: float = 0.0
 
 
@@ -795,6 +812,7 @@ class PublicReportOut(BaseModel):
     so_rollup: list[PublicSoRollupRowOut] = Field(default_factory=list)
     so_untagged_criteria: int = 0
     so_rollup_note: str | None = None
+    so_tags_refreshed_note: str | None = None
     # V-077: published deliberately (unlike `integrity_check_status`): it
     # identifies no one, and without it an adviser could read "no reuse
     # found" over an empty Library as a clean result.

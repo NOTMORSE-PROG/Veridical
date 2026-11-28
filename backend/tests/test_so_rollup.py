@@ -20,7 +20,7 @@ def _tag(outcome_id: int, code: str, *, set_id: int = 1, position: int | None = 
         outcome_id=outcome_id,
         code=code,
         title=f"Outcome {code}",
-        order=(set_id, outcome_id if position is None else position, outcome_id),
+        order=(set_id, outcome_id if position is None else position, code),
     )
 
 
@@ -167,6 +167,8 @@ def test_an_outcome_with_only_pass_fail_criteria_shows_no_points():
 
 def test_printed_notes_name_the_untagged_count_and_the_shared_note():
     class Report:
+        so_tags_refreshed_note = None
+        so_rollup = []
         so_untagged_criteria = 1
         so_rollup_note = "Shared."
 
@@ -174,3 +176,60 @@ def test_printed_notes_name_the_untagged_count_and_the_shared_note():
         so_rollup_copy()["untagged_one"].format(count=1),
         "Shared.",
     ]
+
+
+def test_points_from_a_reported_only_rubric_are_marked_on_the_row():
+    rubrics = _rubrics()
+    results = {1: _by_instructor(4), 5: _by_instructor(2)}
+
+    rollup = build_so_rollup(
+        rubrics, results, {1: [SO1], 5: [SO1], 2: [SO2]}, decision_recorded=False, reported_only={2}
+    )
+
+    by_code = {row.code: row for row in rollup.rows}
+    assert [r.counts_toward_readiness for r in by_code["SO1"].contributing_rubrics] == [
+        True,
+        False,
+    ]
+    assert by_code["SO1"].reported_only_note == so_rollup_copy()["reported_only_note"].format(
+        code="SO1", titles="Outcomes rubric"
+    )
+    assert by_code["SO2"].reported_only_note is None
+
+
+def test_the_share_of_points_carries_its_plain_label():
+    rollup = build_so_rollup(
+        _rubrics(), {1: _by_instructor(2)}, {1: [SO1]}, decision_recorded=False
+    )
+
+    assert rollup.rows[0].rating_percent == 50.0
+    assert rollup.rows[0].rating_percent_label == "Share of possible points"
+
+
+def test_an_outcome_removed_since_the_copy_was_taken_is_still_shown_by_code():
+    gone = OutcomeTag(
+        so_set_id=1,
+        so_set_title="Set 1",
+        outcome_id=None,
+        code="OLD",
+        title="Old",
+        order=(1, 0, "OLD"),
+    )
+
+    rollup = build_so_rollup(_rubrics(), {}, {1: [gone]}, decision_recorded=False)
+
+    assert [(row.code, row.outcome_id) for row in rollup.rows] == [("OLD", None)]
+
+
+def test_refreshed_note_only_when_the_refresh_came_after_the_decision():
+    from datetime import UTC, datetime
+
+    from app.report.so_rollup import refreshed_note
+
+    decided = datetime(2026, 11, 20, tzinfo=UTC)
+    later = datetime(2026, 11, 28, 9, tzinfo=UTC)
+
+    assert refreshed_note(None, decided) is None
+    assert refreshed_note(later, None) is None
+    assert refreshed_note(decided, later) is None
+    assert "refreshed on 2026-11-28, after the final decision" in refreshed_note(later, decided)

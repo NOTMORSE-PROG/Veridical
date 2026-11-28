@@ -81,6 +81,10 @@ class Rubric(Base, PkCreatedMixin):
     # The rating (percent of the rubric's own points) a paper must reach.
     # NULL means the configured default (`scoring_rubric_pass_mark_default`).
     pass_mark: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    # V-101: for a re-uploaded version, which earlier criteria's Student
+    # Outcome tags could not be copied over (see rubric/service.py
+    # `_carry_from_previous_version`). NULL for a first version.
+    tag_carry_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     instructor: Mapped["Instructor"] = relationship(back_populates="rubrics")
     # cascade="all, delete-orphan" + passive_deletes=True: deleting a

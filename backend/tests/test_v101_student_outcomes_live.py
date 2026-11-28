@@ -6,6 +6,7 @@ the PDF. Own scratch database per process.
 """
 
 import asyncio
+import json
 import os
 import time
 from decimal import Decimal
@@ -17,8 +18,9 @@ from app.config import get_settings
 from app.errors import (
     InvalidOutcomeTagsError,
     NotFoundError,
+    OutcomeProgramConflictError,
+    OutcomeTagsAfterDecisionError,
     RubricLockedError,
-    StudentOutcomeInReportUseError,
     StudentOutcomeInUseError,
     StudentOutcomesInvalidError,
 )
@@ -37,7 +39,7 @@ from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult
-from app.models.student_outcome import criterion_student_outcome
+from app.models.student_outcome import CheckRunOutcomeTag, criterion_student_outcome
 from app.pipeline.service import create_check_run
 from app.report.export import build_report_pdf
 from app.report.service import (
@@ -46,10 +48,22 @@ from app.report.service import (
     get_report,
     get_report_export_data,
 )
+from app.report.so_rollup import so_rollup_copy
 from app.rubric.schemas import CriterionIn, UpdateCriteriaRequest
-from app.rubric.service import create_rubric_from_upload, get_rubric, update_criteria
+from app.rubric.service import (
+    create_rubric_from_upload,
+    get_rubric,
+    update_criteria,
+    update_outcome_tags,
+)
 from app.share.service import create_share_link, get_shared_report
-from app.so.schemas import OutcomeIn, SoSetCreate, SoSetUpdate
+from app.so.schemas import (
+    CriterionTagsIn,
+    OutcomeIn,
+    OutcomeTagsUpdate,
+    SoSetCreate,
+    SoSetUpdate,
+)
 from app.so.service import (
     create_set,
     delete_set,
@@ -59,6 +73,7 @@ from app.so.service import (
     replace_outcomes,
     update_set,
 )
+from app.so.snapshot import refresh_outcome_tags
 
 live = pytest.mark.skipif(
     "DATABASE_URL" not in os.environ,
@@ -105,7 +120,9 @@ async def _clean_tables(session_factory):
     async with session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE criterion_student_outcome, student_outcome, so_set, share_link, "
+                "TRUNCATE check_run_outcome_tag, criterion_student_outcome, student_outcome, "
+                "so_set, "
+                "share_link, "
                 "audit_log, readiness_report, check_result, check_run_rubric, check_run, "
                 "criterion, rubric, manuscript, instructor RESTART IDENTITY CASCADE"
             )
@@ -292,6 +309,28 @@ def test_migration_0053_goes_up_and_down_over_existing_rubrics():
             )
         )
         assert len(asyncio.run(fetch("SELECT * FROM criterion_student_outcome"))) == 1
+        asyncio.run(
+            fetch(
+                "WITH m AS (INSERT INTO manuscript (instructor_id, group_label, file_ref) "
+                "SELECT id, 'G', 'x.pdf' FROM instructor RETURNING id) "
+                "INSERT INTO check_run (manuscript_id, rubric_id) "
+                "SELECT m.id, r.id FROM m, rubric r"
+            )
+        )
+
+        # 0053b copies today's tags to the existing check and records it.
+        command.upgrade(cfg, "0053b")
+        copied = asyncio.run(
+            fetch("SELECT code, title, so_set_title, set_order FROM check_run_outcome_tag")
+        )
+        assert [tuple(row) for row in copied] == [("SO1", "One", "Set", 1)]
+        audit = asyncio.run(
+            fetch(
+                "SELECT payload::text AS payload FROM audit_log "
+                "WHERE event_type = 'so_tag_snapshot_backfilled'"
+            )
+        )
+        assert [json.loads(row["payload"]) for row in audit] == [{"rows": 1, "check_runs": 1}]
 
         command.downgrade(cfg, "0052")
         assert not {"so_set", "student_outcome", "criterion_student_outcome"} & asyncio.run(
@@ -532,7 +571,7 @@ async def test_deleting_a_set_with_tags_needs_force_and_says_how_many(session_fa
         assert (await _events(session, "so_set_deleted"))[0]["removed_tag_count"] == 1
 
 
-async def test_an_outcome_tagging_a_checked_version_cannot_be_removed_even_with_force(
+async def test_an_outcome_tagging_a_checked_version_can_be_removed_with_force(
     session_factory,
 ):
     async with session_factory() as session:
@@ -541,23 +580,20 @@ async def test_an_outcome_tagging_a_checked_version_cannot_be_removed_even_with_
         so_set = await _set(session, instructor, codes=("SO1", "SO2"))
         rubric, rows = await _rubric(session, instructor, "Paper", [{"text": "a"}])
         await _tag(session, instructor, rubric.id, {rows[0].id: [so_set.outcomes[0].id]})
-        await create_check_run(session, instructor.id, manuscript.id, rubric.id)
+        run = await create_check_run(session, instructor.id, manuscript.id, rubric.id)
 
-        with pytest.raises(StudentOutcomeInReportUseError) as excinfo:
-            await delete_set(session, so_set.id, instructor.id, force=True)
-        assert excinfo.value.details == {"outcome_ids": [so_set.outcomes[0].id]}
-        await session.rollback()
+        deleted = await delete_set(session, so_set.id, instructor.id, force=True)
 
-        # An unused outcome of the same set can still go.
-        result = await replace_outcomes(
-            session,
-            so_set.id,
-            instructor.id,
-            [OutcomeIn(code="SO1", title="One")],
-            get_settings(),
-            force=False,
-        )
-        assert result.removed_outcome_ids == [so_set.outcomes[1].id]
+        assert deleted.removed_tag_count == 1
+        # The check's copy keeps the label; only the link to the outcome goes.
+        copy = (
+            await session.execute(
+                select(CheckRunOutcomeTag.code, CheckRunOutcomeTag.outcome_id).where(
+                    CheckRunOutcomeTag.check_run_id == run.id
+                )
+            )
+        ).all()
+        assert [tuple(row) for row in copy] == [("SO1", None)]
 
 
 # --- tags on criteria -------------------------------------------------------------
@@ -675,22 +711,140 @@ async def test_tying_a_set_to_a_program_is_refused_while_it_tags_another_program
         )
         await _tag(session, instructor, rubric.id, {rows[0].id: [so_set.outcomes[0].id]})
 
-        with pytest.raises(InvalidOutcomeTagsError):
+        with pytest.raises(OutcomeProgramConflictError) as excinfo:
             await update_set(
                 session, so_set.id, instructor.id, SoSetUpdate(program_id=it.id), get_settings()
             )
+        assert excinfo.value.details["conflicts"] == [
+            {
+                "criterion_id": rows[0].id,
+                "outcome_id": so_set.outcomes[0].id,
+                "so_set_id": so_set.id,
+            }
+        ]
 
 
-async def test_tags_lock_with_the_criteria_once_a_check_used_the_version(session_factory):
+async def test_tags_stay_editable_on_a_used_version_and_only_new_checks_see_them(
+    session_factory,
+):
     async with session_factory() as session:
         instructor = await _instructor(session)
         manuscript = await _manuscript(session, instructor)
         so_set = await _set(session, instructor)
+        so1 = so_set.outcomes[0]
         rubric, rows = await _rubric(session, instructor, "Paper", [{"text": "a"}])
-        await create_check_run(session, instructor.id, manuscript.id, rubric.id)
+        rubric_id, row_id, manuscript_id = rubric.id, rows[0].id, manuscript.id
+        first = await create_check_run(session, instructor.id, manuscript_id, rubric_id)
+        first.status = CheckRunStatus.done
+        await session.commit()
 
+        # The other criterion fields stay locked on a used version.
         with pytest.raises(RubricLockedError):
-            await _tag(session, instructor, rubric.id, {rows[0].id: [so_set.outcomes[0].id]})
+            await _tag(session, instructor, rubric_id, {row_id: [so1.id]})
+        await session.rollback()
+
+        saved = await update_outcome_tags(
+            session,
+            rubric_id,
+            OutcomeTagsUpdate(
+                criteria=[CriterionTagsIn(criterion_id=row_id, so_outcome_ids=[so1.id])]
+            ),
+            instructor.id,
+        )
+        assert [t.code for t in saved.criteria[0].student_outcomes] == ["SO1"]
+        assert (await _events(session, "so_tags_changed"))[0]["rubric_id"] == rubric_id
+
+        second = await create_check_run(session, instructor.id, manuscript_id, rubric_id)
+
+        copies = (
+            await session.execute(select(CheckRunOutcomeTag.check_run_id, CheckRunOutcomeTag.code))
+        ).all()
+        assert [tuple(row) for row in copies] == [(second.id, "SO1")]
+
+
+async def test_the_tags_endpoint_refuses_a_criterion_of_another_rubric(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        so_set = await _set(session, instructor)
+        rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}])
+        _, other_rows = await _rubric(session, instructor, "Other", [{"text": "b"}])
+
+        with pytest.raises(NotFoundError):
+            await update_outcome_tags(
+                session,
+                rubric.id,
+                OutcomeTagsUpdate(
+                    criteria=[
+                        CriterionTagsIn(
+                            criterion_id=other_rows[0].id,
+                            so_outcome_ids=[so_set.outcomes[0].id],
+                        )
+                    ]
+                ),
+                instructor.id,
+            )
+
+
+async def test_a_check_copies_its_tags_when_it_starts(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        so_set = await _set(session, instructor, codes=("B", "A"), title="Program list")
+        b, a = so_set.outcomes
+        rubric, rows = await _rubric(session, instructor, "Paper", [{"text": "x"}, {"text": "y"}])
+        await _tag(session, instructor, rubric.id, {rows[0].id: [a.id, b.id], rows[1].id: [a.id]})
+
+        run = await create_check_run(session, instructor.id, manuscript.id, rubric.id)
+
+        copy = (
+            await session.execute(
+                select(
+                    CheckRunOutcomeTag.criterion_id,
+                    CheckRunOutcomeTag.code,
+                    CheckRunOutcomeTag.title,
+                    CheckRunOutcomeTag.so_set_title,
+                    CheckRunOutcomeTag.outcome_id,
+                    CheckRunOutcomeTag.set_order,
+                    CheckRunOutcomeTag.outcome_position,
+                )
+                .where(CheckRunOutcomeTag.check_run_id == run.id)
+                .order_by(CheckRunOutcomeTag.criterion_id, CheckRunOutcomeTag.code)
+            )
+        ).all()
+        assert [tuple(row) for row in copy] == [
+            (rows[0].id, "A", "Outcome A", "Program list", a.id, 1, 1),
+            (rows[0].id, "B", "Outcome B", "Program list", b.id, 1, 0),
+            (rows[1].id, "A", "Outcome A", "Program list", a.id, 1, 1),
+        ]
+
+
+async def test_a_family_program_change_is_refused_while_tags_from_another_program_remain(
+    session_factory,
+):
+    from app.rubric.service import set_rubric_family_program
+
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        cs = Program(name=f"CS-{time.time_ns()}")
+        it = Program(name=f"IT-{time.time_ns()}")
+        session.add_all([cs, it])
+        await session.commit()
+        cs_id, it_id = cs.id, it.id
+        it_set = await _set(session, instructor, program_id=it_id)
+        rubric, rows = await _rubric(session, instructor, "Paper", [{"text": "a"}])
+        await _tag(session, instructor, rubric.id, {rows[0].id: [it_set.outcomes[0].id]})
+        family_id, rubric_id, row_id = rubric.rubric_family_id, rubric.id, rows[0].id
+
+        with pytest.raises(OutcomeProgramConflictError) as excinfo:
+            await set_rubric_family_program(session, family_id, cs_id, instructor.id)
+        await session.rollback()
+
+        assert excinfo.value.details["conflicts"] == [
+            {"criterion_id": row_id, "outcome_id": it_set.outcomes[0].id, "so_set_id": it_set.id}
+        ]
+        assert (await session.get(Rubric, rubric_id)).program_id is None
+        # The matching program is accepted.
+        await set_rubric_family_program(session, family_id, it_id, instructor.id)
 
 
 async def test_a_new_format_version_carries_scope_and_tags_for_the_same_criteria(
@@ -716,6 +870,7 @@ async def test_a_new_format_version_carries_scope_and_tags_for_the_same_criteria
             instructor_id=instructor.id,
         )
         v1 = await get_rubric(session, v1.id, instructor.id)
+        v1_second_id, v1_second_text = v1.criteria[1].id, v1.criteria[1].text
         criteria = _criteria_in(v1, {v1.criteria[0].id: [so1.id], v1.criteria[1].id: [so2.id]})
         criteria[1] = criteria[1].model_copy(update={"scope": "presentation"})
         await update_criteria(
@@ -746,6 +901,14 @@ async def test_a_new_format_version_carries_scope_and_tags_for_the_same_criteria
             ("Has an abstract", "paper", [so1.id]),
             ("A reworded requirement", "paper", []),
         ]
+        report = v2.tag_carry_report
+        assert report["from_rubric_id"] == v1.id
+        assert (report["carried_count"], report["not_carried_count"]) == (1, 1)
+        assert report["not_carried"] == [
+            {"criterion_id": v1_second_id, "text": v1_second_text, "reason": "no_match"}
+        ]
+        carried_event = (await _events(session, "so_tags_changed"))[-1]
+        assert carried_event["carried_from_rubric_id"] == v1.id
         # The earlier version keeps its own tags.
         v1_again = await get_rubric(session, v1.id, instructor.id)
         assert [[t.id for t in c.student_outcomes] for c in v1_again.criteria] == [
@@ -794,6 +957,116 @@ async def test_a_new_version_carries_presentation_scope_for_an_identical_criteri
 
         v2 = await get_rubric(session, v2.id, instructor.id)
         assert [c.scope.value for c in v2.criteria] == ["paper", "presentation"]
+
+
+async def _upload_version(session, tmp_path, instructor, response, *, family_id=None):
+    from tests.test_rubric_versioning import SpyLLM, _chunks, _rubric_pdf
+
+    rubric = await create_rubric_from_upload(
+        session,
+        _chunks(_rubric_pdf(tmp_path)),
+        "rubric.pdf",
+        "Format",
+        SpyLLM(response),
+        get_settings(),
+        instructor_id=instructor.id,
+        family_id=family_id,
+    )
+    return await get_rubric(session, rubric.id, instructor.id)
+
+
+def _response(*texts):
+    return {
+        "criteria": [
+            {"text": text, "type": "semantic", "evidence_needed": "x", "weight": 1}
+            for text in texts
+        ]
+    }
+
+
+async def test_carrying_ignores_trailing_punctuation_and_reports_duplicates(
+    session_factory, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        so_set = await _set(session, instructor)
+        so1, so2, so3 = so_set.outcomes
+        v1 = await _upload_version(
+            session,
+            tmp_path,
+            instructor,
+            _response("States the problem clearly", "Cites sources", "Has a timeline"),
+        )
+        await _tag(
+            session,
+            instructor,
+            v1.id,
+            {
+                v1.criteria[0].id: [so1.id],
+                v1.criteria[1].id: [so2.id],
+                v1.criteria[2].id: [so3.id],
+            },
+        )
+
+        v2 = await _upload_version(
+            session,
+            tmp_path,
+            instructor,
+            # A full stop and a double space added; the second criterion now
+            # appears twice; the third is gone.
+            _response("States  the problem clearly.", "Cites sources", "cites sources"),
+            family_id=v1.rubric_family_id,
+        )
+
+        assert [[t.id for t in c.student_outcomes] for c in v2.criteria] == [[so1.id], [], []]
+        report = v2.tag_carry_report
+        assert (report["carried_count"], report["not_carried_count"]) == (1, 2)
+        assert [(item["text"], item["reason"]) for item in report["not_carried"]] == [
+            ("Cites sources", "ambiguous"),
+            ("Has a timeline", "no_match"),
+        ]
+
+
+async def test_carried_tags_from_another_programs_set_are_dropped_and_reported(
+    session_factory, tmp_path, monkeypatch
+):
+    from app.rubric.service import set_rubric_family_program
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        it = Program(name=f"IT-{time.time_ns()}")
+        cs = Program(name=f"CS-{time.time_ns()}")
+        session.add_all([it, cs])
+        await session.commit()
+        it_id, cs_id = it.id, cs.id
+        it_set = await _set(session, instructor, codes=("I1",), program_id=it_id)
+        any_set = await _set(session, instructor, codes=("A1",))
+        v1 = await _upload_version(session, tmp_path, instructor, _response("Has an abstract"))
+        await _tag(session, instructor, v1.id, {v1.criteria[0].id: [any_set.outcomes[0].id]})
+        await set_rubric_family_program(session, v1.rubric_family_id, cs_id, instructor.id)
+        # A tag that no longer passes the program check, as an older
+        # database could hold it.
+        await session.execute(
+            criterion_student_outcome.insert().values(
+                criterion_id=v1.criteria[0].id, student_outcome_id=it_set.outcomes[0].id
+            )
+        )
+        await session.commit()
+
+        v2 = await _upload_version(
+            session,
+            tmp_path,
+            instructor,
+            _response("Has an abstract"),
+            family_id=v1.rubric_family_id,
+        )
+
+        assert [t.code for t in v2.criteria[0].student_outcomes] == ["A1"]
+        assert v2.tag_carry_report["not_carried"][0]["reason"] == "outcome_not_allowed"
 
 
 async def test_import_from_the_placeholder_fixture_names_the_set_after_the_file(session_factory):
@@ -966,3 +1239,170 @@ async def test_pdf_export_prints_the_rollup_table_after_the_rubric_sections(sess
         assert printed.index("Rubric formula detail, Outcomes rubric") < printed.index(
             "SO1 Outcome SO1"
         )
+
+
+# --- the check's own copy, and refreshing it ------------------------------------
+
+
+async def test_renaming_swapping_and_removing_outcomes_after_a_decision_changes_nothing(
+    session_factory,
+):
+    from tests.test_v099_multi_rubric_live import _pdf_text
+
+    async with session_factory() as session:
+        instructor, run, so_set = await _two_rubric_run(session, decide=True)
+        so1, so2, so3 = so_set.outcomes
+        before = await get_report(session, run.id, instructor.id)
+        pdf_before = _pdf_text(
+            build_report_pdf(await get_report_export_data(session, run.id, instructor.id))
+        )
+
+        await update_set(
+            session, so_set.id, instructor.id, SoSetUpdate(title="Renamed set"), get_settings()
+        )
+        await replace_outcomes(
+            session,
+            so_set.id,
+            instructor.id,
+            [
+                OutcomeIn(id=so1.id, code="SO2", title="Swapped"),
+                OutcomeIn(id=so2.id, code="SO1", title="Swapped too"),
+            ],
+            get_settings(),
+            force=True,
+        )
+        after = await get_report(session, run.id, instructor.id)
+        pdf_after = _pdf_text(
+            build_report_pdf(await get_report_export_data(session, run.id, instructor.id))
+        )
+        await delete_set(session, so_set.id, instructor.id, force=True)
+        after_delete = await get_report(session, run.id, instructor.id)
+
+        def rows(report):
+            return [
+                (r.so_set_title, r.code, r.title, r.achieved_points, r.max_points)
+                for r in report.so_rollup
+            ]
+
+        assert rows(after) == rows(before) == rows(after_delete)
+        assert rows(before)[0] == ("Outcomes", "SO1", "Outcome SO1", 6.0, 8.0)
+        assert [r.outcome_id for r in after_delete.so_rollup] == [None, None]
+
+        def table(text):
+            return text[text.index("Student Outcomes") :]
+
+        # The PDF carries a print date; the outcome table itself is the same.
+        assert table(pdf_after) == table(pdf_before)
+        assert "Swapped" not in pdf_after
+
+
+async def test_refreshing_a_check_copies_the_current_tags_and_is_audited(session_factory):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        so_set = await _set(session, instructor)
+        so1, so2, _ = so_set.outcomes
+        rubric, rows = await _rubric(session, instructor, "Paper", [{"text": "a", "levels": SCALE}])
+        run = await create_check_run(session, instructor.id, manuscript.id, rubric.id)
+        run_id = run.id
+        run.status = CheckRunStatus.done
+        session.add(_level_result(run_id, rows[0], 3))
+        await session.commit()
+        await aggregate_and_score(session, run_id, commit=True)
+        await update_outcome_tags(
+            session,
+            rubric.id,
+            OutcomeTagsUpdate(
+                criteria=[CriterionTagsIn(criterion_id=rows[0].id, so_outcome_ids=[so1.id, so2.id])]
+            ),
+            instructor.id,
+        )
+
+        result = await refresh_outcome_tags(
+            session, run_id, instructor.id, confirm_after_decision=False
+        )
+
+        assert (result.rows_before, result.rows_after, result.after_decision) == (0, 2, False)
+        report = await get_report(session, run_id, instructor.id)
+        assert [r.code for r in report.so_rollup] == ["SO1", "SO2"]
+        assert report.so_tags_refreshed_at == result.refreshed_at
+        assert report.so_tags_refreshed_note is None
+        event = (await _events(session, "so_tag_snapshot_refreshed"))[0]
+        assert event == {
+            "instructor_id": instructor.id,
+            "rows_before": 0,
+            "rows_after": 2,
+            "after_decision": False,
+        }
+
+
+async def test_refreshing_a_decided_check_needs_confirmation_and_the_report_says_so(
+    session_factory,
+):
+    from tests.test_v099_multi_rubric_live import _pdf_text
+
+    async with session_factory() as session:
+        instructor, run, so_set = await _two_rubric_run(session, decide=True)
+        run_id, instructor_id = run.id, instructor.id
+        await replace_outcomes(
+            session,
+            so_set.id,
+            instructor_id,
+            [OutcomeIn(id=o.id, code=o.code, title=f"Official {o.code}") for o in so_set.outcomes],
+            get_settings(),
+            force=False,
+        )
+
+        with pytest.raises(OutcomeTagsAfterDecisionError):
+            await refresh_outcome_tags(session, run_id, instructor_id, confirm_after_decision=False)
+        await session.rollback()
+        assert [r.title for r in (await get_report(session, run_id, instructor_id)).so_rollup] == [
+            "Outcome SO1",
+            "Outcome SO2",
+        ]
+
+        result = await refresh_outcome_tags(
+            session, run_id, instructor_id, confirm_after_decision=True
+        )
+
+        assert result.after_decision is True
+        report = await get_report(session, run_id, instructor_id)
+        assert [r.title for r in report.so_rollup] == ["Official SO1", "Official SO2"]
+        date = f"{result.refreshed_at:%Y-%m-%d}"
+        assert report.so_tags_refreshed_note == so_rollup_copy()["refreshed_after_decision"].format(
+            date=date
+        )
+        printed = _pdf_text(
+            build_report_pdf(await get_report_export_data(session, run_id, instructor_id))
+        )
+        assert f"refreshed on {date}, after the final decision was recorded" in printed
+        link = await create_share_link(session, run_id, instructor_id, None)
+        shared = await get_shared_report(session, link.token)
+        assert shared.report.so_tags_refreshed_note == report.so_tags_refreshed_note
+
+
+async def test_another_instructor_cannot_refresh_a_check(session_factory):
+    async with session_factory() as session:
+        instructor, run, _ = await _two_rubric_run(session)
+        stranger = await _instructor(session)
+
+        with pytest.raises(NotFoundError):
+            await refresh_outcome_tags(session, run.id, stranger.id, confirm_after_decision=True)
+
+
+async def test_points_from_the_reported_only_rubric_are_marked_in_the_report(session_factory):
+    async with session_factory() as session:
+        instructor, run, _ = await _two_rubric_run(session)
+
+        report = await get_report(session, run.id, instructor.id)
+
+        so1 = next(r for r in report.so_rollup if r.code == "SO1")
+        # The student outcome rubric is reported only by default.
+        assert [(r.title, r.counts_toward_readiness) for r in so1.contributing_rubrics] == [
+            ("Paper rubric", True),
+            ("Outcomes rubric", False),
+        ]
+        assert "Outcomes rubric" in so1.reported_only_note
+        so2 = next(r for r in report.so_rollup if r.code == "SO2")
+        assert so2.reported_only_note is None
+        assert so1.rating_percent_label == "Share of possible points"

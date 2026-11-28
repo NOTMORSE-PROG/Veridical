@@ -8,6 +8,7 @@ rubric with reports pinned to it is never silently mutated or dropped
 
 import asyncio
 import logging
+import unicodedata
 import uuid
 from collections.abc import AsyncIterator
 from decimal import Decimal
@@ -18,6 +19,7 @@ from sqlalchemy import Subquery, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app import messages
 from app.audit.service import write_audit_event
 from app.checks.citations.recency import CitationRecencyFormatSettings, effective_settings
 from app.config import Settings, get_settings
@@ -25,6 +27,7 @@ from app.errors import (
     ConflictError,
     InvalidPassMarkError,
     NotFoundError,
+    OutcomeProgramConflictError,
     RubricChangedError,
     RubricLockedError,
     UnresolvedRubricIssuesError,
@@ -52,9 +55,12 @@ from app.rubric.schemas import (
 )
 from app.rubric.source import build_decomposition_source
 from app.rubric.validate import attempt_decomposition
+from app.so.schemas import OutcomeTagsUpdate
 from app.so.service import (
+    allowed_outcome_ids,
     check_outcome_ids,
     outcome_ids_by_criterion,
+    program_conflicts,
     replace_criterion_tags,
     tags_by_criterion,
 )
@@ -277,7 +283,9 @@ async def _create_rubric_from_upload(
     session.add_all(rows)
     await session.flush()
     if previous_version_id is not None:
-        await _carry_from_previous_version(session, previous_version_id, rows)
+        previous = await session.get(Rubric, previous_version_id)
+        if previous is not None:
+            await _carry_from_previous_version(session, rubric, previous, rows, instructor_id)
     rubric.parse_status = (
         RubricParseStatus.needs_review if outcome.needs_review else RubricParseStatus.parsed
     )
@@ -290,40 +298,88 @@ async def _create_rubric_from_upload(
 
 
 def _criterion_text_key(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    """How criteria of two versions are matched: compatibility forms folded,
+    spacing collapsed, case ignored and punctuation at the end dropped, so a
+    re-typed full stop or a double space does not count as a new requirement."""
+    folded = " ".join(unicodedata.normalize("NFKC", text).split()).casefold()
+    end = len(folded)
+    while end and (unicodedata.category(folded[end - 1]).startswith("P") or folded[end - 1] == " "):
+        end -= 1
+    return folded[:end]
 
 
 async def _carry_from_previous_version(
-    session: AsyncSession, previous_version_id: int, rows: list[Criterion]
+    session: AsyncSession,
+    rubric: Rubric,
+    previous: Rubric,
+    rows: list[Criterion],
+    instructor_id: int,
 ) -> None:
     """A re-uploaded format is parsed afresh, so its criteria are new rows.
-    A new criterion whose text is the same as exactly one criterion of the
-    version before (ignoring case and spacing) is the same requirement: it
-    keeps that criterion's scope and Student Outcome tags, so the instructor
-    does not redo them. Anything else starts as a paper criterion with no
-    tags; a near match is never guessed at."""
-    previous = (
-        await session.scalars(select(Criterion).where(Criterion.rubric_id == previous_version_id))
+    A new criterion whose text matches exactly one criterion of the version
+    before (`_criterion_text_key`), and no other new criterion, is the same
+    requirement: it keeps that criterion's scope and Student Outcome tags,
+    so the instructor does not redo them. Anything else starts as a paper
+    criterion with no tags; a near match is never guessed at. Carried tags
+    are checked again like any other tag save (still the instructor's, and
+    not from a set for another program), and the rubric records which
+    earlier criteria's tags were not carried so the review screen can say."""
+    old_rows = (
+        await session.scalars(select(Criterion).where(Criterion.rubric_id == previous.id))
     ).all()
+    previous_tags = await outcome_ids_by_criterion(session, [c.id for c in old_rows])
     old_by_text: dict[str, list[Criterion]] = {}
-    for criterion in previous:
+    for criterion in old_rows:
         old_by_text.setdefault(_criterion_text_key(criterion.text), []).append(criterion)
     new_by_text: dict[str, list[Criterion]] = {}
     for row in rows:
         new_by_text.setdefault(_criterion_text_key(row.text), []).append(row)
-    pairs = [
-        (matches[0], new_by_text[key][0])
-        for key, matches in old_by_text.items()
-        if len(matches) == 1 and len(new_by_text.get(key, [])) == 1
-    ]
-    if not pairs:
-        return
-    previous_tags = await outcome_ids_by_criterion(session, [old.id for old, _ in pairs])
-    for old, new in pairs:
-        new.scope = old.scope
-    await replace_criterion_tags(
-        session, {new.id: previous_tags[old.id] for old, new in pairs if previous_tags.get(old.id)}
+    allowed = await allowed_outcome_ids(
+        session,
+        instructor_id,
+        [oid for ids in previous_tags.values() for oid in ids],
+        rubric.program_id,
     )
+    wanted: dict[int, list[int]] = {}
+    not_carried: list[dict] = []
+    for old in old_rows:
+        tags = previous_tags.get(old.id, [])
+        key = _criterion_text_key(old.text)
+        matches = new_by_text.get(key, [])
+        if len(old_by_text[key]) == 1 and len(matches) == 1:
+            new = matches[0]
+            new.scope = old.scope
+            kept = [oid for oid in tags if oid in allowed]
+            if kept:
+                wanted[new.id] = kept
+            if len(kept) < len(tags):
+                not_carried.append(_not_carried(old, "outcome_not_allowed"))
+        elif tags:
+            not_carried.append(_not_carried(old, "ambiguous" if matches else "no_match"))
+    changes = await replace_criterion_tags(session, wanted)
+    if changes:
+        await write_audit_event(
+            session,
+            event_type="so_tags_changed",
+            check_run_id=None,
+            payload={
+                "instructor_id": instructor_id,
+                "rubric_id": rubric.id,
+                "carried_from_rubric_id": previous.id,
+                "changes": changes,
+            },
+        )
+    rubric.tag_carry_report = {
+        "from_rubric_id": previous.id,
+        "from_version": previous.version,
+        "carried_count": len(wanted),
+        "not_carried_count": len(not_carried),
+        "not_carried": not_carried,
+    }
+
+
+def _not_carried(criterion: Criterion, reason: str) -> dict:
+    return {"criterion_id": criterion.id, "text": criterion.text, "reason": reason}
 
 
 async def _lock_rubric_family(
@@ -621,6 +677,41 @@ async def update_criteria(
     return await get_rubric(session, rubric_id, instructor_id)
 
 
+async def update_outcome_tags(
+    session: AsyncSession, rubric_id: int, body: OutcomeTagsUpdate, instructor_id: int
+) -> Rubric:
+    """Sets Student Outcome tags on any version of a format, including one a
+    check already used: unlike the criteria themselves, tags are not part of
+    what a check measured. Each check keeps its own copy of the tags taken
+    when it started (`app/so/snapshot.py`), so a finished report does not
+    change; only checks started afterwards, or a check whose copy the
+    instructor refreshes, use the new tags."""
+    rubric = await get_rubric(session, rubric_id, instructor_id, for_update=True)
+    own_ids = {c.id for c in rubric.criteria}
+    unknown = sorted({item.criterion_id for item in body.criteria} - own_ids)
+    if unknown:
+        raise NotFoundError(f"Criteria {unknown} do not belong to rubric {rubric_id}.")
+    wanted: dict[int, list[int]] = {}
+    for item in body.criteria:
+        wanted[item.criterion_id] = item.so_outcome_ids
+    await check_outcome_ids(
+        session,
+        instructor_id,
+        [oid for ids in wanted.values() for oid in ids],
+        rubric.program_id,
+    )
+    changes = await replace_criterion_tags(session, wanted)
+    if changes:
+        await write_audit_event(
+            session,
+            event_type="so_tags_changed",
+            check_run_id=None,
+            payload={"instructor_id": instructor_id, "rubric_id": rubric_id, "changes": changes},
+        )
+    await session.commit()
+    return await get_rubric(session, rubric_id, instructor_id)
+
+
 _ACTIVE_UNRESOLVED_MESSAGE = (
     "This format is active, and this change would leave items to check open. "
     "Nothing was saved. Correct or keep each item in the same save, or make the "
@@ -725,6 +816,14 @@ async def set_rubric_family_program(
         raise NotFoundError(f"No rubric family {family_id}.")
     if program_id is not None and await session.get(Program, program_id) is None:
         raise NotFoundError(f"No program with id {program_id}.")
+    if program_id is not None:
+        # V-101: a family tied to a program must not keep tags from a set
+        # tied to another program; the instructor removes those first.
+        conflicts = await program_conflicts(
+            session, program_id=program_id, rubric_family_id=family_id
+        )
+        if conflicts:
+            raise OutcomeProgramConflictError(messages.SO_PROGRAM_CONFLICT, conflicts)
     await session.execute(
         update(Rubric).where(Rubric.rubric_family_id == family_id).values(program_id=program_id)
     )

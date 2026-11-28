@@ -53,6 +53,7 @@ EXPECTED_TABLES = {
     "so_set",  # V-101 (migration 0053)
     "student_outcome",  # V-101 (migration 0053)
     "criterion_student_outcome",  # V-101 (migration 0053)
+    "check_run_outcome_tag",  # V-101 (migration 0053b)
 }
 
 

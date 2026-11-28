@@ -71,6 +71,9 @@ class CheckRun(Base, PkCreatedMixin):
     # process holding it crashed) and can be re-claimed -- otherwise a
     # single crash mid-run would strand that check_run unclaimed forever.
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # V-101: when the instructor last replaced this check's copy of the
+    # Student Outcome tags (NULL: the copy is the one made at the start).
+    outcome_tags_refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     results: Mapped[list["CheckResult"]] = relationship(back_populates="check_run")
     report: Mapped["ReadinessReport | None"] = relationship(back_populates="check_run")

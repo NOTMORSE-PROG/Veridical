@@ -1309,6 +1309,13 @@ def _so_rollup_flowables(report, styles: dict[str, ParagraphStyle], width: float
     points carry their label in the row itself, so the number is never read
     without it."""
     if not report.so_rollup:
+        # A refresh after the decision is said even when it left no tags.
+        if report.so_tags_refreshed_note:
+            return [
+                Spacer(1, 8),
+                Paragraph(escape(so_rollup_copy()["heading"]), styles["body_bold"]),
+                Paragraph(escape(report.so_tags_refreshed_note), styles["caption"]),
+            ]
         return []
     copy = so_rollup_copy()
     cell = styles["caption"]

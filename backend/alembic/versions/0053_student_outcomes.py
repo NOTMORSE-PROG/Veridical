@@ -32,7 +32,12 @@ def upgrade():
             nullable=False,
         ),
         sa.Column("title", sa.String(300), nullable=False),
-        sa.Column("program_id", sa.BigInteger(), sa.ForeignKey("program.id"), nullable=True),
+        sa.Column(
+            "program_id",
+            sa.BigInteger(),
+            sa.ForeignKey("program.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
         sa.Column(
             "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),

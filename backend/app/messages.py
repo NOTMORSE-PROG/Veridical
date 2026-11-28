@@ -223,10 +223,14 @@ SO_OUTCOME_IN_USE = (
     "Removing these outcomes also removes {tag_count} criterion tags (a tag links one "
     "criterion to one outcome). Confirm to remove them anyway."
 )
-SO_OUTCOME_IN_REPORT_USE = (
-    "Some of these outcomes tag criteria of a format version a check has already "
-    "used. They stay so finished reports keep showing what was graded. Change "
-    "their title instead, or tag a new format version."
+SO_REFRESH_AFTER_DECISION = (
+    "The final decision for this check is already recorded. Refreshing its Student "
+    "Outcome tags changes what its report shows, and the report will say so. "
+    "Confirm to refresh anyway."
+)
+SO_PROGRAM_CONFLICT = (
+    "Some criteria are tagged with outcomes from a set for a different program. "
+    "Remove those tags, or change the set's program, then try again. Nothing was changed."
 )
 SO_TAGS_UNKNOWN = (
     "Some outcomes chosen for these criteria are not in your Student Outcome sets. "

@@ -43,7 +43,9 @@ from app.rubric.service import (
     set_rubric_family_citation_recency,
     set_rubric_family_program,
     update_criteria,
+    update_outcome_tags,
 )
+from app.so.schemas import OutcomeTagsUpdate
 
 router = APIRouter(tags=["rubric"])
 _PRIVATE_SOURCE_HEADERS = {
@@ -192,6 +194,17 @@ async def put_rubric_criteria(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> RubricOut:
     rubric = await update_criteria(session, rubric_id, body, instructor.id)
+    return RubricOut.model_validate(rubric)
+
+
+@router.put("/rubrics/{rubric_id}/outcome-tags", response_model=RubricOut)
+async def put_rubric_outcome_tags(
+    rubric_id: DbInt,
+    body: OutcomeTagsUpdate,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    instructor: Annotated[Instructor, Depends(get_current_instructor)],
+) -> RubricOut:
+    rubric = await update_outcome_tags(session, rubric_id, body, instructor.id)
     return RubricOut.model_validate(rubric)
 
 

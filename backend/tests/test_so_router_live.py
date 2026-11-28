@@ -6,6 +6,7 @@ database per process."""
 import asyncio
 import json
 import os
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -24,6 +25,8 @@ pytestmark = live
 
 SCRATCH_DB = f"veridical_v101api_{os.getpid()}"
 FIXTURE = Path(__file__).parent / "fixtures" / "so_placeholder.csv"
+# Check ids made by the `seeded` fixture.
+RUNS: dict[str, int] = {}
 
 
 @pytest.fixture(scope="module")
@@ -67,8 +70,11 @@ def seeded(client, api_scratch_url):
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from app.db import sqlalchemy_url
+    from app.models.enums import ReadinessStatus, ReportDecision
     from app.models.instructor import Instructor
+    from app.models.manuscript import Manuscript
     from app.models.rubric import Criterion, Rubric
+    from app.models.run import CheckRun, ReadinessReport
 
     async def seed():
         engine = create_async_engine(sqlalchemy_url(api_scratch_url))
@@ -77,8 +83,9 @@ def seeded(client, api_scratch_url):
             async with factory() as session:
                 await session.execute(
                     text(
-                        "TRUNCATE criterion_student_outcome, student_outcome, so_set, "
-                        "audit_log, criterion, rubric, session, instructor "
+                        "TRUNCATE check_run_outcome_tag, criterion_student_outcome, "
+                        "student_outcome, so_set, audit_log, readiness_report, check_run, "
+                        "manuscript, criterion, rubric, session, instructor "
                         "RESTART IDENTITY CASCADE"
                     )
                 )
@@ -109,6 +116,32 @@ def seeded(client, api_scratch_url):
                 ]
                 session.add_all(rows)
                 await session.commit()
+                manuscript = Manuscript(instructor_id=owner.id, group_label="G", file_ref="x.pdf")
+                session.add(manuscript)
+                await session.commit()
+                used = Rubric(instructor_id=owner.id, title="Used", source_file="u.pdf")
+                session.add(used)
+                await session.commit()
+                used_row = Criterion(
+                    rubric_id=used.id, type="semantic", text="Used", weight=Decimal("1"), position=0
+                )
+                session.add(used_row)
+                await session.commit()
+                RUNS["used_rubric"], RUNS["used_criterion"] = used.id, used_row.id
+                open_run = CheckRun(manuscript_id=manuscript.id, rubric_id=used.id)
+                decided_run = CheckRun(manuscript_id=manuscript.id, rubric_id=used.id)
+                session.add_all([open_run, decided_run])
+                await session.commit()
+                session.add(
+                    ReadinessReport(
+                        check_run_id=decided_run.id,
+                        status=ReadinessStatus.not_ready,
+                        decision=ReportDecision.returned,
+                        decided_at=datetime.now(UTC),
+                    )
+                )
+                await session.commit()
+                RUNS["open"], RUNS["decided"] = open_run.id, decided_run.id
                 return rubric.id, [row.id for row in rows]
         finally:
             await engine.dispose()
@@ -313,3 +346,62 @@ def test_tagging_with_another_instructors_outcome_is_422(seeded):
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_outcome_tags"
     assert response.json()["error"]["details"]["reason"] == "not_found"
+
+
+def test_deeply_nested_json_import_is_a_file_error(seeded):
+    client, _, _ = seeded
+    data = b"[" * 1000 + b"]" * 1000
+
+    response = client.post(
+        "/so-sets/import", files={"file": ("deep.json", data, "application/json")}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_student_outcomes"
+
+
+def test_tags_endpoint_and_refresh_endpoint(seeded):
+    client, _, _ = seeded
+    # A format version two checks already use: tags stay editable on it.
+    rubric_id, first_id = RUNS["used_rubric"], RUNS["used_criterion"]
+    so_set = _create(client)
+    so1 = so_set["outcomes"][0]["id"]
+
+    tagged = client.put(
+        f"/rubrics/{rubric_id}/outcome-tags",
+        json={"criteria": [{"criterion_id": first_id, "so_outcome_ids": [so1]}]},
+    )
+    assert tagged.status_code == 200, tagged.text
+    assert [t["code"] for t in tagged.json()["criteria"][0]["student_outcomes"]] == ["SO1"]
+
+    refreshed = client.post(f"/check-runs/{RUNS['open']}/outcome-tags/refresh")
+    assert refreshed.status_code == 200, refreshed.text
+    body = refreshed.json()
+    assert set(body) == {
+        "check_run_id",
+        "rows_before",
+        "rows_after",
+        "refreshed_at",
+        "after_decision",
+    }
+    assert (body["rows_before"], body["rows_after"], body["after_decision"]) == (0, 1, False)
+
+    refused = client.post(f"/check-runs/{RUNS['decided']}/outcome-tags/refresh", json={})
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "outcome_tags_after_decision"
+    confirmed = client.post(
+        f"/check-runs/{RUNS['decided']}/outcome-tags/refresh",
+        json={"confirm_after_decision": True},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["after_decision"] is True
+
+    _login(client, "stranger@test.local", "other!")
+    assert client.post(f"/check-runs/{RUNS['open']}/outcome-tags/refresh").status_code == 404
+    assert (
+        client.put(
+            f"/rubrics/{rubric_id}/outcome-tags",
+            json={"criteria": [{"criterion_id": first_id, "so_outcome_ids": []}]},
+        ).status_code
+        == 404
+    )

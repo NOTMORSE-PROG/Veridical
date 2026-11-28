@@ -35,6 +35,7 @@ from app.pipeline.applied_rubrics import (
 )
 from app.pipeline.schemas import RerunEstimateItem, RerunEstimateOut, RubricCallEstimate
 from app.report.subject_identity import record_check_subject
+from app.so.snapshot import snapshot_outcome_tags
 
 _logger = logging.getLogger(__name__)
 
@@ -262,6 +263,9 @@ async def create_check_run(
         ]
     )
     await session.flush()
+    # V-101: the check keeps its own copy of the Student Outcome tags, taken
+    # now with the pass marks, so later edits never change its report.
+    await snapshot_outcome_tags(session, check_run.id, selected)
     await record_check_subject(session, check_run, manuscript)
     await session.commit()
     await session.refresh(check_run)

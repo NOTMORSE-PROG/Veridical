@@ -1,5 +1,6 @@
 """Student Outcome sets HTTP surface (V-101): list, create, import, read,
-rename, replace the outcome list, delete. Instructors only."""
+rename, replace the outcome list, delete, and refreshing one check's copy
+of its tags. Instructors only."""
 
 from typing import Annotated
 
@@ -15,6 +16,8 @@ from app.models.instructor import Instructor
 from app.so.schemas import (
     OutcomesReplace,
     OutcomesReplaceOut,
+    OutcomeTagsRefreshIn,
+    OutcomeTagsRefreshOut,
     PaginatedSoSets,
     SoSetCreate,
     SoSetDeleteOut,
@@ -30,6 +33,7 @@ from app.so.service import (
     replace_outcomes,
     update_set,
 )
+from app.so.snapshot import refresh_outcome_tags
 from app.so.validate import import_kind
 
 router = APIRouter(tags=["student-outcomes"])
@@ -129,3 +133,20 @@ async def delete_so_set_route(
     force: bool = False,
 ) -> SoSetDeleteOut:
     return await delete_set(session, so_set_id, instructor.id, force=force)
+
+
+@router.post(
+    "/check-runs/{check_run_id}/outcome-tags/refresh", response_model=OutcomeTagsRefreshOut
+)
+async def refresh_outcome_tags_route(
+    check_run_id: DbInt,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    instructor: Annotated[Instructor, Depends(get_current_instructor)],
+    body: OutcomeTagsRefreshIn | None = None,
+) -> OutcomeTagsRefreshOut:
+    return await refresh_outcome_tags(
+        session,
+        check_run_id,
+        instructor.id,
+        confirm_after_decision=body.confirm_after_decision if body else False,
+    )

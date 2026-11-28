@@ -598,6 +598,9 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         "so_rollup",
         "so_untagged_criteria",
         "so_rollup_note",
+        # V-101: a dated line when the check's tags were refreshed after
+        # the final decision; null otherwise.
+        "so_tags_refreshed_note",
     }
     section = shared["report"]["rubric_sections"][0]
     # Keyed by position: the internal rubric id is not published, and

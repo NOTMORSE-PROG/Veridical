@@ -305,6 +305,7 @@ def _public_so_rollup(report: ReportOut) -> list[PublicSoRollupRowOut]:
             achieved_points=row.achieved_points,
             max_points=row.max_points,
             rating_percent=row.rating_percent,
+            rating_percent_label=row.rating_percent_label,
             rating_basis=row.rating_basis,
             rating_basis_label=row.rating_basis_label,
             n_criteria=row.n_criteria,
@@ -312,6 +313,7 @@ def _public_so_rollup(report: ReportOut) -> list[PublicSoRollupRowOut]:
             n_decided=row.n_decided,
             n_levelled=row.n_levelled,
             contributing_rubrics=row.contributing_rubrics,
+            reported_only_note=row.reported_only_note,
             pending_presentation_points=row.pending_presentation_points,
         )
         for row in report.so_rollup
@@ -372,6 +374,7 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
         so_rollup=_public_so_rollup(report),
         so_untagged_criteria=report.so_untagged_criteria,
         so_rollup_note=report.so_rollup_note,
+        so_tags_refreshed_note=report.so_tags_refreshed_note,
         decision=report.decision,
         decided_at=report.decided_at,
         decision_note=report.decision_note,

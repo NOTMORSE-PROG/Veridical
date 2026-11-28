@@ -3,17 +3,17 @@
 Every lookup is scoped to the signed-in instructor: another instructor's set
 or outcome reads exactly like one that does not exist.
 
-Removing an outcome removes the tags that point at it. That is refused
-unless the caller confirms (`force`), and refused outright when a tag sits on
-a format version a check already applied, because the finished report's
-Student Outcome roll-up is read from those tags.
+Removing an outcome removes the tags that point at it, which is refused
+unless the caller confirms (`force`). Outcomes can be renamed, reordered or
+removed whatever checks exist: each check keeps its own copy of the tags it
+started with (`app/so/snapshot.py`), so a finished report never changes.
 """
 
 from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import PurePath
 
-from sqlalchemy import delete, func, insert, select, union
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -24,13 +24,12 @@ from app.errors import (
     FileTooLargeError,
     InvalidOutcomeTagsError,
     NotFoundError,
-    StudentOutcomeInReportUseError,
+    OutcomeProgramConflictError,
     StudentOutcomeInUseError,
     StudentOutcomesInvalidError,
 )
 from app.models.group import Program
 from app.models.rubric import Criterion
-from app.models.run import CheckRun, CheckRunRubric
 from app.models.student_outcome import SoSet, StudentOutcome, criterion_student_outcome
 from app.so.schemas import (
     CriterionOutcomeOut,
@@ -44,7 +43,14 @@ from app.so.schemas import (
     SoSetSummaryOut,
     SoSetUpdate,
 )
-from app.so.validate import CleanOutcome, RawOutcome, clean_outcomes, import_kind, parse_import
+from app.so.validate import (
+    CleanOutcome,
+    RawOutcome,
+    clean_outcomes,
+    code_key,
+    import_kind,
+    parse_import,
+)
 
 _tags = criterion_student_outcome
 
@@ -217,6 +223,8 @@ async def _create(
         )
     title = _clean_title(title, settings)
     await _check_program(session, program_id)
+    # Stored as plain text and only ever shown as text; there is no
+    # spreadsheet export, so no formula escaping is applied.
     so_set = SoSet(instructor_id=instructor_id, title=title, program_id=program_id)
     so_set.outcomes = [
         StudentOutcome(
@@ -299,9 +307,13 @@ async def update_set(
     if "program_id" in body.model_fields_set and body.program_id != so_set.program_id:
         await _check_program(session, body.program_id)
         if body.program_id is not None:
-            await _refuse_program_conflicts(
-                session, [o.id for o in so_set.outcomes], body.program_id
+            conflicts = await program_conflicts(
+                session,
+                program_id=body.program_id,
+                outcome_ids=[o.id for o in so_set.outcomes],
             )
+            if conflicts:
+                raise OutcomeProgramConflictError(messages.SO_PROGRAM_CONFLICT, conflicts)
         so_set.program_id = body.program_id
         changed.append("program_id")
     if changed:
@@ -320,61 +332,55 @@ async def update_set(
     return await get_set(session, so_set_id, instructor_id)
 
 
-async def _refuse_program_conflicts(
-    session: AsyncSession, outcome_ids: list[int], program_id: int
-) -> None:
-    """Tying a set to a program must not leave it tagging formats of another
-    program; the instructor removes those tags first."""
+async def program_conflicts(
+    session: AsyncSession,
+    *,
+    program_id: int,
+    outcome_ids: list[int] | None = None,
+    rubric_family_id: object | None = None,
+) -> list[dict]:
+    """Tags that would join a criterion of a format tied to one program with
+    an outcome from a set tied to another. Asked either for a set about to
+    be tied to `program_id` (its `outcome_ids`, against each tagged format's
+    program) or for a format family about to be (each tag's set program
+    against `program_id`). A set or format with no program never clashes."""
     from app.models.rubric import Rubric
 
-    if not outcome_ids:
-        return
-    clashing = (
-        await session.scalars(
-            select(func.distinct(_tags.c.student_outcome_id))
-            .join(Criterion, Criterion.id == _tags.c.criterion_id)
-            .join(Rubric, Rubric.id == Criterion.rubric_id)
-            .where(
-                _tags.c.student_outcome_id.in_(outcome_ids),
-                Rubric.program_id.is_not(None),
-                Rubric.program_id != program_id,
-            )
+    query = (
+        select(_tags.c.criterion_id, _tags.c.student_outcome_id, StudentOutcome.so_set_id)
+        .join(StudentOutcome, StudentOutcome.id == _tags.c.student_outcome_id)
+        .join(SoSet, SoSet.id == StudentOutcome.so_set_id)
+        .join(Criterion, Criterion.id == _tags.c.criterion_id)
+        .join(Rubric, Rubric.id == Criterion.rubric_id)
+        .order_by(_tags.c.criterion_id, _tags.c.student_outcome_id)
+    )
+    if outcome_ids is not None:
+        if not outcome_ids:
+            return []
+        query = query.where(
+            _tags.c.student_outcome_id.in_(outcome_ids),
+            Rubric.program_id.is_not(None),
+            Rubric.program_id != program_id,
         )
-    ).all()
-    if clashing:
-        raise InvalidOutcomeTagsError(
-            messages.SO_TAGS_PROGRAM_MISMATCH,
-            outcome_ids=sorted(clashing),
-            reason="program_mismatch",
+    else:
+        query = query.where(
+            Rubric.rubric_family_id == rubric_family_id,
+            SoSet.program_id.is_not(None),
+            SoSet.program_id != program_id,
         )
-
-
-def _used_rubric_ids():
-    """Every rubric a check applies, as the primary rubric or one of several."""
-    return union(select(CheckRun.rubric_id), select(CheckRunRubric.rubric_id))
+    rows = (await session.execute(query)).all()
+    return [
+        {"criterion_id": criterion_id, "outcome_id": outcome_id, "so_set_id": set_id}
+        for criterion_id, outcome_id, set_id in rows
+    ]
 
 
 async def _removal_tag_count(session: AsyncSession, outcome_ids: list[int], *, force: bool) -> int:
-    """How many tags removing these outcomes would remove. Refuses when a
-    tag is on a version a check applied, and when there are tags at all and
-    the caller has not confirmed."""
+    """How many tags removing these outcomes would remove; refused unless
+    the caller has confirmed. Reports are not affected: each check keeps its
+    own copy of the tags (`app/so/snapshot.py`)."""
     if not outcome_ids:
         return 0
-    in_reports = (
-        await session.scalars(
-            select(func.distinct(_tags.c.student_outcome_id))
-            .join(Criterion, Criterion.id == _tags.c.criterion_id)
-            .where(
-                _tags.c.student_outcome_id.in_(outcome_ids),
-                Criterion.rubric_id.in_(_used_rubric_ids()),
-            )
-        )
-    ).all()
-    if in_reports:
-        raise StudentOutcomeInReportUseError(
-            messages.SO_OUTCOME_IN_REPORT_USE,
-            outcome_ids=sorted(in_reports),
-        )
     counts = await _tag_counts(session, outcome_ids)
     tag_count = sum(counts.values())
     if tag_count and not force:
@@ -411,13 +417,13 @@ async def replace_outcomes(
         raise StudentOutcomesInvalidError(messages.SO_OUTCOMES_INVALID, unknown)
 
     claimed = {outcome.id for outcome in cleaned if outcome.id is not None}
-    by_code = {o.code.casefold(): o for o in so_set.outcomes if o.id not in claimed}
+    by_code = {code_key(o.code): o for o in so_set.outcomes if o.id not in claimed}
     kept: list[tuple[StudentOutcome, CleanOutcome]] = []
     added: list[CleanOutcome] = []
     for outcome in cleaned:
         if outcome.id is not None:
             kept.append((existing[outcome.id], outcome))
-        elif (match := by_code.pop(outcome.code.casefold(), None)) is not None:
+        elif (match := by_code.pop(code_key(outcome.code), None)) is not None:
             kept.append((match, outcome))
         else:
             added.append(outcome)
@@ -534,6 +540,29 @@ async def check_outcome_ids(
                 outcome_ids=sorted(clashing),
                 reason="program_mismatch",
             )
+
+
+async def allowed_outcome_ids(
+    session: AsyncSession,
+    instructor_id: int,
+    outcome_ids: Iterable[int],
+    rubric_program_id: int | None,
+) -> set[int]:
+    """The subset of `outcome_ids` that `check_outcome_ids` would accept,
+    for copying tags without refusing the whole upload."""
+    wanted = sorted(set(outcome_ids))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        select(StudentOutcome.id, SoSet.program_id)
+        .join(SoSet, SoSet.id == StudentOutcome.so_set_id)
+        .where(StudentOutcome.id.in_(wanted), SoSet.instructor_id == instructor_id)
+    )
+    return {
+        outcome_id
+        for outcome_id, program_id in rows
+        if rubric_program_id is None or program_id is None or program_id == rubric_program_id
+    }
 
 
 async def outcome_ids_by_criterion(

@@ -7,9 +7,20 @@ instead of two different error formats.
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.db import DbInt, DbText
+
+
+def bounded_tag_ids(value: list[int]) -> list[int]:
+    """Repeated ids kept once; at most `so_criterion_max_tags` per criterion."""
+    from app.config import get_settings
+
+    unique = list(dict.fromkeys(value))
+    limit = get_settings().so_criterion_max_tags
+    if len(unique) > limit:
+        raise ValueError(f"a criterion can count toward at most {limit} outcomes")
+    return unique
 
 
 class OutcomeIn(BaseModel):
@@ -97,3 +108,56 @@ class CriterionOutcomeOut(BaseModel):
     code: str
     title: str
     so_set_id: int
+
+
+class OutcomeTagsRefreshIn(BaseModel):
+    # Required once the check's final decision is recorded.
+    confirm_after_decision: bool = False
+
+
+class OutcomeTagsRefreshOut(BaseModel):
+    check_run_id: int
+    rows_before: int
+    rows_after: int
+    refreshed_at: datetime
+    # True when the check's final decision was already recorded.
+    after_decision: bool
+
+
+class CriterionTagsIn(BaseModel):
+    criterion_id: DbInt
+    # The full list for this criterion; an empty list removes its tags.
+    so_outcome_ids: list[DbInt]
+
+    @field_validator("so_outcome_ids")
+    @classmethod
+    def _bounded(cls, value: list[int]) -> list[int]:
+        return bounded_tag_ids(value)
+
+
+class OutcomeTagsUpdate(BaseModel):
+    """PUT /rubrics/{id}/outcome-tags: tags only, on any version of a format,
+    including one a check already used. Criteria not listed keep their tags.
+    Finished checks keep their own copy, so only new checks see the change."""
+
+    criteria: list[CriterionTagsIn] = Field(min_length=1)
+
+
+class TagNotCarriedOut(BaseModel):
+    """A criterion of the version before whose tags were not copied to the
+    new version. `reason`: "no_match" (no criterion with the same text),
+    "ambiguous" (the same text appears more than once in either version),
+    "outcome_not_allowed" (some of its outcomes are no longer the
+    instructor's or belong to another program; the others were copied)."""
+
+    criterion_id: int
+    text: str
+    reason: str
+
+
+class TagCarryReportOut(BaseModel):
+    from_rubric_id: int
+    from_version: int
+    carried_count: int
+    not_carried_count: int
+    not_carried: list[TagNotCarriedOut]

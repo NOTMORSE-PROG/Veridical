@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.db import DbInt, DbText
-from app.so.schemas import CriterionOutcomeOut
+from app.so.schemas import CriterionOutcomeOut, TagCarryReportOut, bounded_tag_ids
 
 
 class LevelSource(BaseModel):
@@ -265,6 +265,9 @@ class RubricOut(BaseModel):
     pass_mark: float | None = None
     effective_pass_mark: float = 0.0
     criteria: list[CriterionOut]
+    # V-101: for a re-uploaded version, the earlier criteria whose Student
+    # Outcome tags could not be copied over. None for a first version.
+    tag_carry_report: TagCarryReportOut | None = None
     # V-092: the citation recency values this format's next check will use.
     citation_recency: CitationRecencySettingsOut | None = Field(
         default=None, validation_alias="citation_recency_settings"
@@ -324,15 +327,7 @@ class CriterionIn(BaseModel):
     @field_validator("so_outcome_ids")
     @classmethod
     def _bounded_tags(cls, value: list[int] | None) -> list[int] | None:
-        from app.config import get_settings
-
-        if value is None:
-            return None
-        unique = list(dict.fromkeys(value))
-        limit = get_settings().so_criterion_max_tags
-        if len(unique) > limit:
-            raise ValueError(f"a criterion can count toward at most {limit} outcomes")
-        return unique
+        return None if value is None else bounded_tag_ids(value)
 
 
 class SetRubricFamilyProgramRequest(BaseModel):

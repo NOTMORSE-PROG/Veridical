@@ -41,6 +41,13 @@ class CleanOutcome:
     id: int | None = None
 
 
+def code_key(code: str) -> str:
+    """How two outcome codes are compared: compatibility forms folded (a
+    full-width "ＳＯ１" is "SO1"), spaces ignored ("SO 1" is "SO1") and case
+    ignored, the way a person reads a code."""
+    return "".join(unicodedata.normalize("NFKC", code).split()).casefold()
+
+
 def _error(row: int | None, field: str | None, message: str) -> dict:
     return {"row": row, "field": field, "message": message}
 
@@ -135,7 +142,7 @@ def clean_outcomes(rows: list[RawOutcome], settings: Settings) -> list[CleanOutc
             errors=errors,
         )
         if code is not None:
-            key = code.casefold()
+            key = code_key(code)
             if key in first_row_for_code:
                 errors.append(
                     _error(
@@ -258,6 +265,10 @@ def _json_rows(text: str) -> list[RawOutcome]:
         raise _file_error(
             f"The JSON file could not be read (line {exc.lineno}, column {exc.colno})."
         ) from None
+    except (RecursionError, ValueError):
+        # Nesting deep enough to exhaust the parser, or a number too long to
+        # convert, is still just a file that cannot be read.
+        raise _file_error("The JSON file could not be read.") from None
     if not isinstance(data, list):
         raise _file_error(
             "The JSON file must be a list of outcomes, such as "
