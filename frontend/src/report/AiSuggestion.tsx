@@ -4,6 +4,7 @@
 // from quoted evidence. The label always comes from the server.
 import type { AiSuggestion, CriterionLevel } from "../api/types";
 import { Disclosure } from "../ui/Disclosure";
+import { AI_SUGGESTION_SKIPPED_COPY } from "./aiSuggestionCopy";
 import { StatusChip } from "../ui/StatusChip";
 
 // A criterion without levels is graded pass, partial or fail; the server
@@ -56,13 +57,17 @@ export function AiSuggestionBox({ suggestion, level }: { suggestion: AiSuggestio
 }
 
 /** Nothing at all when the row carries no suggestion (older checks, rule
- * results, presentation criteria). */
-export function AiSuggestionDisclosure({ suggestion, level, criterionText }: {
+ * results, presentation criteria), unless the explanation step skipped the
+ * row: then one line says why there is none. */
+export function AiSuggestionDisclosure({ suggestion, level, criterionText, skippedReason }: {
   suggestion: AiSuggestion | null | undefined;
   level?: CriterionLevel | null;
   criterionText: string;
+  skippedReason?: "quota" | "failed" | null;
 }) {
-  if (!suggestion) return null;
+  if (!suggestion) {
+    return skippedReason ? <p className="signal-field-hint signal-ai-suggestion-skipped">{AI_SUGGESTION_SKIPPED_COPY[skippedReason]}</p> : null;
+  }
   return (
     <Disclosure
       className="signal-ai-suggestion-disclosure"

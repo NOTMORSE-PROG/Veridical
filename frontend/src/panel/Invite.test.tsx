@@ -12,15 +12,22 @@ const TOKEN = "tok_secret_123";
 const PREVIEW = { display_name: "Prof. Ana Cruz", email: "cruz@example.edu", expires_at: "2026-12-01T07:52:00Z" };
 const SIGNED_OUT = { instructor: null };
 
-function renderInvite() {
+function renderInvite(entry = `/invite/${TOKEN}`) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const router = createMemoryRouter([
     { path: "/invite/:token?", element: <InvitePage /> },
     { path: "/my-sheets", element: <h1>My score sheets home</h1> },
     { path: "/signin", element: <h1>Sign in page</h1> },
-  ], { initialEntries: [`/invite/${TOKEN}`] });
+  ], { initialEntries: [entry] });
   render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
-  return router;
+  return Object.assign(router, { queryClient });
+}
+
+function cachedText(queryClient: QueryClient): string {
+  return JSON.stringify([
+    ...queryClient.getMutationCache().getAll().map((mutation) => [mutation.state.variables, mutation.state.data]),
+    ...queryClient.getQueryCache().getAll().map((query) => query.queryKey),
+  ]);
 }
 
 describe("invite set-password page (V-109, 4.12)", () => {
@@ -37,13 +44,39 @@ describe("invite set-password page (V-109, 4.12)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Set your password" })).toBeInTheDocument();
     expect(screen.getByText("cruz@example.edu")).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe("/invite"));
-    expect(router.state.location.pathname).not.toContain(TOKEN);
+    // Neither the address nor the history entry keeps the token.
+    expect(router.state.location.state).toBeNull();
     expect(screen.getByText("At least 8 characters.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a-long-password" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "a-long-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
     expect(await screen.findByRole("heading", { name: "My score sheets home" })).toBeInTheDocument();
     expect(requests.find((request) => request.method === "POST")?.body).toEqual({ password: "a-long-password" });
+    // The spent link's preview is not read again after signing in.
+    await waitFor(() => expect(cachedText(router.queryClient)).not.toContain("a-long-password"));
+    expect(requests.filter((request) => request.path === `/auth/invite/${TOKEN}` && request.method === "GET")).toHaveLength(1);
+  });
+
+  it("asks for the link again after a refresh, since the page keeps no copy of it", async () => {
+    vi.stubGlobal("fetch", routeFetch({ "/auth/session": SIGNED_OUT }).fetcher);
+    renderInvite("/invite");
+    expect(await screen.findByRole("heading", { level: 1, name: "Open your invite link again" })).toBeInTheDocument();
+  });
+
+  it("keeps no password in the mutation cache after a failed attempt", async () => {
+    const { fetcher } = routeFetch({
+      "/auth/session": SIGNED_OUT,
+      [`/auth/invite/${TOKEN}`]: PREVIEW,
+      [`POST /auth/invite/${TOKEN}`]: apiError(500, "internal", "x"),
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const router = renderInvite();
+    await screen.findByRole("heading", { name: "Set your password" });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a-long-password" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "a-long-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
+    expect(await screen.findByText(/Your password was not set/)).toBeInTheDocument();
+    await waitFor(() => expect(cachedText(router.queryClient)).not.toContain("a-long-password"));
   });
 
   it("checks the password rule and the confirmation before sending anything", async () => {
@@ -97,6 +130,13 @@ describe("invite set-password page (V-109, 4.12)", () => {
   });
 });
 
+function renderPanel() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter([{ path: "*", element: <PanelPage /> }], { initialEntries: ["/panel"] });
+  render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  return queryClient;
+}
+
 describe("one-time link dialog (V-109, 4.11)", () => {
   let setItem: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { setItem = vi.spyOn(Storage.prototype, "setItem"); });
@@ -116,6 +156,15 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalled();
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("counts copying by keyboard as copying", () => {
+    const onClose = vi.fn();
+    render(<InviteLinkDialog link={link} onClose={onClose} />);
+    fireEvent.copy(screen.getByRole("textbox", { name: "One-time invite link" }));
+    expect(screen.getByText("Link copied.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalled();
   });
 
   it("warns before closing when the link was not copied", () => {
@@ -138,7 +187,7 @@ describe("one-time link dialog (V-109, 4.11)", () => {
       "POST /panelists": [201, { panelist, invite_url: link.url, invite_expires_at: link.expiresAt }],
     });
     vi.stubGlobal("fetch", fetcher);
-    renderWithProviders(<PanelPage />, { route: "/panel" });
+    const queryClient = renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
     const dialog = await screen.findByRole("dialog", { name: "Invite panelist" });
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Prof. Ana Cruz" } });
@@ -153,6 +202,35 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(document.body.innerHTML).not.toContain(TOKEN);
     expect(setItem).not.toHaveBeenCalled();
+    await waitFor(() => expect(cachedText(queryClient)).not.toContain(TOKEN));
+  });
+
+  it("keeps a failed group assignment on the page with a retry", async () => {
+    const overview = { items: [{ group_id: 1, group_name: "Group Alpha", panelists: [], latest_check: null }], total: 1, page: 1, page_size: 200 };
+    const panelist = { id: 9, email: "cruz@example.edu", display_name: "Prof. Ana Cruz", created_at: "2026-11-28T00:00:00Z", deactivated_at: null, has_password: false, invite_state: "pending", invite_expires_at: "2026-12-01T00:00:00Z" };
+    let attempts = 0;
+    const { fetcher, requests } = routeFetch({
+      "/panel-overview": overview,
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+      "POST /panelists": [201, { panelist, invite_url: link.url, invite_expires_at: link.expiresAt }],
+      "PUT /groups/1/panel": () => (++attempts === 1 ? apiError(503, "internal", "The panel could not be saved.") : { group_id: 1, group_name: "Group Alpha", panelists: [] }),
+    });
+    vi.stubGlobal("fetch", fetcher);
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite panelist" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Prof. Ana Cruz" } });
+    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "cruz@example.edu" } });
+    fireEvent.change(within(dialog).getByLabelText("Assign to group (optional)"), { target: { value: "1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite" }));
+    const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Prof. Ana Cruz" });
+    fireEvent.copy(within(linkDialog).getByRole("textbox", { name: "One-time invite link" }));
+    fireEvent.click(within(linkDialog).getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Prof. Ana Cruz was invited, but was not added to Group Alpha")).toBeInTheDocument();
+    expect(screen.getByText("The panel could not be saved.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add Prof. Ana Cruz to Group Alpha again" }));
+    expect(await screen.findByText("Prof. Ana Cruz was added to Group Alpha.")).toBeInTheDocument();
+    expect(requests.filter((request) => request.method === "PUT").map((request) => request.body)).toEqual([{ panelist_ids: [9] }, { panelist_ids: [9] }]);
   });
 
   it("shows the server's email-in-use refusal under the Email field", async () => {

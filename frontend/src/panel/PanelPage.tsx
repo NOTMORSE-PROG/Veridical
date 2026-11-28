@@ -21,6 +21,7 @@ import { CountBadge } from "../ui/StatusChip";
 import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
 import { InviteLinkDialog, type IssuedLink } from "./InviteLinkDialog";
+import { EmailText } from "./EmailText";
 import { InviteChip } from "./InviteChip";
 import { inviteLook, plural, SHEET_STATE_WORD, sheetStateLine } from "./panelWords";
 import {
@@ -59,6 +60,9 @@ export function PanelPage() {
   // The link is kept here only while its dialog is open.
   const [link, setLink] = useState<IssuedLink | null>(null);
   const [status, setStatus] = useState("");
+  // The account and its link were made but the group could not be set. Kept
+  // on the page, with a retry, after the dialogs close.
+  const [assignFailure, setAssignFailure] = useState<AssignFailure | null>(null);
 
   const groups = useMemo(() => overview.data?.items ?? [], [overview.data]);
   const accounts = useMemo(() => panelists.data?.items ?? [], [panelists.data]);
@@ -85,6 +89,10 @@ export function PanelPage() {
     <div className="signal-route signal-page-flow signal-panel-page">
       {header}
       <p role="status" aria-live="polite" className={status ? "signal-field-hint" : "signal-visually-hidden"}>{status}</p>
+      {assignFailure && (
+        <AssignRetry failure={assignFailure} groups={groups}
+          onDone={(message) => { setAssignFailure(null); setStatus(message); }} />
+      )}
       {firstUse && (
         <Panel title="No panelists yet" flow="none">
           <div className="signal-panel-first-use">
@@ -114,10 +122,11 @@ export function PanelPage() {
 
       {task?.kind === "invite" && (
         <InviteDialog groups={groups} initialGroupId={task.groupId} onClose={() => setTask(null)}
-          onCreated={(out, groupName) => {
+          onCreated={(out, groupName, failedGroup) => {
             setTask(null);
             setLink(issued(out, false));
             setStatus(`${out.panelist.display_name} was invited${groupName ? ` and assigned to ${groupName}` : ""}.`);
+            if (failedGroup) setAssignFailure({ panelistId: out.panelist.id, name: out.panelist.display_name, ...failedGroup });
           }} />
       )}
       {task?.kind === "reissue" && (
@@ -208,7 +217,7 @@ function GroupsTab({ overview, accounts, byId, onTask }: {
                     <span className="signal-panel-groups__name">{group.group_name}</span>
                     <span className="signal-field-hint">
                       {group.panelists.length === 0 ? "No panelists yet"
-                        : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · ${submitted} of ${group.panelists.length} in` : ""}`}
+                        : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · ${submitted} of ${group.panelists.length} sheets submitted` : ""}`}
                     </span>
                   </button>
                 </li>
@@ -340,7 +349,7 @@ function PanelistsTab({ panelists, groups, onTask }: {
               return (
                 <tr key={panelist.id}>
                   <th scope="row">{panelist.display_name}</th>
-                  <td className="signal-panel-table__wrap">{panelist.email}</td>
+                  <td><EmailText email={panelist.email} /></td>
                   <td>
                     <InviteChip panelist={panelist} />
                     {look.detail && <span className="signal-panel-table__detail">{look.detail}</span>}
@@ -352,6 +361,7 @@ function PanelistsTab({ panelists, groups, onTask }: {
                         <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: true })}>Reactivate account</Button>
                       ) : <>
                         <Button variant="quiet" onClick={() => onTask({ kind: "reissue", panelist })}>Issue a new link</Button>
+                        {panelist.has_password && <span className="signal-panel-table__detail">A new link is also how a forgotten password is reset.</span>}
                         {panelist.invite_state === "pending" && (
                           <Button variant="quiet" onClick={() => onTask({ kind: "revoke", panelist })}>Revoke link</Button>
                         )}
@@ -371,11 +381,37 @@ function PanelistsTab({ panelists, groups, onTask }: {
 
 // ---- dialogs ---------------------------------------------------------------
 
+interface AssignFailure {
+  panelistId: number;
+  name: string;
+  groupId: number;
+  groupName: string;
+  error: string;
+}
+
+function AssignRetry({ failure, groups, onDone }: { failure: AssignFailure; groups: OverviewGroupOut[]; onDone: (message: string) => void }) {
+  const assign = useSetGroupPanel(failure.groupId);
+  const group = groups.find((item) => item.group_id === failure.groupId);
+  const members = group?.panelists.map((member) => member.panelist_id) ?? [];
+  const error = assign.error ? errorMessage(assign.error) : failure.error;
+  return (
+    <Alert title={`${failure.name} was invited, but was not added to ${failure.groupName}`} tone="warning" role="alert">
+      {error && <p>{error}</p>}
+      <Button variant="secondary" busy={assign.isPending}
+        onClick={() => assign.mutate(members.includes(failure.panelistId) ? members : [...members, failure.panelistId], {
+          onSuccess: () => onDone(`${failure.name} was added to ${failure.groupName}.`),
+        })}>
+        Add {failure.name} to {failure.groupName} again
+      </Button>
+    </Alert>
+  );
+}
+
 function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
   groups: OverviewGroupOut[];
   initialGroupId?: number;
   onClose: () => void;
-  onCreated: (out: PanelistInviteOut, groupName: string | null) => void;
+  onCreated: (out: PanelistInviteOut, groupName: string | null, failedGroup?: { groupId: number; groupName: string; error: string }) => void;
 }) {
   const create = useCreatePanelist();
   const ids = useId();
@@ -383,7 +419,6 @@ function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
   const [email, setEmail] = useState("");
   const [groupId, setGroupId] = useState<number | "">(initialGroupId ?? "");
   const [attempted, setAttempted] = useState(false);
-  const [assignError, setAssignError] = useState<string | null>(null);
   const group = groups.find((item) => item.group_id === groupId);
   const assign = useSetGroupPanel(group?.group_id ?? 0);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -404,14 +439,13 @@ function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
     if (!email.trim()) return emailRef.current?.focus();
     create.mutate({ display_name: name.trim(), email: email.trim() }, {
       onSuccess: (out) => {
+        // The link is handed to the page once; the mutation keeps no copy.
+        create.reset();
         if (!group) return onCreated(out, null);
         // The account and its link exist; the group is a second request.
         assign.mutate([...group.panelists.map((member) => member.panelist_id), out.panelist.id], {
           onSuccess: () => onCreated(out, group.group_name),
-          onError: (error) => {
-            setAssignError(errorMessage(error));
-            onCreated(out, null);
-          },
+          onError: (error) => onCreated(out, null, { groupId: group.group_id, groupName: group.group_name, error: errorMessage(error) ?? "" }),
         });
       },
       onError: (error) => { if (error instanceof ApiError && error.code === "email_in_use") emailRef.current?.focus(); },
@@ -430,7 +464,6 @@ function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
       </>}
     >
       {otherError && <Alert title={otherError} tone="error" role="alert" />}
-      {assignError && <Alert title={`The panelist was invited but not assigned to the group: ${assignError}`} tone="warning" role="alert" />}
       <form id={`${ids}-form`} noValidate onSubmit={submit} className="signal-form">
         <div className="signal-field">
           <label htmlFor={`${ids}-name`}>Name</label>
@@ -469,7 +502,7 @@ function ReissueDialog({ panelist, onClose, onIssued }: { panelist: PanelistOut;
       initialFocus="safe-action"
       actions={<>
         <Button variant="secondary" onClick={onClose} disabled={reissue.isPending}>Keep the current link</Button>
-        <Button variant="primary" busy={reissue.isPending} onClick={() => reissue.mutate(panelist.id, { onSuccess: onIssued })}>Issue a new link</Button>
+        <Button variant="primary" busy={reissue.isPending} onClick={() => reissue.mutate(panelist.id, { onSuccess: (out) => { reissue.reset(); onIssued(out); } })}>Issue a new link</Button>
       </>}
     >
       {reissue.error && <Alert title={errorMessage(reissue.error) ?? ""} tone="error" role="alert" />}

@@ -25,7 +25,7 @@ import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
 import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, submittedCount, totalFor } from "./comparisonView";
-import { initialsOf, points, pointsNeeded, SHEET_STATE_WORD } from "./panelWords";
+import { points, pointsNeeded, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
 import { usePanelComparison, useReopenSheet } from "./usePanel";
 
 function download(name: string, text: string) {
@@ -158,6 +158,7 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
   onReopen: (panelist: ComparisonPanelistOut) => void;
 }) {
   const [openCell, setOpenCell] = useState<string | null>(null);
+  const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
   const needed = pointsNeeded(section.pass_mark, section.max_points);
   return (
     <Panel flush title={section.title} headingLevel={2}>
@@ -176,9 +177,6 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
                     {SHEET_STATE_WORD[panelist.state]}{!panelist.on_panel ? ", not on the panel" : ""}
                     {panelist.submitted_at ? `, ${formatDateTime(panelist.submitted_at)}` : ""}
                   </span>
-                  {isIn(panelist) && panelist.on_panel && panelist.panelist_id !== null && panelist.sheet_id !== null && (
-                    <Button variant="quiet" onClick={() => onReopen(panelist)} aria-label={`Reopen ${panelist.display_name}'s sheet`}>Reopen this sheet</Button>
-                  )}
                 </th>
               ))}
               <th scope="col">Mean</th>
@@ -233,9 +231,10 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
                       <DotStrip
                         className="signal-comparison-table__dots"
                         levels={levels}
-                        marks={columns.filter((panelist) => isIn(panelist) && panelist.on_panel).flatMap((panelist) => {
+                        marks={columns.flatMap((panelist, column) => {
+                          if (!isIn(panelist) || !panelist.on_panel) return [];
                           const entry = entryFor(criterion, panelist);
-                          return entry?.level_name ? [{ initials: initialsOf(panelist.display_name), level: entry.level_name }] : [];
+                          return entry?.level_name ? [{ initials: initials[column], level: entry.level_name }] : [];
                         })}
                         suggested={criterion.ai_proposal?.level_name}
                         label={`Criterion ${index + 1}`}
@@ -256,6 +255,10 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
                 const total = totalFor(section, panelist);
                 return <td key={`total-${panelist.sheet_id}`} className={isIn(panelist) ? "signal-comparison-table__number" : "signal-comparison-table__out"}>
                   {isIn(panelist) && total ? `${points(total.total_points)} of ${points(total.max_points)}` : "Not in yet"}
+                  {/* The sheet's own action sits with its totals, not in the column head. */}
+                  {isIn(panelist) && panelist.on_panel && panelist.panelist_id !== null && panelist.sheet_id !== null && (
+                    <div><Button variant="quiet" onClick={() => onReopen(panelist)} aria-label={`Reopen ${panelist.display_name}'s sheet`}>Reopen this sheet</Button></div>
+                  )}
                 </td>;
               })}
               <td className="signal-comparison-table__number">{section.panel_mean_total === null ? "None yet" : `${points(section.panel_mean_total)} of ${points(section.max_points)}`}</td>

@@ -31,7 +31,7 @@ import { CommentsRail } from "./comments/CommentsRail";
 import { useCommentWorkspace } from "./comments/useCommentWorkspace";
 import { points, pointsNeeded } from "./panelWords";
 import { SheetRow } from "./SheetRow";
-import { blockingReason, type PendingChange, progressSentence, sheetProgress, submitSummary } from "./sheetLogic";
+import { blockingReasons, confirmedPoints, type PendingChange, progressSentence, sheetProgress, submitSummary } from "./sheetLogic";
 import {
   useAcceptAllSuggestions, usePanelistParagraphs, usePanelistReport, usePanelistViewer, useScoreSheet, useSetSheetEntry, useSubmitSheet,
 } from "./usePanel";
@@ -223,7 +223,8 @@ export function ScoreSheetPage() {
     );
   }
 
-  const blocked = blockingReason(data, pending, save.state === "failed");
+  const blockers = blockingReasons(data, pending, save.state === "failed");
+  const blocked = blockers.length > 0;
   const submitted = data.status === "submitted";
   const inspectorView: Exclude<View, "manuscript"> = view === "comments" ? "comments" : "sheet";
   const tabs = [
@@ -296,11 +297,7 @@ export function ScoreSheetPage() {
                   <section key={section.rubric_id} className="signal-score-sheet__section" aria-labelledby={`sheet-section-${section.rubric_id}`}>
                     <div className="signal-score-sheet__section-head">
                       <h3 id={`sheet-section-${section.rubric_id}`}>{section.title}</h3>
-                      <p>
-                        {section.n_empty > 0 ? "Your points so far: " : "Your points: "}
-                        <strong>{points(section.total_points)} of {points(section.max_points)}</strong>
-                        <span className="signal-field-hint"> Pass mark: {points(pointsNeeded(section.pass_mark, section.max_points))} points</span>
-                      </p>
+                      <SectionPoints section={section} pending={pending} />
                     </div>
                     {section.entries.length === 0 && <p>No criterion in this rubric has levels, so there is nothing to score here.</p>}
                     {section.entries.map((entry) => {
@@ -327,11 +324,15 @@ export function ScoreSheetPage() {
                     <ActionLink to="/my-sheets" variant="secondary" direction="back">Back to my score sheets</ActionLink>
                   ) : <>
                     {blocked ? (
-                      blocked.criterionId !== null
-                        ? <button type="button" className="signal-link-button" onClick={() => scrollToRow(blocked.criterionId)}>{blocked.text}</button>
-                        : <p className="signal-field-hint">{blocked.text}</p>
+                      <ul className="signal-score-sheet__blockers" aria-label="Before you can submit">
+                        {blockers.map((reason) => <li key={reason.text}>
+                          {reason.criterionId !== null
+                            ? <button type="button" className="signal-link-button" onClick={() => scrollToRow(reason.criterionId)}>{reason.text}</button>
+                            : <span className="signal-field-hint">{reason.text}</span>}
+                        </li>)}
+                      </ul>
                     ) : <p className="signal-field-hint">Every row is confirmed.</p>}
-                    <Button variant="brand" disabled={blocked !== null || busy || !data.editable} onClick={() => setSubmitOpen(true)}>Submit score sheet</Button>
+                    <Button variant="brand" disabled={blocked || busy || !data.editable} onClick={() => setSubmitOpen(true)}>Submit score sheet</Button>
                   </>}
                 </div>
               </>}
@@ -370,6 +371,29 @@ export function ScoreSheetPage() {
   );
 }
 
+/** A section's points as the panelist's own: only confirmed rows count. While
+ * suggestions are still unconfirmed the total that includes them is named
+ * as such, never as the panelist's. */
+function SectionPoints({ section, pending }: { section: PanelSheetOut["sections"][number]; pending: ReadonlyMap<number, PendingChange> }) {
+  const mine = confirmedPoints(section.entries, pending);
+  const unconfirmed = section.entries.filter((entry) => entry.level_name !== null && !entry.confirmed).length;
+  const complete = section.entries.every((entry) => entry.level_name !== null && entry.confirmed && !pending.has(entry.criterion_id));
+  const presentation = section.entries.some((entry) => entry.scope === "presentation");
+  return (
+    <div className="signal-score-sheet__points">
+      <p>
+        {complete ? "Your points: " : "Your points so far: "}
+        <strong>{points(mine)} of {points(section.max_points)}</strong>
+        {presentation && <span className="signal-field-hint"> (including presentation criteria)</span>}
+      </p>
+      {unconfirmed > 0 && (
+        <p className="signal-field-hint">With the {unconfirmed === 1 ? "suggestion" : `${unconfirmed} suggestions`} you have not confirmed yet: {points(section.total_points)} of {points(section.max_points)}</p>
+      )}
+      <p className="signal-field-hint">Pass mark: {points(pointsNeeded(section.pass_mark, section.max_points))} points</p>
+    </div>
+  );
+}
+
 function SaveStatus({ line }: { line: SaveLine }) {
   return (
     <span className="signal-score-sheet__save" role="status" aria-live="polite">
@@ -399,7 +423,12 @@ function PanelistReport({ checkRunId, report }: { checkRunId: number; report: Re
             <section key={section.position} className="signal-copy-flow">
               <h4>{section.title}</h4>
               {!report.data.withheld_until_submitted && section.achieved_points !== null && section.achieved_points !== undefined && section.max_points !== null && (
-                <p>Points on the report: {points(section.achieved_points)} of {points(section.max_points)}{section.rating_basis_label ? `. ${section.rating_basis_label}` : ""}</p>
+                <p>
+                  Points on the report: {points(section.achieved_points)} of {points(section.max_points)}
+                  {/* The report leaves presentation points out until the panel's are in; the sheet counts them. */}
+                  {section.n_presentation_criteria > 0 ? " (paper criteria only)" : ""}
+                  {section.rating_basis_label ? `. ${section.rating_basis_label}` : ""}
+                </p>
               )}
               <ul className="signal-score-sheet__report-list">
                 {section.criteria.map((criterion) => (

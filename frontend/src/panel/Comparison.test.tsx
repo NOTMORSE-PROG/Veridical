@@ -6,6 +6,7 @@ import { renderWithProviders } from "../test/renderWithProviders";
 import { routeFetch } from "../test/routeFetch";
 import { agreementWords, comparisonCsv, dotStripLevels, isChanged } from "./comparisonView";
 import { PanelComparisonPage } from "./PanelComparisonPage";
+import { initialsOf, uniqueInitials } from "./panelWords";
 
 const REYES: ComparisonPanelistOut = { panelist_id: 11, display_name: "Prof. Reyes", on_panel: true, sheet_id: 101, state: "submitted", revision: 4, submitted_at: "2026-11-27T02:00:00Z" };
 const SANTOS: ComparisonPanelistOut = { panelist_id: 12, display_name: "Prof. Santos", on_panel: true, sheet_id: 102, state: "submitted", revision: 2, submitted_at: "2026-11-27T03:00:00Z" };
@@ -62,6 +63,14 @@ describe("comparison maths in words (V-109)", () => {
     expect(isChanged(row, row.entries[0])).toBe(true);
     expect(isChanged(AGREED, AGREED.entries[0])).toBe(false);
     expect(dotStripLevels(row, DATA.panelists)).toEqual(["Beginning", "Proficient", "Exemplary"]);
+  });
+
+  it("leaves titles out of initials and tells two same initials apart", () => {
+    expect(initialsOf("Prof. Ana Cruz")).toBe("AC");
+    expect(initialsOf("Dr Jose Rizal")).toBe("JR");
+    expect(initialsOf("Engr. Maria Santos")).toBe("MS");
+    expect(initialsOf("Prof.")).toBe("P");
+    expect(uniqueInitials(["Prof. Ana Cruz", "Ms. Alma Cortez", "Dr. Ben Reyes"])).toEqual(["AC", "AC2", "BR"]);
   });
 
   it("exports the table with drafts as Not in yet and pass marks in points", () => {
@@ -121,7 +130,10 @@ describe("panel comparison screen (V-109, 4.15)", () => {
 
   it("reopens a submitted sheet only after confirming", async () => {
     const requests = renderPage({ "POST /check-runs/5/panel/sheets/101/reopen": { ...REYES, state: "reopened" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Reopen Prof. Reyes's sheet" }));
+    const reopen = await screen.findByRole("button", { name: "Reopen Prof. Reyes's sheet" });
+    // The action sits with the sheet's totals, not in the column head.
+    expect(reopen.closest("tfoot")).not.toBeNull();
+    fireEvent.click(reopen);
     const dialog = await screen.findByRole("dialog", { name: "Reopen Prof. Reyes's score sheet?" });
     expect(within(dialog).getByRole("button", { name: "Keep it submitted" })).toHaveFocus();
     expect(requests.some((request) => request.method === "POST")).toBe(false);

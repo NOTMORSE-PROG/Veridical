@@ -6,7 +6,7 @@ import { apiError, routeFetch } from "../test/routeFetch";
 import { ScoreSheetPage } from "./ScoreSheetPage";
 
 vi.mock("../document/PdfPane", () => ({ PdfPane: () => <div>PDF source</div> }));
-import { blockingReason, rowState, sheetProgress, submitSummary } from "./sheetLogic";
+import { blockingReason, blockingReasons, confirmedPoints, progressSentence, rowState, sheetProgress, submitSummary } from "./sheetLogic";
 
 const LEVELS = [
   { level: 4, name: "Exemplary", descriptor: "Complete.", points: 4 },
@@ -75,9 +75,16 @@ describe("score sheet rules (V-109)", () => {
     expect(rowState({ ...PRESENTATION, level_name: "Exemplary", confirmed: true })).toBe("scored");
   });
 
-  it("orders the reasons a sheet cannot be submitted and points at the first blocking row", () => {
-    const data = sheet([entry(1), entry(2, { confirmed: true }), PRESENTATION]);
-    expect(blockingReason(data, new Map(), false)).toEqual({ text: "1 presentation criterion still needs a score.", criterionId: 3 });
+  it("names every kind of row that still blocks submitting, each with its count and first row", () => {
+    const noSuggestion = entry(4, { ai_level_name: null, ai_points: null, ai_snapshot: null, level_name: null, points: null });
+    const data = sheet([entry(1), entry(2, { confirmed: true }), noSuggestion, PRESENTATION]);
+    expect(blockingReasons(data, new Map(), false)).toEqual([
+      { text: "1 paper criterion still needs your score.", criterionId: 4 },
+      { text: "1 suggestion is not confirmed yet.", criterionId: 1 },
+      { text: "1 presentation criterion still needs a score.", criterionId: 3 },
+    ]);
+    expect(progressSentence(sheetProgress(data, new Map()))).toBe(
+      "1 of 4 scored. 1 paper criterion needs your score. 1 suggestion is not confirmed yet. 1 presentation criterion needs your score.");
     const scored = sheet([entry(1), entry(2, { confirmed: true }), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]);
     expect(blockingReason(scored, new Map(), false)).toEqual({ text: "1 suggestion is not confirmed yet.", criterionId: 1 });
     expect(blockingReason(scored, new Map([[2, { level: "Beginning", reason: "" }]]), false)?.text).toBe("1 changed level needs a reason.");
@@ -86,6 +93,11 @@ describe("score sheet rules (V-109)", () => {
     expect(blockingReason(done, new Map(), false)).toBeNull();
     expect(sheetProgress(done, new Map())).toMatchObject({ total: 2, scored: 2, acceptable: 0 });
     expect(submitSummary(sheet([entry(1, { confirmed: true }), entry(2, { level_name: "Exemplary", confirmed: true })]))).toEqual({ kept: 1, changed: 1, presentation: 0 });
+  });
+
+  it("counts as the panelist's points only rows they confirmed", () => {
+    expect(confirmedPoints([entry(1), entry(2, { confirmed: true, points: 4, level_name: "Exemplary" })], new Map())).toBe(4);
+    expect(confirmedPoints([entry(2, { confirmed: true })], new Map([[2, { level: "Beginning", reason: "" }]]))).toBe(0);
   });
 
   it("never counts presentation rows as rows accept-all would confirm", () => {
@@ -109,6 +121,26 @@ describe("score sheet screen (V-109, 4.14)", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Accept 2 suggestions" }));
     await waitFor(() => expect(screen.getAllByText("You kept the suggested level.")).toHaveLength(2));
     expect(requests.find((request) => request.path.endsWith("/accept-all"))?.body).toEqual({ expected_revision: 3 });
+  });
+
+  it("shows the panelist's own points apart from a total that includes unconfirmed suggestions", async () => {
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), entry(2, { confirmed: true, level_name: "Exemplary", points: 4 }), PRESENTATION]) });
+    await screen.findAllByText("Not a decision");
+    const points = document.querySelector(".signal-score-sheet__points")!;
+    expect(points).toHaveTextContent("Your points so far: 4 of 12 (including presentation criteria)");
+    expect(points).toHaveTextContent("With the suggestion you have not confirmed yet: 7 of 12");
+    expect(screen.getByText(/1 of 3 scored\. 1 suggestion is not confirmed yet\. 1 presentation criterion needs your score\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 suggestion is not confirmed yet." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 presentation criterion still needs a score." })).toBeInTheDocument();
+  });
+
+  it("labels the report's points as paper only once recorded grades show", async () => {
+    renderSheet({
+      "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true })], { status: "submitted", editable: false, submitted_at: "2026-11-28T08:00:00Z" }),
+      "/panel/check-runs/5/report": { ...REPORT, withheld_until_submitted: false, report: { ...REPORT.report, rubric_sections: [{ ...REPORT.report.rubric_sections[0], achieved_points: 7, max_points: 8 }] } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "The report for this manuscript (read only)" }));
+    expect(await screen.findByText(/Points on the report: 7 of 8\s*\(paper criteria only\)/)).toBeInTheDocument();
   });
 
   it("requires a reason before a changed level is saved", async () => {
