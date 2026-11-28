@@ -10504,6 +10504,400 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+   V-110 Overview, StatTile, Skeleton and the statistics correction form.
+   ------------------------------------------------------------------------- */
+@layer components {
+  /* ---- StatTile ---- */
+  .signal-stat-tile {
+    min-inline-size: 0;
+    min-block-size: var(--signal-review-queue-row-min-height);
+    block-size: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-space-4);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    text-decoration: none;
+  }
+
+  a.signal-stat-tile:hover {
+    background: var(--color-signal-canvas);
+  }
+
+  .signal-stat-tile--emphasis,
+  a.signal-stat-tile--emphasis:hover {
+    border-color: var(--color-signal-foundation);
+    background: var(--color-signal-foundation);
+    color: var(--color-signal-surface);
+  }
+
+  .signal-stat-tile__label {
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+    line-height: var(--signal-line-label);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-stat-tile__value {
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-section);
+    font-weight: var(--signal-weight-bold);
+    line-height: var(--signal-line-tight);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Skeleton ---- */
+  .signal-skeleton {
+    display: grid;
+    gap: var(--signal-space-3);
+    padding-block: var(--signal-space-2);
+  }
+
+  .signal-skeleton__line {
+    display: block;
+    inline-size: var(--signal-skeleton-long-width);
+    block-size: var(--signal-skeleton-line-height);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface-muted);
+  }
+
+  .signal-skeleton__line--short {
+    inline-size: var(--signal-skeleton-short-width);
+  }
+
+  /* ---- Overview ---- */
+  .signal-overview__tiles {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--signal-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-overview__tiles > li {
+    min-inline-size: 0;
+  }
+
+  .signal-overview__grid {
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: var(--signal-space-5);
+    align-items: stretch;
+  }
+
+  .signal-overview__grid > * {
+    grid-column: span 6;
+  }
+
+  /* Readiness takes five columns, the rubric bars seven. */
+  .signal-overview__grid--main > :first-child {
+    grid-column: span 5;
+  }
+
+  .signal-overview__grid--main > :nth-child(2) {
+    grid-column: span 7;
+  }
+
+  .signal-overview__section-title {
+    margin: 0;
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-section);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+  }
+
+  .signal-overview__section-intro,
+  .signal-overview__chart-hint {
+    max-inline-size: var(--signal-prose-width);
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-overview__chart-hint {
+    margin-block-start: var(--signal-space-3);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-overview__unavailable {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-overview__unavailable p,
+  .signal-overview__quota-test {
+    max-inline-size: var(--signal-prose-width);
+    margin: 0;
+  }
+
+  .signal-overview__programs {
+    display: grid;
+    gap: var(--signal-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-overview__programs > li {
+    display: grid;
+    gap: var(--signal-space-1);
+  }
+
+  .signal-overview__drill {
+    justify-self: start;
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-overview__first-use-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: var(--signal-space-6);
+    align-items: start;
+    padding: var(--signal-space-6);
+  }
+
+  .signal-overview__first-use-title {
+    margin: 0;
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-section);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+  }
+
+  .signal-overview__first-use p {
+    max-inline-size: var(--signal-prose-width);
+    margin: 0;
+  }
+
+  .signal-overview__list-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--signal-space-4);
+  }
+
+  .signal-overview__list-filters label {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-overview__list-empty {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-overview__list-empty p {
+    margin: 0;
+  }
+
+  .signal-overview__table-region {
+    min-inline-size: 0;
+    overflow-x: auto;
+  }
+
+  .signal-overview__table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: var(--signal-type-body);
+  }
+
+  .signal-overview__table th,
+  .signal-overview__table td {
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-3);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .signal-overview__table thead th {
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-overview__table tbody th {
+    font-weight: var(--signal-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-overview__file {
+    display: block;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+  }
+
+  .signal-overview__number {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Statistics correction ---- */
+  .signal-stat-correction {
+    display: grid;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-stat-correction h3,
+  .signal-stat-correction p {
+    margin: 0;
+  }
+
+  .signal-stat-correction__latest {
+    display: grid;
+    gap: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-3) var(--signal-space-4);
+    background: var(--color-signal-canvas);
+  }
+
+  .signal-stat-correction__outcome {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-1);
+  }
+
+  .signal-stat-correction__outcome p {
+    margin: 0;
+  }
+
+  /* Three facts side by side; in a narrow pane they stack as labelled rows. */
+  .signal-stat-correction__compare {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(var(--signal-fact-row-label-min), 1fr));
+    gap: var(--signal-space-3) var(--signal-space-5);
+    margin: 0;
+  }
+
+  .signal-stat-correction__compare dt {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-stat-correction__compare dd {
+    margin: var(--signal-space-1) 0 0;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .signal-stat-correction__result-body {
+    display: grid;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-stat-correction__result-body p {
+    margin: 0;
+  }
+
+  .signal-stat-correction__summary {
+    max-inline-size: var(--signal-prose-width);
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-stat-correction__state {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-stat-correction__form p {
+    margin: 0;
+  }
+
+  .signal-stat-correction__table {
+    inline-size: 100%;
+    border-collapse: collapse;
+  }
+
+  .signal-stat-correction__table th,
+  .signal-stat-correction__table td {
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-2) var(--signal-space-3);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .signal-stat-correction__table thead th {
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-stat-correction__table tbody th {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-stat-correction__read {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-stat-correction__input {
+    inline-size: var(--signal-criterion-weight-width);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-stat-correction__bounds,
+  .signal-stat-correction__error {
+    display: block;
+    margin-block-start: var(--signal-space-1);
+  }
+
+  @media (max-width: 1199px) {
+    .signal-overview__grid--main > :first-child,
+    .signal-overview__grid--main > :nth-child(2) {
+      grid-column: span 6;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .signal-overview__tiles {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .signal-overview__tiles > li {
+      grid-column: span 2;
+    }
+
+    .signal-overview__tiles > li:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+
+    .signal-overview__grid > *,
+    .signal-overview__grid--main > :first-child,
+    .signal-overview__grid--main > :nth-child(2) {
+      grid-column: 1 / -1;
+    }
+
+    .signal-overview__first-use-grid {
+      grid-template-columns: minmax(0, 1fr);
+      padding: var(--signal-space-5);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .signal-stat-tile--emphasis {
+      border-color: CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+
+    .signal-skeleton__line {
+      background: GrayText;
+    }
+  }
+}
+
 /* ---- V-108: rubrics library, criteria scope and tags, Student Outcomes,
    the multi-rubric picker, rubric points and the outcome roll-up ---- */
 @layer components {

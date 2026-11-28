@@ -95,6 +95,17 @@ export const SIGNAL_NAVIGATION_SECTIONS: readonly SignalNavigationSection[] = [
 
 export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
+    id: "overview",
+    label: "Overview",
+    shortLabel: "Overview",
+    description: "The state of all work at a glance",
+    to: "/overview",
+    icon: "overview",
+    section: "work",
+    roles: ["instructor"],
+    matches: (path) => path === "/overview",
+  },
+  {
     id: "manuscripts",
     label: "Manuscripts",
     shortLabel: "Manuscripts",
@@ -169,8 +180,11 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
 
 /** Where the brand link and a fresh sign-in land, per role. */
 export const SIGNAL_NAVIGATION_HOME: Readonly<Partial<Record<SignalNavRole, { to: string; label: string }>>> = {
-  instructor: { to: "/dashboard", label: "Manuscripts" },
+  instructor: { to: "/overview", label: "Overview" },
 };
+
+/** Where a signed-in instructor lands when nothing more specific was asked for. */
+export const SIGNED_IN_HOME = "/overview";
 
 /** The two pages behind the single History destination. */
 export const HISTORY_SECTIONS = [

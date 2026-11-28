@@ -1080,6 +1080,9 @@ export interface FlagOut {
   // rather than an ordinary override — always false while `overridden` is
   // false. Distinguishes the two terminal banners.
   confirmed_citation_source: boolean;
+  // V-105: present only for a statistics finding whose checked values can
+  // be corrected and rechecked. Optional so older responses still read.
+  stat_values?: StatValuesOut | null;
 }
 
 export interface OverrideFlagOut extends FlagOut {
@@ -1803,4 +1806,162 @@ export interface ReportOut {
   so_rollup_note?: string | null;
   so_tags_refreshed_at?: string | null;
   so_tags_refreshed_note?: string | null;
+}
+
+// V-110: the Overview's originality and reuse data (GET /stats/originality,
+// V-106) and the statistics correction (POST /flags/{id}/correct-values,
+// V-105). Bands and counts only; the API exposes no similarity share.
+export type OriginalityBand = "none" | "low" | "medium" | "high" | "not_compared";
+
+export type OriginalitySort = "most_matched" | "fewest_matched" | "most_open" | "group_asc" | "newest";
+
+export interface OriginalityReasonCount {
+  reason: string;
+  label: string;
+  count: number;
+}
+
+export interface OriginalityReasonCounts {
+  total: number;
+  reasons: OriginalityReasonCount[];
+}
+
+export interface ReuseFindingCounts {
+  total: number;
+  open: number;
+  confirmed: number;
+  set_aside: number;
+}
+
+export interface ReuseLevelRef {
+  level: string;
+  label: string;
+}
+
+export interface ReuseLevelCounts extends ReuseLevelRef, ReuseFindingCounts {}
+
+export interface LibraryRecordRefOut {
+  manuscript_id: number;
+  label: string;
+  is_own: boolean;
+  in_library: boolean;
+}
+
+export interface OriginalitySummary {
+  manuscripts_checked: number;
+  compared: number;
+  partly_compared: OriginalityReasonCounts;
+  nothing_to_compare: OriginalityReasonCounts;
+  manuscripts_with_open_findings: number;
+  findings: ReuseFindingCounts;
+  findings_by_level: ReuseLevelCounts[];
+  library: {
+    records_now: number;
+    compared_against_min: number | null;
+    compared_against_max: number | null;
+  };
+}
+
+export interface OriginalityBandCount {
+  band: OriginalityBand;
+  label: string;
+  min_passages: number | null;
+  max_passages: number | null;
+  manuscripts: number;
+}
+
+export interface OriginalityProgramCount {
+  program: string | null;
+  manuscripts_checked: number;
+  manuscripts_with_open_findings: number;
+}
+
+export interface MatchedRecordCount {
+  record: LibraryRecordRefOut;
+  findings: number;
+}
+
+export interface TopMatchedRecord extends MatchedRecordCount {
+  manuscripts: number;
+}
+
+export interface OriginalityManuscriptRow {
+  manuscript_id: number;
+  check_run_id: number;
+  group_label: string;
+  title: string | null;
+  original_filename: string | null;
+  program: string | null;
+  band: OriginalityBand;
+  band_label: string;
+  matched_passage_count: number;
+  open_reuse_findings: number;
+  confirmed_reuse_findings: number;
+  set_aside_reuse_findings: number;
+  highest_level: ReuseLevelRef | null;
+  top_matched_records: MatchedRecordCount[];
+}
+
+export interface OriginalityOverview {
+  summary: OriginalitySummary;
+  not_included: OriginalityReasonCounts;
+  distribution: OriginalityBandCount[];
+  by_program: OriginalityProgramCount[];
+  top_matched_records: TopMatchedRecord[];
+  manuscripts: {
+    items: OriginalityManuscriptRow[];
+    total: number;
+    page: number;
+    page_size: number;
+  };
+}
+
+export interface StatValueField {
+  key: string;
+  label: string;
+  /** As read from the manuscript; a correction never replaces it. */
+  value: number;
+  value_type: "integer" | "number";
+  minimum: number;
+  maximum: number;
+  /** The minimum itself is not allowed (degrees of freedom above 0). */
+  exclusive_minimum?: boolean;
+}
+
+export type StatRecheckState = "consistent" | "still_inconsistent" | "not_rechecked" | "original_restored";
+
+export interface StatRecheckOut {
+  state: StatRecheckState;
+  kind: string | null;
+  summary: string;
+  arithmetic: Record<string, number | string | boolean | null>;
+  set_aside?: boolean;
+  reopened?: boolean;
+  severity_note?: string | null;
+}
+
+export interface StatCorrectionOut {
+  id: number;
+  values: Record<string, number>;
+  result: StatRecheckOut;
+  note: string | null;
+  created_at: string;
+}
+
+export interface StatValuesOut {
+  kind: string;
+  fields: StatValueField[];
+  correction_count: number;
+  latest_correction: StatCorrectionOut | null;
+}
+
+export interface CorrectStatValuesIn {
+  expected_revision: number;
+  /** Every value of the finding, changed or not. */
+  values: Record<string, number>;
+  note: string | null;
+}
+
+export interface CorrectStatValuesOut extends FlagOut {
+  report: ReportOut;
 }
