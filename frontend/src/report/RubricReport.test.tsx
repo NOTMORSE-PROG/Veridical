@@ -118,6 +118,20 @@ describe("AI level explanation (V-102 payload)", () => {
     expect(screen.getByText("No explanation was recorded for this suggestion.")).toBeVisible();
   });
 
+  it("says a pass, partial or fail grade in words", () => {
+    render(<AiSuggestionDisclosure criterionText="A" suggestion={{ ...SUGGESTION, for_level: "partial" }} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByText("Partly meets the criterion")).toBeVisible();
+    expect(screen.getByText(SUGGESTION.next_level_gap!)).toBeVisible();
+  });
+
+  it("treats a pass as the top of a criterion without levels", () => {
+    render(<AiSuggestionDisclosure criterionText="A" suggestion={{ ...SUGGESTION, for_level: "pass", next_level_gap: null, raise_actions: [] }} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByText("Meets the criterion")).toBeVisible();
+    expect(screen.getByText("This is the highest level.")).toBeVisible();
+  });
+
   it("says the highest level is the highest instead of a gap", () => {
     render(<AiSuggestionDisclosure criterionText="A" level={{ name: "Exemplary", ordinal: 4, points: 4, max_points: 4 }}
       suggestion={{ ...SUGGESTION, for_level: "Exemplary", next_level_gap: null, raise_actions: [] }} />);

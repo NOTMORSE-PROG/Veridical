@@ -95,7 +95,7 @@ export function RubricPointsPanel({ sections, headingLevel = 2 }: { sections: re
                   : "No points scale"}
               </span>
               {hasScale && <span>Pass mark {formatPercent(section.pass_mark)}</span>}
-              <StatusChip icon={result.icon}>{result.short}</StatusChip>
+              {hasScale && <StatusChip icon={result.icon}>{result.short}</StatusChip>}
             </li>
           );
         })}

@@ -11063,11 +11063,16 @@
   .signal-points-table tbody th {
     font-weight: var(--signal-weight-semibold);
   }
+  /* Stays a table cell, so row rules line up; its parts stack inside it. */
   .signal-points-table__criterion {
-    display: grid;
-    gap: var(--signal-space-1);
     min-inline-size: var(--signal-fact-row-label-max);
     overflow-wrap: anywhere;
+  }
+  .signal-points-table__criterion > * {
+    display: block;
+  }
+  .signal-points-table__criterion > * + * {
+    margin-block-start: var(--signal-space-1);
   }
   .signal-points-table__criterion > span:first-child {
     font-weight: var(--signal-weight-semibold);
@@ -11460,6 +11465,22 @@
   }
   .signal-report-hero__basis {
     font-weight: var(--signal-weight-semibold);
+  }
+
+  /* Beside the list, the selected rubric has two thirds of the page: its
+     actions move under the identity instead of taking a column of their own. */
+  @media (max-width: 1199px) {
+    .signal-rubric-library__detail .signal-active-format {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--signal-space-5);
+    }
+    .signal-rubric-library__detail .signal-active-format__rail {
+      display: none;
+    }
+    .signal-rubric-library__detail .signal-active-format__actions {
+      display: flex;
+      flex-wrap: wrap;
+    }
   }
 
   @media (max-width: 1023px) {

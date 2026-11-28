@@ -368,10 +368,10 @@ function CriterionCard({
                 </label>
               ))}
             </div>
-            <p id={`criterion-scope-help-${row.key}`} className="signal-field-hint">{SCOPE_HELP}</p>
-            {row.scope === "presentation" && (
-              <p className="signal-scope-choice__note">Presentation criteria are scored by the panel at the defense. The AI does not suggest a level for them.</p>
-            )}
+            {/* One explanation at a time: the general line, or the fuller note once chosen. */}
+            {row.scope === "presentation"
+              ? <p id={`criterion-scope-help-${row.key}`} className="signal-scope-choice__note">Presentation criteria are scored by the panel at the defense. The AI does not suggest a level for them.</p>
+              : <p id={`criterion-scope-help-${row.key}`} className="signal-field-hint">{SCOPE_HELP}</p>}
           </fieldset>
           {tags}
         </div>

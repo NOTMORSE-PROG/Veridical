@@ -6,7 +6,12 @@ import type { AiSuggestion, CriterionLevel } from "../api/types";
 import { Disclosure } from "../ui/Disclosure";
 import { StatusChip } from "../ui/StatusChip";
 
+// A criterion without levels is graded pass, partial or fail; the server
+// sends those codes, and they are said in words here.
+const VERDICT_WORDS: Record<string, string> = { pass: "Meets the criterion", partial: "Partly meets the criterion", fail: "Does not meet the criterion" };
+
 function isTopLevel(suggestion: AiSuggestion, level: CriterionLevel | null | undefined): boolean {
+  if (suggestion.for_level === "pass") return true;
   return Boolean(level && level.name === suggestion.for_level && level.points === level.max_points);
 }
 
@@ -24,7 +29,7 @@ export function AiSuggestionBox({ suggestion, level }: { suggestion: AiSuggestio
         <div>
           <dt>Suggested level</dt>
           <dd>
-            {suggestion.for_level}
+            {VERDICT_WORDS[suggestion.for_level] ?? suggestion.for_level}
             {suggestion.proposed_only && " (the level the automatic grading proposed, not the recorded grade)"}
           </dd>
         </div>
