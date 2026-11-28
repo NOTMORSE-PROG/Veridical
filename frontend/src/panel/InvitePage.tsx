@@ -106,6 +106,10 @@ function OpenAgain({ headingRef }: { headingRef: React.Ref<HTMLHeadingElement> }
   </>;
 }
 
+function isSessionQuery(key: readonly unknown[]): boolean {
+  return key[0] === ME_QUERY_KEY[0] && key[1] === ME_QUERY_KEY[1];
+}
+
 function SignedInElsewhere({ name, headingRef }: { name: string; headingRef: React.Ref<HTMLHeadingElement> }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -115,9 +119,12 @@ function SignedInElsewhere({ name, headingRef }: { name: string; headingRef: Rea
     setFailed(false);
     try {
       await api.post("/auth/logout");
-      // The other account's data must not stay in this tab.
-      queryClient.clear();
-      queryClient.setQueryData(ME_QUERY_KEY, null);
+      // The other account's data must not stay in this tab. The session query
+      // itself is kept and read again rather than removed: removing it would
+      // leave this page watching the old copy, still showing the old account.
+      // The invite token lives in this page's memory and is not touched.
+      queryClient.removeQueries({ predicate: (query) => !isSessionQuery(query.queryKey) });
+      await queryClient.refetchQueries({ queryKey: ME_QUERY_KEY });
     } catch {
       setFailed(true);
     } finally {
@@ -191,7 +198,7 @@ function InviteForm({ token, headingRef, onAccepted }: { token: string; headingR
         // data of whoever used this browser before is dropped.
         queryClient.setQueryData(ME_QUERY_KEY, account);
         onAccepted();
-        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== ME_QUERY_KEY[0] || query.queryKey[1] !== ME_QUERY_KEY[1] });
+        queryClient.removeQueries({ predicate: (query) => !isSessionQuery(query.queryKey) });
       },
       onError: (error) => {
         setAcceptError(error);
