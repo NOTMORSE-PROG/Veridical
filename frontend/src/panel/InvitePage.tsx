@@ -1,12 +1,11 @@
 // Invite set-password page (/invite/:token, public, V-109; backend V-100).
 // It reuses the sign-in page's frame and card; only the card content
-// differs. The token is read from the address once and the address is
-// replaced with /invite, so the link does not stay in the address bar or
-// travel as a Referer. It is carried in this history entry's state instead,
-// so a refresh of the same tab still works; once the password is set the
-// entry is replaced again and the token is gone from the tab's history.
+// differs. The token is read from the address once, kept in memory only,
+// and the address is replaced with /invite, so the link does not stay in the
+// address bar, the tab's history or a Referer. A refresh therefore asks the
+// panelist to open their link again.
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import { ME_QUERY_KEY, useMe } from "../auth/useAuth";
@@ -30,6 +29,8 @@ const COPY = {
   checking: "Checking your invite",
   deadTitle: "This invite link cannot be used",
   deadBody: "It may have been used already or it may have expired. Ask the instructor who invited you for a new link.",
+  againTitle: "Open your invite link again",
+  againBody: "For your safety this page does not keep your invite link. Open it again from the message the instructor sent you.",
   tooMany: "Too many attempts. Wait a few minutes and try again.",
   unavailableTitle: "VERIDICAL is temporarily unavailable.",
   unavailableBody: "Your invite has not been used. Try the connection again in a moment.",
@@ -39,15 +40,6 @@ const COPY = {
   tooShort: `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
   mismatch: "The two passwords do not match.",
 } as const;
-
-interface InviteState {
-  inviteToken?: string;
-}
-
-function readStateToken(state: unknown): string | null {
-  const token = (state as InviteState | null)?.inviteToken;
-  return typeof token === "string" && token ? token : null;
-}
 
 function isDead(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 410 || error.status === 404 || error.code === "invite_invalid");
@@ -59,17 +51,16 @@ function isRateLimited(error: unknown): boolean {
 
 export function InvitePage() {
   const params = useParams<{ token?: string }>();
-  const location = useLocation();
   const navigate = useNavigate();
   const { data: me, isPending: mePending } = useMe();
-  const [token] = useState<string | null>(() => params.token ?? readStateToken(location.state));
+  const [token] = useState<string | null>(() => params.token ?? null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useRouteFocus("Set your password - VERIDICAL", headingRef);
 
   // Take the token out of the address as soon as it has been read.
   useEffect(() => {
-    if (params.token) navigate("/invite", { replace: true, state: { inviteToken: params.token } satisfies InviteState });
+    if (params.token) navigate("/invite", { replace: true });
   }, [params.token, navigate]);
 
   return (
@@ -91,7 +82,7 @@ export function InvitePage() {
         <section id="invite-card" tabIndex={-1} className="signal-auth-card" aria-labelledby="invite-heading">
           {mePending ? <p role="status" className="signal-auth-intro">{COPY.checking}</p>
             : me ? <SignedInElsewhere name={me.display_name} headingRef={headingRef} />
-              : !token ? <DeadLink headingRef={headingRef} />
+              : !token ? <OpenAgain headingRef={headingRef} />
                 : <InviteForm token={token} headingRef={headingRef} onAccepted={() => navigate(PANELIST_HOME, { replace: true })} />}
         </section>
       </main>
@@ -103,6 +94,14 @@ function DeadLink({ headingRef }: { headingRef: React.Ref<HTMLHeadingElement> })
   return <>
     <h1 id="invite-heading" ref={headingRef} tabIndex={-1}>{COPY.deadTitle}</h1>
     <p className="signal-auth-intro">{COPY.deadBody}</p>
+    <p><Link to="/signin">Go to sign in</Link></p>
+  </>;
+}
+
+function OpenAgain({ headingRef }: { headingRef: React.Ref<HTMLHeadingElement> }) {
+  return <>
+    <h1 id="invite-heading" ref={headingRef} tabIndex={-1}>{COPY.againTitle}</h1>
+    <p className="signal-auth-intro">{COPY.againBody}</p>
     <p><Link to="/signin">Go to sign in</Link></p>
   </>;
 }
@@ -137,8 +136,13 @@ function SignedInElsewhere({ name, headingRef }: { name: string; headingRef: Rea
 }
 
 function InviteForm({ token, headingRef, onAccepted }: { token: string; headingRef: React.Ref<HTMLHeadingElement>; onAccepted: () => void }) {
-  const preview = useInvitePreview(token);
+  const queryClient = useQueryClient();
+  // Once the link is spent its preview must not be read again.
+  const [accepted, setAccepted] = useState(false);
+  const preview = useInvitePreview(token, !accepted);
   const accept = useAcceptInvite();
+  // Kept apart from the mutation, which is reset so it holds no password.
+  const [acceptError, setAcceptError] = useState<unknown>(null);
   const ids = useId();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -154,7 +158,7 @@ function InviteForm({ token, headingRef, onAccepted }: { token: string; headingR
   }, [paused]);
 
   if (preview.isPending) return <p role="status" aria-busy="true" className="signal-auth-intro">{COPY.checking}</p>;
-  if (isDead(preview.error) || isDead(accept.error)) return <DeadLink headingRef={headingRef} />;
+  if (isDead(preview.error) || isDead(acceptError)) return <DeadLink headingRef={headingRef} />;
   if (isRateLimited(preview.error)) {
     return <>
       <h1 id="invite-heading" ref={headingRef} tabIndex={-1}>{COPY.title}</h1>
@@ -178,15 +182,28 @@ function InviteForm({ token, headingRef, onAccepted }: { token: string; headingR
     setAttempted(true);
     if (!password || password.length < PASSWORD_MIN_LENGTH) return passwordRef.current?.focus();
     if (confirm !== password) return confirmRef.current?.focus();
+    setAcceptError(null);
     accept.mutate({ token, body: { password } }, {
-      onSuccess: onAccepted,
-      onError: (error) => { if (isRateLimited(error)) setPaused(true); },
+      onSuccess: (account) => {
+        setAccepted(true);
+        accept.reset();
+        // Signed in as the panelist first, so the home page opens; then the
+        // data of whoever used this browser before is dropped.
+        queryClient.setQueryData(ME_QUERY_KEY, account);
+        onAccepted();
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== ME_QUERY_KEY[0] || query.queryKey[1] !== ME_QUERY_KEY[1] });
+      },
+      onError: (error) => {
+        setAcceptError(error);
+        accept.reset();
+        if (isRateLimited(error)) setPaused(true);
+      },
     });
   }
 
-  const serverError = accept.error && !isRateLimited(accept.error)
-    ? accept.error instanceof ApiError && accept.error.status !== 0 && accept.error.status < 500
-      ? accept.error.message
+  const serverError = acceptError && !isRateLimited(acceptError)
+    ? acceptError instanceof ApiError && acceptError.status !== 0 && acceptError.status < 500
+      ? acceptError.message
       : "Your password was not set. The invite has not been used. Try again in a moment."
     : null;
 
@@ -199,7 +216,7 @@ function InviteForm({ token, headingRef, onAccepted }: { token: string; headingR
       <div><dt>Email</dt><dd>{preview.data.email}</dd></div>
       <div><dt>Link works until</dt><dd>{formatDateTime(preview.data.expires_at)}</dd></div>
     </dl>
-    {isRateLimited(accept.error) && <Alert title={COPY.tooMany} tone="warning" role="alert" />}
+    {isRateLimited(acceptError) && <Alert title={COPY.tooMany} tone="warning" role="alert" />}
     {serverError && <Alert title={serverError} tone="error" role="alert" />}
     <form noValidate onSubmit={submit} className="signal-form">
       {/* The address is the sign-in name; a password manager saves it with the new password. */}

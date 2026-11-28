@@ -64,6 +64,8 @@ export function InviteLinkDialog({ link, onClose }: { link: IssuedLink; onClose:
           aria-label="One-time invite link"
           className="signal-input"
           onFocus={(event) => event.currentTarget.select()}
+          // Selecting the link and pressing Ctrl+C counts as copying it too.
+          onCopy={() => { setCopied(true); setConfirmingClose(false); }}
           data-dialog-initial-focus=""
         />
         <Button variant="primary" onClick={() => { void copy(); }}>Copy link</Button>

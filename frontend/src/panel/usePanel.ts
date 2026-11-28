@@ -4,7 +4,11 @@
 // sheet and the read-only report and manuscript of an assigned check.
 //
 // The invite link travels only in the mutation result handed to the caller.
-// Nothing here writes it to the query cache, the URL or browser storage.
+// It is never put in a query, the URL or browser storage. The mutations that
+// carry it (create, reissue, accept) are kept for no time once nothing
+// observes them (gcTime 0), and their callers reset them when the dialog or
+// page that used them is done, so the link or the new password does not stay
+// in the mutation cache either.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type {
@@ -26,7 +30,6 @@ import type {
   ComparisonPanelistOut,
   SheetEntryIn,
 } from "../api/types";
-import { ME_QUERY_KEY } from "../auth/useAuth";
 import { PANEL_LIST_PAGE_SIZE } from "../config/ui";
 
 const PANELISTS_KEY = ["panel", "panelists"] as const;
@@ -80,6 +83,7 @@ export function useCreatePanelist() {
   return useMutation({
     mutationFn: (body: PanelistCreateIn) => api.post<PanelistInviteOut>("/panelists", body),
     onSuccess: refresh,
+    gcTime: 0,
   });
 }
 
@@ -90,6 +94,7 @@ export function useReissueInvite() {
   return useMutation({
     mutationFn: (panelistId: number) => api.post<PanelistInviteOut>(`/panelists/${panelistId}/invite`),
     onSuccess: refresh,
+    gcTime: 0,
   });
 }
 
@@ -154,28 +159,25 @@ export function useReopenSheet(checkRunId: number) {
 
 // ---- invite (public) -------------------------------------------------------
 
-export function useInvitePreview(token: string | null) {
+export function useInvitePreview(token: string | null, enabled = true) {
   return useQuery({
     // The token is a secret, so the cache key never holds it.
     queryKey: ["invite", "preview"],
     queryFn: () => api.getPublic<InvitePreviewOut>(`/auth/invite/${encodeURIComponent(token ?? "")}`),
-    enabled: Boolean(token),
+    enabled: enabled && Boolean(token),
     retry: false,
     gcTime: 0,
     staleTime: Infinity,
   });
 }
 
+/** Sets the password from the link. The caller decides when to drop other
+ * cached data, so the preview of the now spent link is not read again. */
 export function useAcceptInvite() {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ token, body }: { token: string; body: InviteAcceptIn }) =>
       api.post<Instructor>(`/auth/invite/${encodeURIComponent(token)}`, body),
-    onSuccess: (account) => {
-      // A browser that held another account's data starts clean.
-      queryClient.clear();
-      queryClient.setQueryData(ME_QUERY_KEY, account);
-    },
+    gcTime: 0,
   });
 }
 
