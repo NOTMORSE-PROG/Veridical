@@ -41,12 +41,19 @@ The output is a **Readiness Report** with one of three statuses:
 
 ## 2. Actors & Roles
 
-### 🟢 Capstone Instructor (core — the only account role in scope)
+### 🟢 Capstone Instructor (core)
 - Uploads the required format/rubric (PDF, Word, or other document)
 - Uploads manuscripts to check
 - Reviews parsed criteria, flagged items, and readiness reports
 - Annotates flags, overrides AI verdicts, and makes the final readiness decision
-- VERIDICAL is instructor-only. Instructors supply the rubric and manuscripts, manage their groups and Library, and control the review workflow; there is no student submission gate.
+- Supplies the rubrics and manuscripts, manages groups, panel members and the Library, and controls the review workflow; there is no student submission gate.
+- Invites panel members, assigns them to a capstone group's panel, and compares their score sheets with the system's suggestions and their own grades (F10).
+
+### 🟢 Panel member (invited account, added 2026-11-27, D-039)
+- A faculty member on a capstone group's defense panel, added by the instructor who owns the group and invited with a one-time link (no email is sent; the instructor passes the link on)
+- Sees only the checks of the groups they are assigned to: the manuscript, the evidence, and a score sheet pre-filled with the system's suggested level for each paper criterion
+- Confirms or changes every row (a changed level needs a reason), scores the presentation criteria the system cannot see, comments on places in the paper, and submits
+- Does not see the instructor's recorded grades until their own sheet is submitted, never sees other panel members' sheets or comments, and has no Library, settings, history or decision rights
 
 ### 🟡 Adviser (read-only report links)
 - The proposal says reports are "shared down to the student's individual adviser" (§1.4)
@@ -63,6 +70,7 @@ a claim that those features were implemented or tested.
 Instructors continue to upload manuscripts and revised files themselves. Existing
 instructor-managed groups and instructor-controlled, read-only report links remain
 in scope; a report-link recipient is not a separate application account role.
+Panel members (above) are the one account role added after that decision.
 
 ---
 
@@ -92,6 +100,9 @@ Turns *any* uploaded format into checkable items — the module that makes VERID
 | F2.4 | Rubric versioning | 🟢 | A re-uploaded rubric becomes v2; old reports keep pointing at v1 (a rubric change is a measurement change) |
 | F2.5 | Criterion library (reuse criteria across terms) | ⚪ | Instructor can import criteria from a previous rubric version |
 | F2.6 | **Levelled (graded-scale) rubric support** (V-069) | 🟢 | A criterion the source document grades on a NAMED performance scale (e.g. Beginner 1/Acceptable 2/Proficient 3/Exemplary 4, any point values, any rung count, mixed freely with ordinary pass/fail criteria in the same rubric) decomposes into structured per-rung data instead of prose; grading matches the model's verdict against that criterion's own rung names; the instructor's escalation-resolution choices match the rubric's own scale (a level, not forced Pass/Fail); the report/export/adviser view show the decided rung as the judgment plus the rubric's own points-based RATING as a labeled transcription, never merged into the banded readiness verdict (ground rule 8). Verified end-to-end against the checked-in fixture/test suite; **not yet verified against a live Gemini decomposition of a real institutional document** (no scale-carrying rubric has been run through the real model in production as of this writing) — a rubric whose scale is described only in prose with no discoverable per-criterion boundary still decomposes as ordinary pass/fail, by design |
+| F2.7 | **Rubric kind and pass mark** (V-099, D-038) | 🟢 | Each rubric is a General or a Student Outcome rubric and carries its own pass mark (configurable default 80). A rubric's own points, rating and pass mark may be shown as numbers, labelled as that rubric's points; points from automatic grades are labelled as suggested until the instructor confirms the levels. The readiness verdict stays a named band and is never merged with these numbers |
+| F2.8 | **Criterion scope: paper or presentation** (V-099) | 🟢 | Presentation criteria are never sent to the AI (the system cannot see the oral defense); they are scored by people on the panel score sheet (F10) and reported as points still pending |
+| F2.9 | **Student Outcome sets and criterion tags** (V-101, D-040) | 🟢 | The instructor uploads (CSV or JSON) or types their program's outcome list; nothing about any school's outcomes is built into the code. Any criterion of any rubric can be tagged with one or more outcomes; each check keeps its own copy of the tags, so later edits never change a finished report, and the instructor can explicitly refresh a check's copy (recorded in the history) |
 
 ### F3 — Hybrid Checking Engine 🟢
 Routes structural items to deterministic rules and semantic items to AI grading (Objective 2).
@@ -104,6 +115,8 @@ Routes structural items to deterministic rules and semantic items to AI grading 
 | F3.4 | **Self-consistency**: 2 differently-stanced grading passes + a conditional tie-break on disagreement, majority vote + agreement score | 🟢 | Two identical-temperature-0 passes would carry little more information than one; two genuinely different stances (V-054/D-017) do, at 2/3 the quota cost of a blind N=3. Agreement score stored per item |
 | F3.5 | **Confidence-based escalation**: low agreement ⇒ "Needs instructor review" flag, never auto-decided | 🟢 | Escalated items visually distinct in the report; count shown in summary |
 | F3.6 | Recorded requested model, temperature and prompt version per AI call | 🟢 | Audit records the requested routing ID and optional provider-reported model version for each response, including cache reuse. Failover may select another configured entry; missing versions remain unknown. These records support tracing and qualified comparisons, not a guarantee of identical serving models or outputs. |
+| F3.7 | **Several rubrics on one check** (V-099, D-040) | 🟢 | One check applies up to a configured number of rubrics to one manuscript; integrity checks run once. Each rubric has a role in that check: it counts toward the readiness band (default for General rubrics) or is reported only (default for Student Outcome rubrics); at least one must count. Before starting, the instructor sees a typical and a worst-case AI-call estimate; the New Check screen blocks the start and explains why when the worst case does not fit the day's remaining calls (the server reports the fit; a check that runs out of calls finishes and marks what could not be graded) |
+| F3.8 | **Explanation of each automatic level** (V-102) | 🟢 | After grading, a separate step explains, for each levelled paper criterion with an AI level, why that level, what the next level asks for, and up to three changes that would raise it, using only the criterion text, the evidence quotes verified when it was graded, and the rubric's own level descriptors. Labelled as a suggestion that is not checked against the manuscript and not part of the grade; it never changes a grade, is skipped (and says so) when the day's AI calls run low, and its failure never affects the check |
 
 **Stated limitation (BUG-045):** F3.4's two grading passes read the same
 manuscript text, so an instruction embedded in that text (e.g. "ignore the
@@ -152,6 +165,7 @@ Three layers: exists → not retracted → actually supports the claim (Objectiv
 | F6.4 | **p-value recalculation** via [`statcheck_python`](https://github.com/hplisiecki/statcheck_python) | 🟢 | Reported p ≠ recomputed p ⇒ discrepancy flag ("possible rounding error or typo" wording — never "fabrication") |
 | F6.5 | Applicability and coverage are recorded for each supported numerical operation | 🟢 | Distinguish warnings, assessed quiet results, known exclusions and unassessed inputs. Missing, skipped or unsupported input is never counted as successfully checked. |
 | F6.6 | Percentage/total sanity checks (complete distributions and counts relative to n) | 🟡 | Sum percentages only when the categories form a complete distribution. Omitted categories, overlapping responses and independent rates do not imply a total of 100. Ambiguous completeness remains unassessed. |
+| F6.7 | **Instructor correction of a misread value, with recheck** (V-105) | 🟢 | On a statistics finding the instructor can correct a value the system read from the manuscript (n, mean, SD, test statistic, df, p, a percentage or count); the same deterministic check runs again on the corrected values, the original reading is kept, every correction is recorded in the history, and a finding the instructor confirmed stays confirmed |
 
 ### F7 — Originality / Reuse Check 🟡
 Compares a checked manuscript against VERIDICAL's **Library**: a shared collection of manuscripts that instructors add on the Library page (owner decision, 2026-10-12). Manuscripts checked before that date were carried into the Library automatically and stay until their owner removes them. A manuscript checked from the dashboard is compared against the Library and is never added to it. Stated limitations: (1) VERIDICAL has no access to the school's past capstone archive; it compares only against what instructors have added. (2) Two manuscripts checked from the dashboard are never compared with each other, in the same term or across terms, unless one of them is also in the Library. (3) Each report reflects the Library as it was when the check ran; manuscripts added later are not compared unless the check is run again, and a record removed later can no longer be opened from an earlier finding. (4) Library manuscripts are read without image reading, so content that exists only as images in a Library manuscript is not compared. (5) A match is reported only when the two passages share wording, not just a subject. Passages that are alike in topic or layout but share no wording are not reported, and text rewritten in different words (paraphrase) is not detected: reworded text is found only where it keeps a run of the original wording. When no passage pair can support a whole-document or chapter match (for example, the Library manuscript has no passages to compare), that match cannot be checked for shared wording; it is shown without a passage pair and is never given high severity.
@@ -162,6 +176,7 @@ Compares a checked manuscript against VERIDICAL's **Library**: a shared collecti
 | F7.2 | Vector similarity and bounded literal-phrase candidate retrieval on check | 🟡 | Short-copy leads require exact retained native span evidence. Preserve quotation, reference, current-model, Library, self, same-group and own-work exclusions. Unknown quotation membership and exhausted source or work limits remain incomplete assessment. Explicit quotation exploration is separate from readiness findings. Byte-identical Library copies are reported as one source. |
 | F7.3 | Library as the comparison corpus (replaces the proposal's automatic archive write-back, Fig. 3.13) | 🟡 | Instructors add manuscripts on the Library page; duplicates of the instructor's own records are identified on submission (an exact copy is not added; a file whose text is very similar to one of the instructor's own records waits for the instructor's decision); the Library page shows no verdicts; the report states how many Library records each check compared against, including explicit "no records to compare against" and "no readable text" states |
 | F7.4 | Section-level (not just whole-document) similarity | ⚪ | Catches a copied Chapter 2 inside an otherwise new paper |
+| F7.5 | **Originality and reuse overview** (V-106, V-110) | 🟢 | The Overview dashboard summarises stored reuse findings across the instructor's manuscripts: manuscripts by band of matched wording (None, Low, Medium, High, plus Not compared), the most-matched Library records, findings by state and per program; bands and counts only, never a similarity percentage as a verdict |
 
 ### F8 — Readiness Report & Instructor Dashboard 🟢
 Combines everything into one explainable output (Objective 4, Fig. 3.12).
@@ -178,6 +193,10 @@ Combines everything into one explainable output (Objective 4, Fig. 3.12).
 | F8.8 | Multi-manuscript overview (all groups at a glance, status per group) | 🟡 | The "faster first check across every group" promise of §1.4 |
 | F8.9 | Instructor-configurable readiness thresholds | ⚪ | Pending adviser input (§10) |
 | F8.10 | Audit log (every check, AI call, override — immutable) | 🟢 | Security requirement Table 3.6 ("immutable audit logs") |
+| F8.11 | **Per-rubric sections with points and pass mark** (V-099, D-038) | 🟢 | One section per applied rubric with its role, points achieved and possible, rating and pass mark; met or not met is stated only for recorded points; a sentence names the rubrics the readiness band is based on |
+| F8.12 | **Student Outcome roll-up** (V-101) | 🟢 | Points per outcome across every applied rubric, labelled as the share of possible points, with no pass or fail word per outcome; untagged criteria and criteria counted under two outcomes are stated |
+| F8.13 | **Comments pinned to places in the manuscript** (V-104) | 🟢 | The instructor and assigned panel members comment on selected text or a marked area of a PDF page, or on a Word paragraph; a quote not found in the manuscript is shown as the commenter's marking; comments appear in the PDF export, never in the read-only share link |
+| F8.14 | **Overview dashboard** (V-110) | 🟢 | The signed-in landing page: queue counts, readiness distribution, originality and reuse (F7.5) and the AI request meter, each chart with a one-line takeaway, a legend with counts and a table equivalent |
 
 ### F9 — Accounts & Security 🟢
 
@@ -187,6 +206,19 @@ Combines everything into one explainable output (Objective 4, Fig. 3.12).
 | F9.2 | Instructor accounts and read-only report links | 🟢 | Instructor ownership and read-only link boundaries enforced server-side; no student account or submission portal |
 | F9.3 | TLS everywhere + encrypted storage at rest | 🟢 | Neon relational data and Cloudflare R2 manuscript objects are provider-encrypted at rest; provider links use TLS; the R2 manuscript bucket is private ([R2 data security](https://developers.cloudflare.com/r2/reference/data-security/)) |
 | F9.4 | Student accounts + submission queue | Withdrawn | Removed from scope by the owner on 2026-10-15; retained here only for traceability, not as an implementation or acceptance requirement |
+| F9.5 | **Panel member accounts with one-time invite links** (V-100, D-039) | 🟢 | Only a hash of each link is stored; links are single use, expire, and can be revoked or reissued (reissue also resets a forgotten password); dead links all give the same message; a panel member is refused every instructor page; a deactivated account is signed out everywhere |
+
+---
+
+### F10 — Panel grading 🟢 *(added 2026-11-27, D-039)*
+
+| # | Feature | Status | Acceptance criteria |
+|---|---|---|---|
+| F10.1 | Panel assignment to capstone groups | 🟢 | The instructor puts their own active panel members on a group's panel; every finished check of that group's manuscripts reaches them |
+| F10.2 | Pre-filled score sheet with explicit confirmation | 🟢 | Each paper criterion arrives with the system's suggested level, reasoning and evidence; every row must be confirmed by the panel member, one by one or with one recorded "accept all suggestions" action; changing a level needs a reason; presentation and escalated rows start empty; the sheet cannot be submitted until every row is confirmed. The product never submits a sheet itself (ground rule 1) |
+| F10.3 | Independent panel grading | 🟢 | Until their own sheet is submitted, a panel member does not see the instructor's recorded levels, points, readiness band or finding decisions; they never see another panel member's sheet or comments, and never see a percentage in the interface (pass marks are shown in points) |
+| F10.4 | Instructor comparison | 🟢 | Per criterion: the system's proposal, the instructor's level, each panel member's level and reason, the panel average and spread with a disagreement marker; per rubric: each panel member's total against the pass mark in points. Panel numbers never feed the readiness band |
+| F10.5 | Reopen a submitted sheet | 🟢 | Only the owning instructor can reopen a sheet; recorded in the history |
 
 ---
 
@@ -224,6 +256,12 @@ No student login, submission gate, queue, or student resubmission step is requir
 2. Prompt: "Re-run existing manuscripts against v2?" (per manuscript or all)
 3. Old reports remain bound to v1 (comparability preserved); re-runs create new reports under v2
 
+
+### Flow F — Panel grading 🟢 *(added 2026-11-27)*
+1. Instructor opens Panel, adds a panel member and passes on the one-time invite link, then puts them on a group's panel
+2. The panel member opens the link, sets a password and lands on their own score sheets
+3. On a finished check: the manuscript beside the score sheet; the panel member confirms or changes each suggested level (a reason for each change), scores the presentation criteria, comments on places in the paper, and submits
+4. The instructor compares the panel's sheets with the system's suggestions and their own grades, may reopen a sheet, and records the final decision as before (Flow C)
 ---
 
 ## 5. Tech Stack (Final) — with changes from the proposal
