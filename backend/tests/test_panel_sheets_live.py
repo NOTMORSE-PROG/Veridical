@@ -352,6 +352,7 @@ async def _seed(url: str, tmp_path, settings) -> dict:
                 "q": q.id,
                 **{name: group.id for name, group in groups.items()},
                 **{f"c_{name}": crit.id for name, crit in c.items()},
+                **{name: manuscript.id for name, manuscript in manuscripts.items()},
                 "run1": run1.id,
                 "unfinished": unfinished.id,
                 "run2": run2.id,
@@ -418,9 +419,10 @@ def _post(client, ids, panelist, action, revision, run="run1"):
 
 
 def _fill_and_submit(client, ids, panelist, levels: dict[str, str]) -> dict:
-    """Open the sheet, set each named criterion's level (with a reason where
-    it differs from the proposal) and submit."""
+    """Open the sheet, accept the suggestions, set each named criterion's
+    level (with a reason where it differs from the proposal) and submit."""
     sheet = _sheet(client, ids, panelist).json()
+    sheet = _post(client, ids, panelist, "accept-all", sheet["revision"]).json()
     for name, level in levels.items():
         entry = _entries(sheet)[ids[f"c_{name}"]]
         reason = (
@@ -527,6 +529,19 @@ def test_reach_needs_an_assignment_an_active_account_and_a_finished_check(world)
     assert _reach(url, ids, "p1", "run1") is False
 
 
+def test_reach_needs_the_group_and_the_manuscript_to_share_an_instructor(world):
+    client, ids, url = world
+    assert _assign(client, ids, "gb", ["q"], instructor="b").status_code == 200
+    assert _reach(url, ids, "q", "run_b") is True
+    # A's manuscript filed under B's group must not open it to B's panel.
+    _run_sql(url, "UPDATE manuscript SET group_id = $1 WHERE id = $2", ids["gb"], ids["m1"])
+    assert _reach(url, ids, "q", "run1") is False
+    assert (
+        client.get(f"/panel/check-runs/{ids['run1']}/sheet", headers=_as(ids["q"])).status_code
+        == 404
+    )
+
+
 def test_every_panelist_route_is_not_found_without_reach(world):
     client, ids, _ = world
     _assign(client, ids, "g1", ["p1"])
@@ -604,6 +619,8 @@ def test_sheet_is_made_on_first_open_and_prefilled_from_stored_results(world):
         "confidence": "high",
     }
     assert decided["override_reason"] is None and not decided["overrides_suggestion"]
+    # Pre-filled is not confirmed: the suggestion is not the panelist's grade yet.
+    assert decided["confirmed"] is False and decided["confirmed_at"] is None
 
     # The instructor re-graded this one; the proposal is still the system's own level.
     regraded = entries[ids["c_regraded"]]
@@ -614,16 +631,18 @@ def test_sheet_is_made_on_first_open_and_prefilled_from_stored_results(world):
         assert entry["ai_level_name"] is None and entry["ai_points"] is None
         assert entry["ai_snapshot"] is None and entry["level_name"] is None, name
     assert sheet["n_empty"] == 3
+    assert sheet["n_unconfirmed"] == 2
+    assert not any(e["confirmed"] for e in entries.values())
 
     again = _sheet(client, ids, "p1").json()
     assert again["sheet_id"] == sheet["sheet_id"] and again["revision"] == 0
 
 
-def test_accept_all_fills_empty_paper_rows_only(world):
+def test_accept_all_confirms_suggested_paper_rows_only(world):
     client, ids, url = world
     _assign(client, ids, "g1", ["p1"])
     sheet = _sheet(client, ids, "p1").json()
-    # A presentation row is never filled, even if a proposal were ever stored on it.
+    # A presentation row is never touched, even if a suggestion were ever stored on it.
     _run_sql(
         url,
         "UPDATE panel_sheet_entry SET ai_level_name = 'Proficient', ai_points = 3 "
@@ -636,12 +655,47 @@ def test_accept_all_fills_empty_paper_rows_only(world):
     assert _entries(sheet)[ids["c_decided"]]["level_name"] is None
     response = _post(client, ids, "p1", "accept-all", sheet["revision"])
     assert response.status_code == 200, response.text
-    entries = _entries(response.json())
+    body = response.json()
+    entries = _entries(body)
     assert entries[ids["c_decided"]]["level_name"] == "Proficient"
+    assert entries[ids["c_decided"]]["confirmed"] is True
+    assert entries[ids["c_regraded"]]["confirmed"] is True
     assert entries[ids["c_talk"]]["level_name"] == "Exemplary"
     assert entries[ids["c_talk2"]]["level_name"] is None
+    assert entries[ids["c_talk2"]]["confirmed"] is False
     assert entries[ids["c_escalated"]]["level_name"] is None
-    assert response.json()["revision"] == sheet["revision"] + 1
+    assert body["n_unconfirmed"] == 0 and body["n_empty"] == 2
+    assert body["revision"] == sheet["revision"] + 1
+    audit = _run_sql(
+        url, "SELECT payload FROM audit_log WHERE event_type = 'panel_sheet_suggestions_accepted'"
+    )
+    assert len(audit) == 1 and '"count": 2' in audit[0]["payload"]
+    # Nothing left to accept: no second audit row, no new revision.
+    again = _post(client, ids, "p1", "accept-all", body["revision"]).json()
+    assert again["revision"] == body["revision"]
+
+
+def test_accept_all_on_a_fresh_sheet_confirms_the_prefilled_rows(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1"])
+    sheet = _sheet(client, ids, "p1").json()
+    body = _post(client, ids, "p1", "accept-all", sheet["revision"]).json()
+    entries = _entries(body)
+    assert entries[ids["c_decided"]]["confirmed"] and entries[ids["c_regraded"]]["confirmed"]
+    assert entries[ids["c_decided"]]["level_name"] == "Proficient"
+    assert body["n_unconfirmed"] == 0
+
+
+def test_choosing_the_suggested_level_confirms_that_row(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1"])
+    sheet = _sheet(client, ids, "p1").json()
+    body = _put(client, ids, "p1", "c_decided", "Proficient", sheet["revision"]).json()
+    entry = _entries(body)[ids["c_decided"]]
+    assert entry["confirmed"] and entry["override_reason"] is None
+    assert body["n_unconfirmed"] == 1
+    cleared = _put(client, ids, "p1", "c_decided", None, body["revision"]).json()
+    assert _entries(cleared)[ids["c_decided"]]["confirmed"] is False
 
 
 def test_a_changed_level_needs_a_reason_and_going_back_clears_it(world):
@@ -705,8 +759,36 @@ def test_submit_is_refused_while_rows_are_empty_and_lists_them(world):
     assert response.status_code == 422
     error = response.json()["error"]
     assert error["code"] == "panel_sheet_incomplete"
-    assert error["details"]["criterion_ids"] == [ids["c_escalated"], ids["c_talk"], ids["c_talk2"]]
+    order = ["c_decided", "c_escalated", "c_talk", "c_regraded", "c_talk2"]
+    assert error["details"]["criterion_ids"] == [ids[name] for name in order]
+    assert error["details"]["empty_criterion_ids"] == [
+        ids["c_escalated"],
+        ids["c_talk"],
+        ids["c_talk2"],
+    ]
+    assert error["details"]["unconfirmed_criterion_ids"] == [ids["c_decided"], ids["c_regraded"]]
     assert _sheet(client, ids, "p1").json()["status"] == "draft"
+
+
+def test_submit_waits_for_the_suggestions_to_be_confirmed(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1"])
+    sheet = _sheet(client, ids, "p1").json()
+    for name, level in (
+        ("escalated", "Developing"),
+        ("talk", "Proficient"),
+        ("talk2", "Exemplary"),
+    ):
+        sheet = _put(client, ids, "p1", f"c_{name}", level, sheet["revision"]).json()
+    refused = _post(client, ids, "p1", "submit", sheet["revision"])
+    assert refused.status_code == 422
+    details = refused.json()["error"]["details"]
+    assert details["empty_criterion_ids"] == []
+    assert details["unconfirmed_criterion_ids"] == [ids["c_decided"], ids["c_regraded"]]
+    sheet = _post(client, ids, "p1", "accept-all", sheet["revision"]).json()
+    submitted = _post(client, ids, "p1", "submit", sheet["revision"])
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["status"] == "submitted"
 
 
 def test_a_submitted_sheet_does_not_change(world):
@@ -776,7 +858,12 @@ def test_instructor_reopens_and_the_panelist_resubmits(world):
             "SELECT event_type FROM audit_log WHERE event_type LIKE 'panel_sheet_%' ORDER BY id",
         )
     ]
-    assert events == ["panel_sheet_submitted", "panel_sheet_reopened", "panel_sheet_submitted"]
+    assert events == [
+        "panel_sheet_suggestions_accepted",
+        "panel_sheet_submitted",
+        "panel_sheet_reopened",
+        "panel_sheet_submitted",
+    ]
 
 
 def test_each_panelist_only_ever_gets_their_own_sheet(world):
@@ -853,6 +940,8 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
     assert decided["spread"] == 2.0
     assert decided["disagreement"] is True  # 2 > 0.25 x 4
     reasons = {e["panelist_id"]: e["override_reason"] for e in decided["entries"]}
+    confirmed = {e["panelist_id"]: e["confirmed"] for e in decided["entries"]}
+    assert confirmed == {ids["p1"]: True, ids["p2"]: True, ids["p3"]: False}
     assert reasons[ids["p2"]] == "Read it differently" and reasons[ids["p1"]] is None
 
     escalated = rows[ids["c_escalated"]]
@@ -942,6 +1031,14 @@ def test_comparison_is_only_for_the_owning_instructor(world):
 # ---- the panelist's read-only review -------------------------------------------
 
 
+def _keys(value) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {k for item in value.values() for k in _keys(item)}
+    if isinstance(value, list):
+        return {k for item in value for k in _keys(item)}
+    return set()
+
+
 def test_panelist_report_is_the_share_projection_without_the_decision(world):
     client, ids, url = world
     _assign(client, ids, "g1", ["p1", "p2"])
@@ -965,22 +1062,91 @@ def test_panelist_report_is_the_share_projection_without_the_decision(world):
     response = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"]))
     assert response.status_code == 200, response.text
     text = response.text
-    body = response.json()
-    report = body["report"]
-    for absent in ("comment_count", "panel_summary", "resolution", "previous_status"):
-        assert absent not in text, absent
-    assert report["decision"] is None and report["decision_note"] is None
-    assert report["decided_at"] is None
+    keys = _keys(response.json())
+    for absent in (
+        "comment_count",
+        "panel_summary",
+        "resolution",
+        "previous_status",
+        "decision",
+        "decision_note",
+        "decided_at",
+        "composite_score",
+        "thresholds",
+        "flag_deduction",
+        "score",
+        "rating_percent",
+    ):
+        assert absent not in keys, absent
     for sentinel in (DECISION_NOTE, OTHER_COMMENT, SECRET_GROUP_LABEL, "Instructor reason"):
         assert sentinel not in text, sentinel
-    assert [s["title"] for s in report["rubric_sections"]] == ["Paper rubric", "Outcomes rubric"]
+    assert [s["title"] for s in response.json()["report"]["rubric_sections"]] == [
+        "Paper rubric",
+        "Outcomes rubric",
+    ]
 
     # Findings at exactly the share link's level.
     link = client.post(f"/check-runs/{ids['run1']}/share", json={}, headers=_as(ids["a"])).json()
     shared = client.get(f"/shared/{link['token']}/report").json()
-    assert body["flags"] == shared["flags"]
-    assert body["finding_details"] == shared["finding_details"]
-    assert [f["check_kind"] for f in body["flags"]] == ["originality_reuse"]
+    assert response.json()["finding_details"] == shared["finding_details"]
+    assert [f["id"] for f in response.json()["flags"]] == [f["id"] for f in shared["flags"]]
+    assert [f["check_kind"] for f in response.json()["flags"]] == ["originality_reuse"]
+
+
+def test_panelist_sees_none_of_the_instructors_recorded_work_before_submitting(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    _run_sql(
+        url,
+        "UPDATE flag SET overridden = true, override_reason = 'instructor dismissed it'",
+    )
+    response = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"]))
+    body = response.json()
+    assert body["withheld_until_submitted"] is True
+    # The instructor regraded this criterion to Exemplary; that is not shown.
+    assert "Exemplary" not in response.text
+    report = body["report"]
+    for field in ("status", "reason", "unresolved_high_flag_count", "levelled_rating"):
+        assert report[field] is None, field
+    for row in report["results"]:
+        assert row["outcome"] is None and row["level"] is None and row["resolved"] is None
+        assert row["decision_basis"] is None
+    for section in report["rubric_sections"]:
+        for field in ("achieved_points", "rating_basis", "meets_pass_mark", "n_decided"):
+            assert section[field] is None, field
+        assert section["max_points"] is not None
+    for flag in body["flags"]:
+        for field in ("overridden", "finding_confirmed", "confirmed_citation_source"):
+            assert flag[field] is None, field
+        assert flag["affects_readiness"] is None
+    # Evidence and the system's reasoning stay readable.
+    decided = next(r for r in report["results"] if r["criterion_id"] == ids["c_decided"])
+    assert decided["evidence"] == [{"quote": "The first page", "anchor": "p. 1"}]
+
+
+def test_after_submitting_the_panelist_sees_points_and_no_percentage(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    _run_sql(url, "UPDATE flag SET overridden = true, override_reason = 'dismissed'")
+    _fill_and_submit(
+        client, ids, "p1", {"escalated": "Developing", "talk": "Proficient", "talk2": "Exemplary"}
+    )
+    response = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"]))
+    body = response.json()
+    assert body["withheld_until_submitted"] is False
+    report = body["report"]
+    regraded = next(r for r in report["results"] if r["criterion_id"] == ids["c_regraded"])
+    assert regraded["level"]["name"] == "Exemplary" and regraded["resolved"] is True
+    assert report["status"] is not None
+    outcomes = report["rubric_sections"][1]
+    assert outcomes["achieved_points"] == 4.0 and outcomes["max_points"] == 4.0
+    assert report["levelled_rating"]["achieved_points"] == 3.0
+    assert body["flags"][0]["overridden"] is True
+    keys = _keys(body)
+    for absent in ("composite_score", "thresholds", "flag_deduction", "score", "rating_percent"):
+        assert absent not in keys, absent
+    assert not any("percent" in key for key in keys)
+    assert "%" not in response.text
 
 
 def test_panelist_reads_the_document_of_an_assigned_check(world):
@@ -994,6 +1160,55 @@ def test_panelist_reads_the_document_of_an_assigned_check(world):
     assert pdf.headers["cache-control"] == "private, no-store"
     manifest = client.get(f"/panel/check-runs/{ids['run1']}/evidence", headers=_as(ids["p1"]))
     assert manifest.status_code == 200, manifest.text
+
+
+# ---- deleted accounts ------------------------------------------------------------
+
+
+def test_a_deleted_panelists_submitted_sheet_is_kept_as_a_former_panel_member(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    sheet = _fill_and_submit(
+        client, ids, "p1", {"escalated": "Developing", "talk": "Proficient", "talk2": "Exemplary"}
+    )
+    _run_sql(url, "DELETE FROM instructor WHERE id = $1", ids["p1"])
+    rows = _run_sql(
+        url, "SELECT panelist_id, status FROM panel_sheet WHERE id = $1", sheet["sheet_id"]
+    )
+    assert [(row["panelist_id"], row["status"]) for row in rows] == [(None, "submitted")]
+    kept = _run_sql(
+        url, "SELECT count(*) AS n FROM panel_sheet_entry WHERE sheet_id = $1", sheet["sheet_id"]
+    )
+    assert kept[0]["n"] == 5
+    body = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"])).json()
+    former = [p for p in body["panelists"] if p["panelist_id"] is None]
+    assert len(former) == 1
+    assert former[0]["display_name"] == "Former panel member"
+    assert former[0]["on_panel"] is False and former[0]["state"] == "submitted"
+    decided = {r["criterion_id"]: r for r in body["sections"][0]["criteria"]}[ids["c_decided"]]
+    assert decided["n_submitted"] == 0
+    assert [e["panelist_id"] for e in decided["entries"]] == [None]
+    reopen = client.post(
+        f"/check-runs/{ids['run1']}/panel/sheets/{sheet['sheet_id']}/reopen",
+        json={"expected_revision": sheet["revision"]},
+        headers=_as(ids["a"]),
+    )
+    assert reopen.status_code == 409
+
+
+def test_an_assignment_outlives_the_instructor_who_made_it(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    gone = _run_sql(
+        url,
+        "INSERT INTO instructor (email, display_name, password_hash) "
+        "VALUES ('gone@tip.edu.ph', 'Gone', 'x') RETURNING id",
+    )[0]["id"]
+    _run_sql(url, "UPDATE panel_assignment SET assigned_by = $1", gone)
+    _run_sql(url, "DELETE FROM instructor WHERE id = $1", gone)
+    rows = _run_sql(url, "SELECT panelist_id, assigned_by FROM panel_assignment")
+    assert [(row["panelist_id"], row["assigned_by"]) for row in rows] == [(ids["p1"], None)]
+    assert _reach(url, ids, "p1", "run1") is True
 
 
 # ---- migration -----------------------------------------------------------------

@@ -3,8 +3,10 @@
 `panel_assignment` puts a panelist on a capstone group's panel.
 `panel_sheet` is one panelist's sheet for one check, and
 `panel_sheet_entry` its rows, one per levelled criterion of every rubric the
-check applied. Sheets go with their check run or their panelist's account;
-an assignment goes with its group or its panelist.
+check applied. Sheets go with their check run. When a panelist's account
+is deleted their sheets stay with no panelist, so submitted grades are kept;
+an assignment goes with its group or its panelist, and outlives the
+instructor who made it.
 
 Revision ID: 0058
 Revises: 0057
@@ -38,7 +40,7 @@ def upgrade() -> None:
         *_id_and_created(),
         sa.Column("group_id", sa.BigInteger(), nullable=False),
         sa.Column("panelist_id", sa.BigInteger(), nullable=False),
-        sa.Column("assigned_by", sa.BigInteger(), nullable=False),
+        sa.Column("assigned_by", sa.BigInteger(), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_panel_assignment")),
         sa.ForeignKeyConstraint(
             ["group_id"],
@@ -56,6 +58,7 @@ def upgrade() -> None:
             ["assigned_by"],
             ["instructor.id"],
             name=op.f("fk_panel_assignment_assigned_by_instructor"),
+            ondelete="SET NULL",
         ),
         sa.UniqueConstraint("group_id", "panelist_id", name="uq_panel_assignment_group_panelist"),
     )
@@ -66,7 +69,7 @@ def upgrade() -> None:
         "panel_sheet",
         *_id_and_created(),
         sa.Column("check_run_id", sa.BigInteger(), nullable=False),
-        sa.Column("panelist_id", sa.BigInteger(), nullable=False),
+        sa.Column("panelist_id", sa.BigInteger(), nullable=True),
         sa.Column("status", sa.String(length=20), server_default="draft", nullable=False),
         sa.Column("revision", sa.Integer(), server_default="0", nullable=False),
         sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=True),
@@ -82,7 +85,7 @@ def upgrade() -> None:
             ["panelist_id"],
             ["instructor.id"],
             name=op.f("fk_panel_sheet_panelist_id_instructor"),
-            ondelete="CASCADE",
+            ondelete="SET NULL",
         ),
         sa.UniqueConstraint("check_run_id", "panelist_id", name="uq_panel_sheet_run_panelist"),
     )
@@ -102,6 +105,7 @@ def upgrade() -> None:
         sa.Column("level_name", sa.String(length=300), nullable=True),
         sa.Column("points", sa.Numeric(10, 3), nullable=True),
         sa.Column("override_reason", sa.Text(), nullable=True),
+        sa.Column("confirmed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),

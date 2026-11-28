@@ -10,7 +10,9 @@
   "reason_too_long": "Keep the reason to {max_chars} characters.",
   "sheet_changed": "This score sheet changed since you opened it. Reload it and check your entries before saving again.",
   "sheet_submitted": "This score sheet was submitted and can no longer be changed. Ask the instructor to reopen it if a level needs correcting.",
-  "sheet_incomplete": "Choose or accept a level for every criterion before submitting. {count} still empty.",
+  "sheet_incomplete": "Confirm a level for every criterion before submitting: choose one, or accept the suggestions. {count} not confirmed yet.",
   "sheet_not_submitted": "Only a submitted score sheet can be reopened.",
-  "check_not_finished": "This check has not finished yet. Its score sheets are not available."
+  "check_not_finished": "This check has not finished yet. Its score sheets are not available.",
+  "former_panelist": "Former panel member",
+  "sheet_owner_gone": "This score sheet belongs to an account that no longer exists, so it cannot be reopened."
 }

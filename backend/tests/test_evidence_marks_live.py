@@ -31,7 +31,7 @@ async def test_a_located_excerpt_comes_back_with_its_mark_position(factory, tmp_
     )
     async with factory() as session:
         manifest = await service.get_evidence_manifest(
-            session, settings, check_run_id=run, instructor_id=owner
+            session, settings, check_run_id=run, instructor_id=owner, audience="private"
         )
     reference = next(ref for ref in manifest.references if ref.criterion_id == criterion)
     async with factory() as session:
@@ -42,6 +42,7 @@ async def test_a_located_excerpt_comes_back_with_its_mark_position(factory, tmp_
             settings,
             check_run_id=run,
             instructor_id=owner,
+            audience="private",
         )
     assert page.placement.state == "text_layer_match" and page.image_data_url
     assert len(page.marks) >= 1
@@ -57,11 +58,18 @@ async def test_a_located_excerpt_comes_back_with_its_mark_position(factory, tmp_
     async with factory() as session:
         link = await create_share_link(session, run, owner, None)
     async with factory() as session:
-        shared = await service.get_evidence_manifest(session, settings, token=link.token)
+        shared = await service.get_evidence_manifest(
+            session, settings, token=link.token, audience="public"
+        )
     shared_ref = next(ref for ref in shared.references if ref.criterion_id == criterion)
     async with factory() as session:
         shared_page = await service.get_evidence_page(
-            session, shared_ref.reference_id, shared.snapshot_id, settings, token=link.token
+            session,
+            shared_ref.reference_id,
+            shared.snapshot_id,
+            settings,
+            token=link.token,
+            audience="public",
         )
     assert len(shared_page.marks) >= 1
 

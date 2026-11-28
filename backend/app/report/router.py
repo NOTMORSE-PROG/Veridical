@@ -112,7 +112,11 @@ async def get_evidence_manifest_route(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> EvidenceManifestOut:
     return await get_evidence_manifest(
-        session, get_settings(), check_run_id=check_run_id, instructor_id=instructor.id
+        session,
+        get_settings(),
+        check_run_id=check_run_id,
+        instructor_id=instructor.id,
+        audience="private",
     )
 
 
@@ -135,6 +139,7 @@ async def get_evidence_page_route(
         settings,
         check_run_id=check_run_id,
         instructor_id=instructor.id,
+        audience="private",
     )
 
 

@@ -43,7 +43,10 @@ class PanelAssignment(Base, PkCreatedMixin):
     panelist_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("instructor.id", ondelete="CASCADE"), index=True
     )
-    assigned_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("instructor.id"))
+    # NULL once the instructor who made the assignment is deleted.
+    assigned_by: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("instructor.id", ondelete="SET NULL")
+    )
 
 
 class PanelSheet(Base, PkCreatedMixin):
@@ -55,8 +58,10 @@ class PanelSheet(Base, PkCreatedMixin):
     check_run_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("check_run.id", ondelete="CASCADE"), index=True
     )
-    panelist_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("instructor.id", ondelete="CASCADE"), index=True
+    # NULL once the panelist's account is deleted: the sheet, and a
+    # submitted grade, are kept and shown as a former panel member's.
+    panelist_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("instructor.id", ondelete="SET NULL"), index=True
     )
     status: Mapped[PanelSheetStatus] = mapped_column(
         Enum(PanelSheetStatus, native_enum=False, length=20),
@@ -99,4 +104,8 @@ class PanelSheetEntry(Base, PkCreatedMixin):
     # Required whenever `level_name` differs from the proposal. People's own
     # words: never copied into audit payloads or logs.
     override_reason: Mapped[str | None] = mapped_column(Text)
+    # When the panelist confirmed this row's level: by choosing a level, or
+    # by accepting the suggestions. A pre-filled row starts unconfirmed, so a
+    # suggestion never counts as the panelist's grade until they say so.
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

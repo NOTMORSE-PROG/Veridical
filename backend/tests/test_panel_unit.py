@@ -88,3 +88,18 @@ def test_after_an_instructor_regrade_the_systems_own_level_is_still_proposed():
     }
     assert ai_proposal(escalated_then_set, "passed", SCALE) is None
     assert instructor_level({"level": _stored("Exemplary")}, SCALE) is None
+
+
+def test_evidence_callers_must_name_the_audience_and_a_link_only_gets_public():
+    import inspect
+
+    import pytest
+
+    from app.report import evidence_service
+
+    for builder in (evidence_service.get_evidence_manifest, evidence_service.get_evidence_page):
+        assert inspect.signature(builder).parameters["audience"].default is inspect.Parameter.empty
+    with pytest.raises(ValueError):
+        evidence_service._check_audience("link-token", "private")
+    evidence_service._check_audience("link-token", "public")
+    evidence_service._check_audience(None, "private")

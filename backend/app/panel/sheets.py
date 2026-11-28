@@ -1,11 +1,14 @@
 """A panelist's score sheet for one check (V-103, D-039).
 
 The sheet is made the first time the panelist opens it, pre-filled from the
-stored grading results. Every row stays the panelist's to confirm: accepting
-a proposal, changing it with a reason, or choosing a level where there is
-none. Only the panelist submits, and a submitted sheet changes only after
-the instructor reopens it (ground rule 1). Every change carries the revision
-the panelist loaded, so two tabs cannot overwrite each other unseen.
+stored grading results so the suggestion is in view. A pre-filled row is not
+the panelist's grade until they confirm it: by choosing a level (the
+suggested one or another, with a reason), or by accepting the suggestions
+in one recorded action. Rows with no suggestion need a chosen level. Submit
+waits for every row to be confirmed. Only the panelist submits, and a
+submitted sheet changes only after the instructor reopens it (ground rule
+1). Every change carries the revision the panelist loaded, so two tabs
+cannot overwrite each other unseen.
 """
 
 from datetime import UTC, datetime
@@ -43,6 +46,10 @@ def _float(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
 
+def _awaiting_confirmation(entry: PanelSheetEntry) -> bool:
+    return entry.level_name is not None and entry.confirmed_at is None
+
+
 async def _entries(session: AsyncSession, sheet_id: int) -> dict[int, PanelSheetEntry]:
     rows = await session.scalars(
         select(PanelSheetEntry)
@@ -75,6 +82,8 @@ def sheet_out(
                     level_name=entry.level_name,
                     points=_float(entry.points),
                     override_reason=entry.override_reason,
+                    confirmed=entry.confirmed_at is not None,
+                    confirmed_at=entry.confirmed_at,
                     overrides_suggestion=entry.ai_level_name is not None
                     and entry.level_name is not None
                     and entry.level_name != entry.ai_level_name,
@@ -91,6 +100,7 @@ def sheet_out(
                 max_points=float(part.max_points),
                 total_points=float(sum((e.points or Decimal(0) for e in own), Decimal(0))),
                 n_empty=sum(1 for e in own if e.level_name is None),
+                n_unconfirmed=sum(1 for e in own if _awaiting_confirmation(e)),
                 entries=rows,
             )
         )
@@ -105,6 +115,7 @@ def sheet_out(
         editable=sheet.status != PanelSheetStatus.submitted,
         n_entries=len(entries),
         n_empty=n_empty,
+        n_unconfirmed=sum(1 for entry in entries.values() if _awaiting_confirmation(entry)),
         sections=sections,
     )
 
@@ -133,8 +144,8 @@ async def _create_entries(
                     ai_level_name=proposal.level_name if proposal else None,
                     ai_points=proposal.points if proposal else None,
                     ai_snapshot=proposal.snapshot if proposal else None,
-                    # The proposal is pre-filled as the panelist's level; it
-                    # still counts as theirs only once they submit the sheet.
+                    # Shown pre-filled, and unconfirmed (confirmed_at NULL)
+                    # until the panelist confirms it.
                     level_name=proposal.level_name if proposal else None,
                     points=proposal.points if proposal else None,
                 )
@@ -241,8 +252,12 @@ async def set_entry(
                     ),
                     "override_reason",
                 )
+    now = datetime.now(UTC)
     entry.level_name, entry.points, entry.override_reason = level_name, points, reason
-    entry.updated_at = datetime.now(UTC)
+    # Choosing a level, the suggested one included, is the panelist's own
+    # confirmation of it; emptying the row takes the confirmation away.
+    entry.confirmed_at = now if level_name is not None else None
+    entry.updated_at = now
     sheet.revision += 1
     if reason is not None and level_name != previous:
         await write_audit_event(
@@ -267,24 +282,33 @@ async def accept_all(
     expected_revision: int,
     settings: Settings,
 ) -> PanelSheetOut:
-    """Fill every still-empty paper row that has a proposal with it. A row
-    the panelist already chose is left alone, and presentation rows are
-    never filled: the system did not see the defense."""
+    """The panelist's one action for "I accept the suggestions": every paper
+    row with a suggestion that the panelist has not confirmed yet is set to
+    the suggestion and confirmed. Rows they already confirmed are left
+    alone, and presentation rows are never touched: the system did not see
+    the defense. Recorded in the audit with the number of rows."""
     sheet = await _editable_sheet(session, panelist_id, check_run_id, expected_revision)
     now = datetime.now(UTC)
-    changed = 0
+    accepted = 0
     for entry in (await _entries(session, sheet.id)).values():
         if (
             entry.scope == CriterionScope.paper
-            and entry.level_name is None
             and entry.ai_level_name is not None
+            and entry.confirmed_at is None
         ):
             entry.level_name, entry.points = entry.ai_level_name, entry.ai_points
             entry.override_reason = None
+            entry.confirmed_at = now
             entry.updated_at = now
-            changed += 1
-    if changed:
+            accepted += 1
+    if accepted:
         sheet.revision += 1
+        await write_audit_event(
+            session,
+            event_type="panel_sheet_suggestions_accepted",
+            check_run_id=check_run_id,
+            payload={"sheet_id": sheet.id, "panelist_id": panelist_id, "count": accepted},
+        )
     return await _finish(session, sheet, check_run_id, settings)
 
 
@@ -297,14 +321,16 @@ async def submit_sheet(
 ) -> PanelSheetOut:
     sheet = await _editable_sheet(session, panelist_id, check_run_id, expected_revision)
     entries = await _entries(session, sheet.id)
-    empty = sorted(
-        (entry for entry in entries.values() if entry.level_name is None),
-        key=lambda entry: (entry.rubric_position, entry.id),
-    )
-    if empty:
+    ordered = sorted(entries.values(), key=lambda entry: (entry.rubric_position, entry.id))
+    pending = [entry.criterion_id for entry in ordered if entry.confirmed_at is None]
+    if pending:
         raise PanelSheetIncompleteError(
-            panel_wording()["sheet_incomplete"].format(count=len(empty)),
-            [entry.criterion_id for entry in empty],
+            panel_wording()["sheet_incomplete"].format(count=len(pending)),
+            pending,
+            empty_criterion_ids=[e.criterion_id for e in ordered if e.level_name is None],
+            unconfirmed_criterion_ids=[
+                e.criterion_id for e in ordered if _awaiting_confirmation(e)
+            ],
         )
     sheet.status = PanelSheetStatus.submitted
     sheet.submitted_at = datetime.now(UTC)

@@ -300,14 +300,27 @@ class PanelEntryInvalidError(VeridicalError):
 
 
 class PanelSheetIncompleteError(VeridicalError):
-    """Submitting waits until every row has a level the panelist chose or
-    accepted. `details.criterion_ids` lists the empty rows."""
+    """Submitting waits until the panelist has confirmed every row.
+    `details.criterion_ids` lists every row not confirmed yet, split into
+    rows with no level (`empty_criterion_ids`) and pre-filled suggestions
+    not confirmed yet (`unconfirmed_criterion_ids`)."""
 
     code = "panel_sheet_incomplete"
 
-    def __init__(self, message: str, criterion_ids: list[int]) -> None:
+    def __init__(
+        self,
+        message: str,
+        criterion_ids: list[int],
+        *,
+        empty_criterion_ids: list[int],
+        unconfirmed_criterion_ids: list[int],
+    ) -> None:
         super().__init__(message)
-        self.details = {"criterion_ids": criterion_ids}
+        self.details = {
+            "criterion_ids": criterion_ids,
+            "empty_criterion_ids": empty_criterion_ids,
+            "unconfirmed_criterion_ids": unconfirmed_criterion_ids,
+        }
 
 
 class PanelSheetChangedError(ConflictError):

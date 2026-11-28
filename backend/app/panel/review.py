@@ -4,20 +4,25 @@ Every function first asks `resolve_assigned_run`, then calls the
 instructor's own builder with the owning instructor's id. Nothing here
 assembles a report or reads a document itself.
 
-The report is the share link's projection (`app.share.service`), with the
-instructor's decision taken out: it never carried the comment count, the
-instructor's private reasoning or any panel data. Findings and evidence are
+The report is cut from the share link's projection (`app.share.service`)
+by `app.panel.report_view`: no decision, no comment count, no private
+reasoning, no panel data, and the instructor's recorded work withheld until
+the panelist's own sheet is submitted. Findings and evidence are
 at the share-link level too. The Library and the reuse exploration list are
 not offered to panelists at all.
 """
 
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.models.enums import PanelSheetStatus
+from app.models.panel import PanelSheet
 from app.models.run import CheckRun
 from app.panel.reach import resolve_assigned_run
+from app.panel.report_view import panelist_flag, panelist_report_view
 from app.panel.sheet_schemas import PanelistReportOut
 from app.report.evidence_service import (
     EvidenceManifestOut,
@@ -43,21 +48,29 @@ async def panelist_report(
 ) -> PanelistReportOut:
     owner_id = await resolve_assigned_run(session, panelist_id, check_run_id)
     report = await get_report(session, check_run_id, owner_id)
+    # The share projection already has no comment count, no private
+    # reasoning and no panel data. The decision is dropped by the view,
+    # which names its fields; the instructor's recorded work is withheld
+    # until this panelist's own sheet is submitted.
     public = public_report(report).model_copy(
         update={
             "subject": report.subject,
             "integrity_modules": public_modules(report.integrity_modules),
-            # The final decision is the instructor's (D-039); a panelist
-            # neither records nor reads it.
-            "decision": None,
-            "decided_at": None,
-            "decision_note": None,
         }
     )
+    status = await session.scalar(
+        select(PanelSheet.status).where(
+            PanelSheet.check_run_id == check_run_id, PanelSheet.panelist_id == panelist_id
+        )
+    )
+    submitted = status == PanelSheetStatus.submitted
     run = await session.get(CheckRun, check_run_id)
     return PanelistReportOut(
-        report=public,
-        flags=await flags_for_check_run(session, check_run_id),
+        withheld_until_submitted=not submitted,
+        report=panelist_report_view(public, submitted),
+        flags=[
+            panelist_flag(flag, submitted) for flag in await flags_for_check_run(session, run.id)
+        ],
         finding_details=await public_finding_details(session, run, report.assessment_revision or 0),
     )
 

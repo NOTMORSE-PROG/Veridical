@@ -77,29 +77,38 @@ def reaches(total: Fraction, max_points: Decimal, pass_mark: Decimal) -> bool | 
     return total * 100 >= Fraction(str(pass_mark)) * possible
 
 
+@dataclass(frozen=True)
+class Seat:
+    """One person listed on the comparison: on the panel now, or the author
+    of a sheet. `panelist_id` is None once that account was deleted."""
+
+    panelist_id: int | None
+    display_name: str
+    on_panel: bool
+    sheet: PanelSheet | None
+
+    @property
+    def counted(self) -> bool:
+        return (
+            self.on_panel
+            and self.sheet is not None
+            and self.sheet.status == PanelSheetStatus.submitted
+        )
+
+
 @dataclass
 class PanelState:
     group: Group | None
     parts: list[SheetPart]
-    # Everyone listed: on the panel now, or the author of a sheet.
-    people: dict[int, Instructor]
-    on_panel: set[int]
-    sheets: dict[int, PanelSheet]  # by panelist id
+    seats: list[Seat]
     entries: dict[int, dict[int, PanelSheetEntry]]  # sheet id -> criterion id -> entry
 
     def counted(self) -> list[PanelSheet]:
-        return [
-            sheet
-            for panelist_id, sheet in self.sheets.items()
-            if panelist_id in self.on_panel and sheet.status == PanelSheetStatus.submitted
-        ]
+        return [seat.sheet for seat in self.seats if seat.counted]
 
     def everyone_submitted(self) -> bool:
-        return bool(self.on_panel) and all(
-            self.sheets.get(pid) is not None
-            and self.sheets[pid].status == PanelSheetStatus.submitted
-            for pid in self.on_panel
-        )
+        on_panel = [seat for seat in self.seats if seat.on_panel]
+        return bool(on_panel) and all(seat.counted for seat in on_panel)
 
 
 async def load_panel_state(
@@ -117,32 +126,48 @@ async def load_panel_state(
             people[account.id] = account
             if account.deactivated_at is None:
                 on_panel.add(account.id)
-    sheets: dict[int, PanelSheet] = {}
+    by_panelist: dict[int, PanelSheet] = {}
+    orphans: list[PanelSheet] = []
     for sheet, account in await session.execute(
         select(PanelSheet, Instructor)
-        .join(Instructor, Instructor.id == PanelSheet.panelist_id)
+        .outerjoin(Instructor, Instructor.id == PanelSheet.panelist_id)
         .where(PanelSheet.check_run_id == check_run.id)
+        .order_by(PanelSheet.id)
         .execution_options(populate_existing=True)
     ):
-        sheets[account.id] = sheet
-        people[account.id] = account
-    entries: dict[int, dict[int, PanelSheetEntry]] = {sheet.id: {} for sheet in sheets.values()}
-    if sheets:
+        if account is None:
+            orphans.append(sheet)
+        else:
+            by_panelist[account.id] = sheet
+            people[account.id] = account
+    seats = [
+        Seat(account.id, account.display_name, account.id in on_panel, by_panelist.get(account.id))
+        for account in sorted(people.values(), key=lambda a: (a.display_name, a.id))
+    ]
+    former = panel_wording()["former_panelist"]
+    seats += [Seat(None, former, False, sheet) for sheet in orphans]
+    sheet_ids = [seat.sheet.id for seat in seats if seat.sheet is not None]
+    entries: dict[int, dict[int, PanelSheetEntry]] = {sheet_id: {} for sheet_id in sheet_ids}
+    if sheet_ids:
         for entry in await session.scalars(
-            select(PanelSheetEntry).where(PanelSheetEntry.sheet_id.in_(list(entries)))
+            select(PanelSheetEntry).where(PanelSheetEntry.sheet_id.in_(sheet_ids))
         ):
             entries[entry.sheet_id][entry.criterion_id] = entry
     parts = await sheet_layout(session, check_run, settings)
-    return PanelState(group, parts, people, on_panel, sheets, entries)
+    return PanelState(group, parts, seats, entries)
 
 
 def _section_totals(
     state: PanelState, part: SheetPart
 ) -> tuple[list[ComparisonTotalOut], dict[int, Fraction]]:
+    """Each sheet's points on one rubric, and the totals that count toward
+    the panel mean, keyed by sheet id."""
     totals = []
     counted_totals: dict[int, Fraction] = {}
-    counted_ids = {sheet.id for sheet in state.counted()}
-    for panelist_id, sheet in state.sheets.items():
+    for seat in state.seats:
+        sheet = seat.sheet
+        if sheet is None:
+            continue
         rows = [state.entries[sheet.id].get(row.criterion.id) for row in part.rows]
         filled = [entry for entry in rows if entry is not None and entry.points is not None]
         total = sum((Fraction(str(entry.points)) for entry in filled), Fraction(0))
@@ -150,7 +175,7 @@ def _section_totals(
         submitted = sheet.status == PanelSheetStatus.submitted
         totals.append(
             ComparisonTotalOut(
-                panelist_id=panelist_id,
+                panelist_id=seat.panelist_id,
                 sheet_id=sheet.id,
                 state=sheet.status.value,
                 total_points=float(total),
@@ -161,8 +186,8 @@ def _section_totals(
                 else None,
             )
         )
-        if sheet.id in counted_ids:
-            counted_totals[panelist_id] = total
+        if seat.counted:
+            counted_totals[sheet.id] = total
     return totals, counted_totals
 
 
@@ -194,7 +219,6 @@ async def panel_comparison(
     results = await stored_results(session, run.id)
     counted = state.counted()
     decimals = settings.panel_mean_decimals
-    order = sorted(state.people.values(), key=lambda account: (account.display_name, account.id))
     sections = []
     for part in state.parts:
         criteria = []
@@ -208,19 +232,20 @@ async def panel_comparison(
             )
             own = instructor_level(detail, row.scale)
             entries = []
-            for account in order:
-                sheet = state.sheets.get(account.id)
+            for seat in state.seats:
+                sheet = seat.sheet
                 entry = state.entries[sheet.id].get(row.criterion.id) if sheet else None
                 if sheet is None or entry is None:
                     continue
                 entries.append(
                     ComparisonEntryOut(
-                        panelist_id=account.id,
+                        panelist_id=seat.panelist_id,
                         sheet_id=sheet.id,
                         state=sheet.status.value,
                         level_name=entry.level_name,
                         points=float(entry.points) if entry.points is not None else None,
                         override_reason=entry.override_reason,
+                        confirmed=entry.confirmed_at is not None,
                     )
                 )
             summary = summarize(
@@ -250,7 +275,7 @@ async def panel_comparison(
                     entries=entries,
                     n_submitted=summary.n,
                     mean_points=rounded(summary.mean, decimals),
-                    spread=float(summary.spread) if summary.spread is not None else None,
+                    spread=rounded(summary.spread, decimals),
                     disagreement=summary.disagreement,
                 )
             )
@@ -278,19 +303,15 @@ async def panel_comparison(
         disagreement_spread_fraction=settings.panel_disagreement_spread_fraction,
         panelists=[
             ComparisonPanelistOut(
-                panelist_id=account.id,
-                display_name=account.display_name,
-                on_panel=account.id in state.on_panel,
-                sheet_id=state.sheets[account.id].id if account.id in state.sheets else None,
-                state=state.sheets[account.id].status.value
-                if account.id in state.sheets
-                else "not_started",
-                revision=state.sheets[account.id].revision if account.id in state.sheets else None,
-                submitted_at=state.sheets[account.id].submitted_at
-                if account.id in state.sheets
-                else None,
+                panelist_id=seat.panelist_id,
+                display_name=seat.display_name,
+                on_panel=seat.on_panel,
+                sheet_id=seat.sheet.id if seat.sheet else None,
+                state=seat.sheet.status.value if seat.sheet else "not_started",
+                revision=seat.sheet.revision if seat.sheet else None,
+                submitted_at=seat.sheet.submitted_at if seat.sheet else None,
             )
-            for account in order
+            for seat in state.seats
         ],
         sections=sections,
     )
@@ -319,6 +340,8 @@ async def reopen_sheet(
         raise PanelSheetChangedError(wording["sheet_changed"], sheet.revision)
     if sheet.status != PanelSheetStatus.submitted:
         raise ConflictError(wording["sheet_not_submitted"])
+    if sheet.panelist_id is None:
+        raise ConflictError(wording["sheet_owner_gone"])
     sheet.status = PanelSheetStatus.reopened
     sheet.reopened_at = datetime.now(UTC)
     sheet.submitted_at = None
@@ -359,9 +382,9 @@ async def panel_summary_for_run(
     """The report's line about the panel, or None when the group has no
     panel and no sheet exists for this check."""
     state = await load_panel_state(session, check_run, manuscript, settings)
-    if not state.on_panel and not state.sheets:
+    if not state.seats:
         return None
-    on_panel_sheets = [sheet for pid, sheet in state.sheets.items() if pid in state.on_panel]
+    on_panel_sheets = [seat.sheet for seat in state.seats if seat.on_panel and seat.sheet]
     sections = []
     for part in state.parts:
         _, counted_totals = _section_totals(state, part)
@@ -378,7 +401,7 @@ async def panel_summary_for_run(
             )
         )
     return PanelSummaryOut(
-        assigned=len(state.on_panel),
+        assigned=sum(1 for seat in state.seats if seat.on_panel),
         submitted=sum(1 for s in on_panel_sheets if s.status == PanelSheetStatus.submitted),
         drafts=sum(1 for s in on_panel_sheets if s.status != PanelSheetStatus.submitted),
         sections=sections,
