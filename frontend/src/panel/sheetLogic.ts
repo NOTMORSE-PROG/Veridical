@@ -68,36 +68,57 @@ function firstWhere(sheet: PanelSheetOut, test: (entry: SheetEntryOut) => boolea
   return null;
 }
 
-/** Why the sheet cannot be submitted yet: the first reason that applies. */
-export function blockingReason(sheet: PanelSheetOut, pending: ReadonlyMap<number, PendingChange>, unsaved: boolean): BlockingReason | null {
+function count(n: number, one: string, many: string): string {
+  return n === 1 ? `1 ${one}` : `${n} ${many}`;
+}
+
+/**
+ * Every reason the sheet cannot be submitted yet, each with how many rows it
+ * covers and the first of them, so nothing that still needs the panelist is
+ * hidden behind another reason. Empty paper rows, unconfirmed suggestions
+ * and empty presentation rows are named separately.
+ */
+export function blockingReasons(sheet: PanelSheetOut, pending: ReadonlyMap<number, PendingChange>, unsaved: boolean): BlockingReason[] {
   const progress = sheetProgress(sheet, pending);
-  if (progress.total === 0) return { text: "This score sheet has no criteria with levels to score.", criterionId: null };
-  if (unsaved) return { text: "Some changes are not saved yet.", criterionId: null };
+  if (progress.total === 0) return [{ text: "This score sheet has no criteria with levels to score.", criterionId: null }];
+  const reasons: BlockingReason[] = [];
+  if (unsaved) reasons.push({ text: "Some changes are not saved yet.", criterionId: null });
   if (progress.needReason > 0) {
-    return {
-      text: progress.needReason === 1 ? "1 changed level needs a reason." : `${progress.needReason} changed levels need a reason.`,
+    reasons.push({
+      text: `${count(progress.needReason, "changed level needs", "changed levels need")} a reason.`,
       criterionId: firstWhere(sheet, (entry) => pending.has(entry.criterion_id)),
-    };
-  }
-  if (progress.presentationEmpty > 0) {
-    return {
-      text: progress.presentationEmpty === 1 ? "1 presentation criterion still needs a score." : `${progress.presentationEmpty} presentation criteria still need a score.`,
-      criterionId: firstWhere(sheet, (entry) => entry.scope === "presentation" && entry.level_name === null),
-    };
+    });
   }
   if (progress.otherEmpty > 0) {
-    return {
-      text: progress.otherEmpty === 1 ? "1 criterion still needs a score." : `${progress.otherEmpty} criteria still need a score.`,
-      criterionId: firstWhere(sheet, (entry) => entry.level_name === null),
-    };
+    reasons.push({
+      text: `${count(progress.otherEmpty, "paper criterion still needs", "paper criteria still need")} your score.`,
+      criterionId: firstWhere(sheet, (entry) => entry.scope !== "presentation" && entry.level_name === null && !pending.has(entry.criterion_id)),
+    });
   }
   if (progress.unconfirmed > 0) {
-    return {
-      text: progress.unconfirmed === 1 ? "1 suggestion is not confirmed yet." : `${progress.unconfirmed} suggestions are not confirmed yet.`,
-      criterionId: firstWhere(sheet, (entry) => entry.level_name !== null && !entry.confirmed),
-    };
+    reasons.push({
+      text: `${count(progress.unconfirmed, "suggestion is", "suggestions are")} not confirmed yet.`,
+      criterionId: firstWhere(sheet, (entry) => entry.level_name !== null && !entry.confirmed && !pending.has(entry.criterion_id)),
+    });
   }
-  return null;
+  if (progress.presentationEmpty > 0) {
+    reasons.push({
+      text: `${count(progress.presentationEmpty, "presentation criterion still needs", "presentation criteria still need")} a score.`,
+      criterionId: firstWhere(sheet, (entry) => entry.scope === "presentation" && entry.level_name === null && !pending.has(entry.criterion_id)),
+    });
+  }
+  return reasons;
+}
+
+/** The first reason that applies, or null when the sheet can be submitted. */
+export function blockingReason(sheet: PanelSheetOut, pending: ReadonlyMap<number, PendingChange>, unsaved: boolean): BlockingReason | null {
+  return blockingReasons(sheet, pending, unsaved)[0] ?? null;
+}
+
+/** The panelist's own points in a section: only rows they confirmed. A
+ * pre-filled suggestion is not theirs until they keep it. */
+export function confirmedPoints(entries: readonly SheetEntryOut[], pending: ReadonlyMap<number, PendingChange>): number {
+  return entries.reduce((sum, entry) => sum + (entry.confirmed && entry.points !== null && !pending.has(entry.criterion_id) ? entry.points : 0), 0);
 }
 
 /** The counts the submit dialog states. */
@@ -110,14 +131,17 @@ export function submitSummary(sheet: PanelSheetOut): { kept: number; changed: nu
   };
 }
 
-/** The progress sentence at the top of the sheet. */
+/** The progress sentence at the top of the sheet: how many are scored, then
+ * each kind of row that still needs the panelist. */
 export function progressSentence(progress: SheetProgress): string {
   if (progress.allPresentation) {
     return `All ${progress.total} criteria are presentation criteria. ${progress.scored} of ${progress.total} scored.`;
   }
-  const base = `${progress.scored} of ${progress.total} scored.`;
-  if (progress.presentationEmpty === 0) return base;
-  return `${base} ${progress.presentationEmpty === 1 ? "1 presentation criterion needs" : `${progress.presentationEmpty} presentation criteria need`} your score.`;
+  const parts = [`${progress.scored} of ${progress.total} scored.`];
+  if (progress.otherEmpty > 0) parts.push(`${count(progress.otherEmpty, "paper criterion needs", "paper criteria need")} your score.`);
+  if (progress.unconfirmed > 0) parts.push(`${count(progress.unconfirmed, "suggestion is", "suggestions are")} not confirmed yet.`);
+  if (progress.presentationEmpty > 0) parts.push(`${count(progress.presentationEmpty, "presentation criterion needs", "presentation criteria need")} your score.`);
+  return parts.join(" ");
 }
 
 /** The row's own words for where it stands. */
