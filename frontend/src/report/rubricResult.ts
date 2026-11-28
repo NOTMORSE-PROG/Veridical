@@ -3,6 +3,7 @@
 // most, and a partial sum states nothing.
 import type { RubricSection } from "../api/types";
 import type { SignalIconName } from "../ui/icons";
+import { RESULT_AFTER_CONFIRMATION, RESULT_AFTER_CONFIRMATION_SHORT } from "../rubric/rubricCopy";
 
 export const RUBRIC_POINTS_SEPARATION = "These are each rubric's own points. They are separate from the readiness band.";
 
@@ -36,5 +37,5 @@ export function rubricResult(section: RubricSection): ResultWords {
   if (section.provisional_meets_pass_mark === false) {
     return { short: "Suggested: would be below", long: "Suggested only: would be below the pass mark once confirmed", icon: "info" };
   }
-  return { short: "Not stated yet", long: "Not stated until the grades are confirmed", icon: "clock" };
+  return { short: RESULT_AFTER_CONFIRMATION_SHORT, long: RESULT_AFTER_CONFIRMATION, icon: "clock" };
 }

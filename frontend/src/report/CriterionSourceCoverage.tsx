@@ -33,7 +33,7 @@ function nativeCoverage(value: Coverage, sourceAction: (anchor: string, slot: nu
     {state === "not_recorded" ? "This saved assessment does not confirm whether equations were checked." : "The saved record could not confirm whether equations were checked."}{" "}
     It is unknown whether the manuscript contains equations or how many.</p>;
   const total = value.n_native_equations_unassessed!;
-  if (total === 0) return <p className="signal-field-hint">The saved main-document-body inventory recorded no native Word equations.</p>;
+  if (total === 0) return <p className="signal-field-hint">No Word equations were found in the main text of the manuscript.</p>;
   const unlocated = value.n_native_equations_unlocated!;
   return <div className="signal-attached-flow">
     <p><strong>Source content omitted.</strong> The saved assessment input omitted {total} native Word equation {total === 1 ? "occurrence" : "occurrences"}.

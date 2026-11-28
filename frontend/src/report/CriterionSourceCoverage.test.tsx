@@ -24,7 +24,7 @@ it.each(["not_recorded", "unavailable"] as const)("does not invent a Word source
 });
 it("keeps a measured zero quiet and distinct from non-applicable coverage", () => {
   show(zero);
-  expect(screen.getByText("The saved main-document-body inventory recorded no native Word equations.")).toBeVisible();
+  expect(screen.getByText("No Word equations were found in the main text of the manuscript.")).toBeVisible();
   expect(screen.queryByText(/Source content omitted/)).not.toBeInTheDocument();
   const notApplicable: Coverage = { ...zero, native_math_inventory_state: "not_applicable",
     native_math_inventory_scope: null, n_native_equations_unlocated: null };

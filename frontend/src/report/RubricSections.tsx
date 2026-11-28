@@ -9,7 +9,7 @@ import { ActionLink } from "../ui/ActionLink";
 import { MeterBar } from "../ui/MeterBar";
 import { Panel } from "../ui/Panel";
 import { StatusChip } from "../ui/StatusChip";
-import { formatPercent, formatPoints, kindLabel } from "../rubric/rubricFacts";
+import { formatPoints, kindLabel, outOf100, passMarkText } from "../rubric/rubricFacts";
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { workspaceStepPath } from "./reviewStep";
 import { RUBRIC_POINTS_SEPARATION, rubricResult } from "./rubricResult";
@@ -45,9 +45,9 @@ export function ScoreSummary({ section }: { section: RubricSection }) {
             <dd className="signal-score-summary__score">{formatPoints(section.achieved_points!)} of {formatPoints(section.max_points!)}</dd>
           </div>
           {section.rating_percent !== null && (
-            <div><dt>Rating</dt><dd>{formatPercent(section.rating_percent)}</dd></div>
+            <div><dt>Rating</dt><dd>{outOf100(section.rating_percent)}</dd></div>
           )}
-          <div><dt>Pass mark</dt><dd>{formatPercent(section.pass_mark)}</dd></div>
+          <div><dt>Pass mark</dt><dd>{passMarkText(section.pass_mark, section.max_points).replace(/^Pass mark: /, "")}</dd></div>
           <div><dt>Result</dt><dd><StatusChip icon={result.icon}>{result.long}</StatusChip></dd></div>
         </dl>
       ) : (
@@ -94,7 +94,7 @@ export function RubricPointsPanel({ sections, headingLevel = 2 }: { sections: re
                   ? `${section.rating_basis === "automatic" ? "Suggested " : ""}${formatPoints(section.achieved_points!)} of ${formatPoints(section.max_points!)} points`
                   : "No points scale"}
               </span>
-              {hasScale && <span>Pass mark {formatPercent(section.pass_mark)}</span>}
+              {hasScale && <span>{passMarkText(section.pass_mark, section.max_points)}</span>}
               {hasScale && <StatusChip icon={result.icon}>{result.short}</StatusChip>}
             </li>
           );

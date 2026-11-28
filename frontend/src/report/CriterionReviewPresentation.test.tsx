@@ -25,7 +25,7 @@ describe("instructor assessment interpretation", () => {
     expect(screen.getByText("The separate evidence review did not finish.")).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Show the grading passes/ }));
     expect(screen.getByText("The separate evidence review did not finish.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Accept AI suggestion/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Accept the suggest/ })).not.toBeInTheDocument();
   });
   it("does not turn one suggestion and one missing answer into disagreement", async () => {
     await show(record());
