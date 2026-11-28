@@ -6,7 +6,6 @@
 // destination.
 import { type FocusEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
-import type { QuotaStatus } from "../api/types";
 import { useQuota } from "../api/useQuota";
 import { useLogout, useMe } from "../auth/useAuth";
 import {
@@ -29,6 +28,7 @@ import { CountBadge } from "../ui/StatusChip";
 import { cx } from "../ui/cx";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { BackgroundUploadsProvider } from "../upload/BackgroundUploads";
+import { QUOTA_COPY, quotaCapacity } from "./quotaCapacity";
 
 export type SideNavMode = "expanded" | "rail" | "drawer";
 
@@ -43,9 +43,8 @@ const SHELL_COPY = {
   testMode: "Test mode",
   testModeDetail: "AI responses are fixtures.",
   testModeShort: "Test",
-  quotaLabel: "AI requests today",
+  quotaLabel: QUOTA_COPY.label,
   quotaShort: "AI",
-  budgetReached: "No AI requests left today",
   needsYou: (count: number) => count === 1 ? "1 needs you" : `${count.toLocaleString()} need you`,
 } as const;
 
@@ -77,44 +76,6 @@ function writeCollapsed(collapsed: boolean) {
   }
 }
 
-interface Capacity {
-  // What a person reads in the status block.
-  text: string;
-  // The full sentence for assistive technology, where the short text alone
-  // would overstate what is known.
-  sentence?: string;
-  // Present only when a real proportion can be drawn.
-  meter?: { value: number; max: number };
-  reached?: boolean;
-  tooltip?: string;
-}
-
-// The local budget is a record of requests this workspace made. It never
-// claims that the provider will accept the next one.
-function capacity(quota: QuotaStatus | undefined, isPending: boolean, isError: boolean): Capacity {
-  if (isPending) return { text: "Loading local AI budget..." };
-  if (isError || !quota) return { text: "Local AI budget unavailable" };
-  if (quota.key_state === "unavailable") {
-    return { text: "AI setup unavailable", sentence: "AI setup unavailable. Saved local budget records are available in Settings." };
-  }
-  if (quota.key_state !== "configured") {
-    return { text: "AI setup status unknown", sentence: "AI setup status unknown. Local budget records do not establish whether AI requests can run." };
-  }
-  if (!Number.isFinite(quota.calls_remaining)) return { text: "Local AI budget unavailable" };
-  const remaining = Math.max(0, quota.calls_remaining);
-  const limit = Number.isFinite(quota.daily_limit) && quota.daily_limit > 0 ? quota.daily_limit : undefined;
-  const sentence = `Local AI request budget: ${remaining} remaining. AI configuration was found. Provider access and allowance have not been verified here.`;
-  if (remaining === 0) return { text: SHELL_COPY.budgetReached, sentence, reached: true, meter: limit ? { value: 0, max: limit } : undefined };
-  return {
-    text: limit ? `${remaining.toLocaleString()} of ${limit.toLocaleString()} left` : `${remaining.toLocaleString()} left`,
-    sentence,
-    meter: limit ? { value: remaining, max: limit } : undefined,
-    tooltip: limit
-      ? `${remaining.toLocaleString()} of ${limit.toLocaleString()} AI requests left today`
-      : `${remaining.toLocaleString()} AI requests left today`,
-  };
-}
-
 function TestModeChip({ variant }: { variant: "full" | "rail" | "bar" }) {
   if (variant === "rail") {
     return (
@@ -142,7 +103,7 @@ function StatusBlock({ mode }: { mode: SideNavMode }) {
   if (quota?.mode === "fake") {
     return <div className="signal-sidenav__status"><TestModeChip variant={rail ? "rail" : "full"} /></div>;
   }
-  const state = capacity(quota, isPending, isError);
+  const state = quotaCapacity(quota, isPending, isError);
   if (rail) {
     return (
       <div className="signal-sidenav__status">

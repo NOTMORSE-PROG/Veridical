@@ -26,6 +26,7 @@ import { SignalLibraryAddPage } from "./library/SignalLibraryAdd";
 import { LandingRoute } from "./pages/Landing";
 import { DashboardPage } from "./pages/Dashboard";
 import { NotFoundPage } from "./pages/NotFound";
+import { OverviewPage } from "./overview/Overview";
 import { SignInPage } from "./pages/SignIn";
 import { AdviserViewPage } from "./report/AdviserView";
 import { SignalReportPage } from "./report/SignalReport";
@@ -57,6 +58,7 @@ const router = createBrowserRouter(
         >
           {/* A single persistent shell keeps destination navigation stable
               while instructors move between authenticated routes. */}
+          <Route path="/overview" element={<OverviewPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/rubric" element={<ManageRubricPage />} />
           <Route path="/library" element={<SignalLibraryPage />} />

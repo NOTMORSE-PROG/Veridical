@@ -155,6 +155,11 @@ export const COMPARISON_EXCERPT_PREVIEW_LENGTH = 140;
 
 /** Protocol value shared with the group-program filter API. */
 export const UNSET_PROGRAM_FILTER = "__unset__";
+// Rows in the Overview's originality drill-down list; the API allows up to
+// ORIGINALITY_OVERVIEW_MAX_PAGE_SIZE.
+export const ORIGINALITY_LIST_PAGE_SIZE = 20;
+// The Overview names at most this many Library records (spec: top five).
+export const OVERVIEW_TOP_RECORDS = 5;
 
 export const SHARE_EXPIRY_OPTIONS = [
   { value: "7d", label: "7 days", days: 7 },

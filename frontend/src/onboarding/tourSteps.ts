@@ -14,6 +14,8 @@
 // Every string below is pre-vetted against ground rule 1 (VERIDICAL
 // escalates, never decides) and ground rule 3 (honest wording) —
 // panel review re-reviews the shipped strings before this ticket closes.
+import { SIGNED_IN_HOME } from "../config/signalRoutes";
+
 export interface TourStep {
   id: string;
   routeMatch: (pathname: string) => boolean;
@@ -36,10 +38,16 @@ export interface TourStep {
  * screen visibly navigates here first instead of firing later, elsewhere. */
 export const TOUR_HOME_PATH = "/dashboard";
 
+/** The Overview, where a fresh sign-in lands, carries the same two controls
+ * as Manuscripts, so the first steps can point at them there too. */
+function onHomeScreen(pathname: string): boolean {
+  return pathname === TOUR_HOME_PATH || pathname === SIGNED_IN_HOME;
+}
+
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "upload-format",
-    routeMatch: (pathname) => pathname === TOUR_HOME_PATH,
+    routeMatch: onHomeScreen,
     anchorSelectors: ['[data-tour="upload-format-cta"]'],
     title: "Rubric comes first",
     body: "Add the rubric document your program uses. VERIDICAL prepares the checks from it for you to review before using it; there is no separate evaluation sheet to upload.",
@@ -56,7 +64,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "new-check",
-    routeMatch: (pathname) => pathname === TOUR_HOME_PATH,
+    routeMatch: onHomeScreen,
     anchorSelectors: ['[data-tour="new-check-cta"]'],
     title: "Run a check when you're ready",
     body: "Choose an uploaded manuscript and the active rubric. Review the setup before starting the check.",

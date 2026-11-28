@@ -48,10 +48,14 @@ const SIGNAL_ROUTE_FILES = new Set([
   "document/WorkspaceSteps.tsx",
   "library/LibraryContentPane.tsx",
   "upload/UploadAttemptNotice.tsx",
+  "overview/Overview.tsx",
+  "overview/OverviewCards.tsx",
+  "overview/OriginalitySection.tsx",
 ]);
 const SIGNAL_SELF_BOUNDARY_FILES = new Set(["pages/Landing.tsx", "pages/SignIn.tsx"]);
 const SIGNAL_PAGE_FLOW_FILES = new Set([
   "pages/Dashboard.tsx",
+  "overview/Overview.tsx",
   "check/Progress.tsx",
   "rubric/Manage.tsx",
   "rubric/SignalReviewCriteria.tsx",
