@@ -205,3 +205,28 @@ describe("UploadRubricModal", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 });
+
+describe("rubric name at upload (V-108)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("starts from the file name, can be changed, and is sent as the rubric's name", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: { code: "ai_not_configured", message: "Not configured." } }), { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await renderWithUploadProviders(<UploadRubricModal onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Choose file"), { target: { files: [new File(["x"], "BSIT_capstone_format.docx")] } });
+    const name = screen.getByRole("textbox", { name: "Rubric name" });
+    expect(name).toHaveValue("BSIT capstone format");
+    fireEvent.change(name, { target: { value: "BSIT Capstone Format 2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), "http://localhost");
+    expect(url.searchParams.get("title")).toBe("BSIT Capstone Format 2026");
+  });
+
+  it("keeps the rubric's current name for a new version", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    await renderWithUploadProviders(<UploadRubricModal familyId="fam" familyLabel="Format" familyTitle="Capstone Format" onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Choose file"), { target: { files: [new File(["x"], "other.docx")] } });
+    expect(screen.getByRole("textbox", { name: "Rubric name" })).toHaveValue("Capstone Format");
+  });
+});

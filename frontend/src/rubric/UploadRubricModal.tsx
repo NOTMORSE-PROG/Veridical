@@ -14,12 +14,20 @@ import { UploadAttemptNotice, UploadSessionNotice } from "../upload/UploadAttemp
 import { Dialog } from "../ui/Dialog";
 import { formatFileSize } from "../domain/fileSize";
 import { useUploadRubric } from "./useRubric";
+import { RUBRIC_TITLE_MAX_CHARS } from "../config/ui";
 
 interface UploadRubricModalProps {
   onClose: () => void;
   /** Set for the selected family's Upload new version action (screen 4m). */
   familyId?: string;
   familyLabel?: string;
+  /** The rubric's current name, kept for a new version unless changed. */
+  familyTitle?: string;
+}
+
+// A file name without its extension, as a starting name for a new rubric.
+function nameFromFile(name: string): string {
+  return name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim();
 }
 
 function UploadIcon() {
@@ -58,8 +66,13 @@ function SpinnerIcon() {
   );
 }
 
-export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubricModalProps) {
+export function UploadRubricModal({ onClose, familyId, familyLabel, familyTitle }: UploadRubricModalProps) {
   const [file, setFile] = useState<File | null>(null);
+  // V-108: the name shown in the rubric list and on reports. Starts from the
+  // file name (or the rubric's current name for a new version).
+  const [name, setName] = useState(familyTitle ?? "");
+  const [nameTouched, setNameTouched] = useState(false);
+  const nameId = useId();
   const [fieldError, setFieldError] = useState<string | null>(null);
   const upload = useUploadRubric();
   const queryClient = useQueryClient();
@@ -130,7 +143,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
     const hadUnknown = unknownFiles.length > 0;
     setConfirming(false);
     sending.current = true;
-    upload.mutate({ file: submittedFile, title: submittedFile.name, familyId, scope: attempt }, {
+    upload.mutate({ file: submittedFile, title: name.trim() || submittedFile.name, familyId, scope: attempt }, {
       onSuccess(rubric) { if (attempt.isCurrent() && !hadUnknown) navigate(`/rubric/${rubric.id}/review`); },
       onError(error) {
         if (attempt.isCurrent() && !(error instanceof StaleUploadContextError)
@@ -222,7 +235,9 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
                 aria-describedby={fileError ? `${hintId} ${errorId}` : hintId}
                 aria-invalid={fileError ? true : undefined}
                 onChange={(event) => {
-                  setFile(event.target.files?.[0] ?? null);
+                  const chosen = event.target.files?.[0] ?? null;
+                  setFile(chosen);
+                  if (chosen && !nameTouched && !familyTitle) setName(nameFromFile(chosen.name));
                   // Choosing a file is the natural "I've addressed the
                   // problem" action -- clear any stale field/server error
                   // immediately rather than leaving the trigger red until
@@ -274,6 +289,13 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
               </button>
             </div>
           )}
+
+          <div className="signal-form-field">
+            <label htmlFor={nameId}>Rubric name</label>
+            <p id={`${nameId}-help`} className="signal-field-hint">Shown in the rubric list and on reports. You can rename it later on the Rubrics page.</p>
+            <input id={nameId} className="signal-input" value={name} maxLength={RUBRIC_TITLE_MAX_CHARS} disabled={upload.isPending}
+              aria-describedby={`${nameId}-help`} onChange={(event) => { setName(event.target.value); setNameTouched(true); }} />
+          </div>
 
           {/* role="status" already carries an implicit aria-live="polite" --
               a separate sr-only live region here would double-announce

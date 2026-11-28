@@ -72,13 +72,20 @@ describe("New check: several rubrics", () => {
     renderWithProviders(<NewCheckModal onClose={() => {}} />);
     await chooseBoth();
     expect(await screen.findByText("Student outcome rubrics")).toBeVisible();
-    expect(screen.getByText("Pass mark 75")).toBeVisible();
-    expect(screen.getByText("Pass mark 80 (default)")).toBeVisible();
+    expect(screen.getByText("Pass mark: 75 out of 100")).toBeVisible();
+    expect(screen.getByText("Pass mark: 80 out of 100, the default")).toBeVisible();
     expect(screen.getAllByText("2 criteria: 1 paper, 1 presentation")).toHaveLength(2);
     const order = await screen.findByRole("region", { name: "Report order and roles" });
     await waitFor(() => expect(within(order).getAllByRole("radio", { name: "Reported only" })[1]).toBeChecked());
     expect(within(order).getAllByRole("radio", { name: "Counts toward readiness" })[0]).toBeChecked();
     expect(within(order).getByText("Primary rubric")).toBeVisible();
+  });
+
+  it("warns about a chosen rubric that has no levels with points", async () => {
+    stub();
+    renderWithProviders(<NewCheckModal onClose={() => {}} />);
+    await chooseBoth();
+    expect(await screen.findAllByText(/This rubric has no levels with points, so it will show no points or pass mark, and panel members will have nothing to score for it\./)).toHaveLength(2);
   });
 
   it("refuses a selection where no rubric counts toward readiness, before asking the server", async () => {

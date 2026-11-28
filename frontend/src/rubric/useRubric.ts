@@ -190,6 +190,21 @@ export function useSetRubricFamilyProgram() {
   });
 }
 
+// V-108: renames every version of a rubric. A label only; reports show
+// the rubric under its current name.
+export function useRenameRubricFamily() {
+  const invalidate = useInvalidateVersionLists();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ familyId, title }: { familyId: string; title: string }) =>
+      api.put<RubricListItem[]>(`/rubric-families/${familyId}/title`, { title }),
+    onSuccess: () => {
+      invalidate();
+      void client.invalidateQueries({ queryKey: ["rubric"] });
+    },
+  });
+}
+
 // V-092: the citation recency note's setting for the WHOLE family. An empty
 // body clears it back to the configured defaults. Existing reports keep the
 // values their check recorded.

@@ -11467,6 +11467,79 @@
     font-weight: var(--signal-weight-semibold);
   }
 
+  /* V-108: a criterion's levels written by hand, and the warnings and names
+     that say which rubric a number or a row belongs to. */
+  .signal-levels-editor {
+    display: grid;
+    gap: var(--signal-space-3);
+    margin-block: var(--signal-space-4);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-4);
+  }
+  .signal-levels-editor h4,
+  .signal-levels-editor p {
+    margin: 0;
+  }
+  .signal-levels-editor__list,
+  .signal-levels-editor__errors {
+    display: grid;
+    gap: var(--signal-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-levels-editor__row {
+    display: grid;
+    gap: var(--signal-space-2);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding-block-end: var(--signal-space-3);
+  }
+  .signal-levels-editor__fields {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) var(--signal-criterion-weight-width);
+    gap: var(--signal-space-3);
+  }
+  .signal-levels-editor__descriptor {
+    grid-column: 1 / -1;
+  }
+  .signal-levels-entry {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-2);
+    margin-block: var(--signal-space-4);
+  }
+  .signal-levels-entry p {
+    margin: 0;
+  }
+  .signal-level-row__points {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-medium);
+  }
+  .signal-rubric-picker__warning {
+    display: inline-flex;
+    align-items: start;
+    gap: var(--signal-space-2);
+    color: var(--color-signal-warning-text);
+    font-size: var(--signal-type-label);
+  }
+  .signal-rubric-picker__warning .signal-icon {
+    flex: none;
+  }
+  .signal-result-card__rubric {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-rubric-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--signal-space-2) var(--signal-space-4);
+  }
+
   /* Beside the list, the selected rubric has two thirds of the page: its
      actions move under the identity instead of taking a column of their own. */
   @media (max-width: 1199px) {

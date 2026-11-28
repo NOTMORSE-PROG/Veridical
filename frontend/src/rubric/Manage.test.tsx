@@ -495,8 +495,8 @@ describe("rubric kind and pass mark (V-108)", () => {
     stubDetail();
     renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
     const list = await screen.findByRole("region", { name: "Your rubrics" });
-    expect(await within(list).findByText("General · Pass mark 80 (default)")).toBeVisible();
-    expect(await within(list).findByText("Student outcome · Pass mark 70")).toBeVisible();
+    expect(await within(list).findByText("General · Pass mark: 80 out of 100 (3.2 of 4 points), the default")).toBeVisible();
+    expect(await within(list).findByText("Student outcome · Pass mark: 70 out of 100 (2.8 of 4 points)")).toBeVisible();
     fireEvent.click(within(list).getByRole("button", { name: /^Student outcome/ }));
     expect(within(list).getAllByRole("link")).toHaveLength(1);
     expect(within(list).getByRole("link")).toHaveAccessibleName(/SO Rubric/);
@@ -509,7 +509,7 @@ describe("rubric kind and pass mark (V-108)", () => {
     const kind = await screen.findByRole("group", { name: "Kind" });
     expect(screen.getByText("Criteria", { selector: "dt" }).nextSibling).toHaveTextContent("2 criteria: 1 paper, 1 presentation");
     expect(screen.getByText("1 of 2 criteria tagged")).toBeVisible();
-    expect(screen.getByText(/Uses the default pass mark, 80. Points possible: 4. A manuscript meets this rubric at 3.2 points or more./)).toBeVisible();
+    expect(screen.getByText("Uses the default. Pass mark: 80 out of 100 (3.2 of 4 points).")).toBeVisible();
     const save = screen.getByRole("button", { name: "Save changes" });
     expect(save).toBeDisabled();
     const pass = screen.getByLabelText("Pass mark");
@@ -525,6 +525,37 @@ describe("rubric kind and pass mark (V-108)", () => {
     const sent = (bodies[0] as { criteria: Record<string, unknown>[] }).criteria;
     expect(sent.map((row) => [row.id, row.scope, "so_outcome_ids" in row])).toEqual([[1, "paper", false], [2, "presentation", false]]);
     expect(await screen.findByText(/Saved. New checks use this kind and pass mark/)).toBeInTheDocument();
+  });
+
+  it("renames every version of the rubric from the library", async () => {
+    const fetcher = stubDetail();
+    const base = fetcher.getMockImplementation()!;
+    const puts: unknown[] = [];
+    fetcher.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (init?.method === "PUT" && url.pathname === `/rubric-families/${FAMILY_ID}/title`) {
+        puts.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify([{ ...V1, title: "BSIT Capstone Format" }]), { status: 200 });
+      }
+      return base(input, init);
+    });
+    renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
+    fireEvent.click(await screen.findByRole("button", { name: "Rename V1.pdf" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename rubric" });
+    const field = within(dialog).getByRole("textbox", { name: "Rubric name" });
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save name" }));
+    expect(within(dialog).getByText("Enter a name for the rubric.")).toBeVisible();
+    fireEvent.change(field, { target: { value: "BSIT Capstone Format" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(puts).toEqual([{ title: "BSIT Capstone Format" }]));
+    expect(await screen.findByText("Renamed to BSIT Capstone Format.")).toBeInTheDocument();
+  });
+
+  it("warns when the rubric has no levels with points", async () => {
+    stubDetail({ criteria: [{ id: 1, type: "semantic", text: "A", evidence: null, weight: 1, position: 0, scope: "paper", levels: null, student_outcomes: [] }] });
+    renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
+    expect(await screen.findByText(/This rubric has no levels with points, so it will show no points or pass mark/)).toBeVisible();
   });
 
   it("shows the lock when a check already used the version, with no way to save", async () => {

@@ -42,9 +42,11 @@ export function LevelStatusTag({ kind, wholeFormat = false }: { kind: LevelStatu
   return <span className={`signal-level-tag signal-level-tag--${kind.replace("_", "-")}`}><tag.icon /><span>{label}</span></span>;
 }
 
-export function RubricReviewStatus({ total, open, unsaved, refused, readOnly, isActive, state, onFirst, onSave }: {
+export function RubricReviewStatus({ total, open, openWhole = 0, unsaved, refused, readOnly, isActive, state, onFirst, onSave }: {
   total: number;
   open: number;
+  // Of the open items, those about the whole rubric rather than one level.
+  openWhole?: number;
   // Items kept on this page and not saved yet.
   unsaved: number;
   // Items a refused save of an active format would have left to check.
@@ -74,9 +76,15 @@ export function RubricReviewStatus({ total, open, unsaved, refused, readOnly, is
   return <div className={`signal-review-status${busy ? " is-open" : ""}`} role="status">
     <div className="signal-copy-flow">
       <p>{text}</p>
-      {open > 0 && !readOnly && refused === 0 && <p className="signal-review-status__hint">
-        You cannot correct a level's wording on this page yet. For now, keep the wording with a note, remove the criterion,
-        {isActive ? " or upload a corrected copy of the rubric as a new version." : " or leave this rubric inactive and upload a corrected copy."}
+      {/* The help answers the items actually open: a whole-rubric item asks
+          for a comparison, a level item for a correction. */}
+      {open > 0 && !readOnly && refused === 0 && openWhole > 0 && <p className="signal-review-status__hint">
+        For an item about the whole rubric, compare the criteria with the original document. Add any requirement that is
+        missing as a criterion, then mark the item as checked with a note saying what you compared.
+      </p>}
+      {open > openWhole && !readOnly && refused === 0 && <p className="signal-review-status__hint">
+        For an item about a level, correct it with Edit levels on its criterion, keep the wording with a note, or remove the
+        criterion{isActive ? ". You can also upload a corrected copy of the rubric as a new version." : "."}
       </p>}
     </div>
     {open > 0 && refused === 0 && <Button variant="secondary" onClick={onFirst}>Go to first item</Button>}
@@ -463,6 +471,7 @@ export function CriterionLevels({
       return <li key={level.level} className="signal-level-row" data-status={status.kind}>
         <div className="signal-level-row__head">
           <h4 id={headingId} tabIndex={-1}><span className="signal-visually-hidden">{criterionName},</span> {level.name}</h4>
+          <span className="signal-level-row__points">{level.points} {level.points === 1 ? "point" : "points"}</span>
           <LevelStatusTag kind={status.kind} />
         </div>
         <p className="signal-level-row__descriptor">{level.descriptor}</p>

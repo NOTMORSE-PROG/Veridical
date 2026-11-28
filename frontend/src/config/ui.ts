@@ -201,3 +201,16 @@ export const INVITE_RATE_LIMIT_PAUSE_MS = 60_000;
 // Titles left out of a panelist's initials on the comparison's dot strip, so
 // "Prof. Ana Cruz" reads "AC". Compared without case and without the period.
 export const NAME_HONORIFICS: readonly string[] = ["prof", "dr", "engr", "mr", "ms", "mrs", "sir", "maam"];
+
+// V-108: limits for a scale written by hand on the criteria screen. Mirrors
+// the backend's RUBRIC_LEVEL_* settings, which refuse the save on their own
+// if these ever drift; here they only let the screen say so before saving.
+export const RUBRIC_LEVEL_LIMITS = {
+  minCount: 2,
+  maxCount: 10,
+  maxPoints: 1000,
+  nameMaxChars: 80,
+  descriptorMaxChars: 2000,
+} as const;
+// Mirrors RUBRIC_TITLE_MAX_CHARS.
+export const RUBRIC_TITLE_MAX_CHARS = 200;

@@ -22,6 +22,9 @@ import {
   effectiveRoles, estimateBlocksStart, estimateState, moveRubric, noRubricCounts, requestsWord, toggleRubric,
 } from "./rubricSelection";
 import { criteriaBreakdown, isRubricDetail, kindLabel, passMarkLabel } from "../rubric/rubricFacts";
+import { hasLevelledPaperCriterion } from "../rubric/levelRules";
+import { NO_LEVELS_WARNING } from "../rubric/rubricCopy";
+import { SignalIcon } from "../ui/icons";
 
 function SpinnerIcon() {
   return (
@@ -426,6 +429,9 @@ export function NewCheckModal({
                                   </span>
                                 )}
                                 {failed && <span className="signal-text-help">Kind and pass mark could not be loaded.</span>}
+                                {checked && detail && !hasLevelledPaperCriterion(detail.criteria) && (
+                                  <span className="signal-rubric-picker__warning"><SignalIcon name="warning" size={16} />{NO_LEVELS_WARNING}</span>
+                                )}
                                 {checked && priced && (
                                   <span className="signal-text-help">
                                     {priced.predicted_grading_calls === 0
