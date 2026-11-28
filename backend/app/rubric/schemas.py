@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.db import DbInt, DbText
+from app.so.schemas import CriterionOutcomeOut, TagCarryReportOut, bounded_tag_ids
 
 
 class LevelSource(BaseModel):
@@ -116,6 +117,9 @@ class CriterionOut(BaseModel):
     # V-099: "presentation" criteria are graded by people at the defense and
     # are never graded automatically.
     scope: Literal["paper", "presentation"] = "paper"
+    # V-101: the Student Outcomes this criterion counts toward, in set and
+    # outcome order. Empty when it is untagged.
+    student_outcomes: list[CriterionOutcomeOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -261,6 +265,9 @@ class RubricOut(BaseModel):
     pass_mark: float | None = None
     effective_pass_mark: float = 0.0
     criteria: list[CriterionOut]
+    # V-101: for a re-uploaded version, the earlier criteria whose Student
+    # Outcome tags could not be copied over. None for a first version.
+    tag_carry_report: TagCarryReportOut | None = None
     # V-092: the citation recency values this format's next check will use.
     citation_recency: CitationRecencySettingsOut | None = Field(
         default=None, validation_alias="citation_recency_settings"
@@ -304,6 +311,10 @@ class CriterionIn(BaseModel):
     # added by hand starts as "paper"), so a client that does not know the
     # field never resets a presentation criterion.
     scope: Literal["paper", "presentation"] | None = None
+    # V-101: the Student Outcomes this criterion counts toward. Omitted keeps
+    # the tags it has (same rule as `scope`); a list, even an empty one,
+    # replaces them. Repeated ids are kept once.
+    so_outcome_ids: list[DbInt] | None = None
 
     @field_validator("text")
     @classmethod
@@ -312,6 +323,11 @@ class CriterionIn(BaseModel):
         if not stripped:
             raise ValueError("criterion text must not be blank")
         return stripped
+
+    @field_validator("so_outcome_ids")
+    @classmethod
+    def _bounded_tags(cls, value: list[int] | None) -> list[int] | None:
+        return None if value is None else bounded_tag_ids(value)
 
 
 class SetRubricFamilyProgramRequest(BaseModel):

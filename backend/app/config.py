@@ -554,6 +554,21 @@ class Settings(BaseSettings):
     # V-099 (D-040): how many rubrics one check may apply. Each adds its own
     # grading calls, so the limit is a quota guard, not a product rule.
     check_run_max_rubrics: int = Field(default=5, ge=1)
+    # V-101 (D-040): Student Outcome sets the instructor supplies. These are
+    # input bounds only; nothing about any school's outcomes lives in code.
+    # A program's outcome list is short (a handful to a few dozen), so the
+    # caps are generous while still keeping one import small and bounded.
+    so_set_max_outcomes: int = Field(default=60, ge=1)
+    so_import_max_bytes: int = Field(default=256 * 1024, ge=1024)
+    # The upper bounds are the database column sizes (migration 0053).
+    so_set_title_max_chars: int = Field(default=200, ge=1, le=300)
+    so_code_max_chars: int = Field(default=32, ge=1, le=64)
+    so_title_max_chars: int = Field(default=300, ge=1, le=500)
+    so_description_max_chars: int = Field(default=2000, ge=1)
+    # How many outcomes one criterion may count toward (across all sets).
+    so_criterion_max_tags: int = Field(default=20, ge=1)
+    so_set_list_default_page_size: int = Field(default=50, gt=0)
+    so_set_list_max_page_size: int = Field(default=200, gt=0)
     # Rubric kinds that are reported only by default when a check applies
     # several rubrics: their points and pass mark are shown, and they do not
     # move the readiness band. Every other kind counts. The instructor can

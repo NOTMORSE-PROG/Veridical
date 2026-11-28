@@ -26,6 +26,12 @@ from app.models.run import (
 )
 from app.models.session import Session
 from app.models.share import ShareLink
+from app.models.student_outcome import (
+    CheckRunOutcomeTag,
+    SoSet,
+    StudentOutcome,
+    criterion_student_outcome,
+)
 from app.models.upload_attempt import UploadAttempt
 
 __all__ = [
@@ -54,6 +60,10 @@ __all__ = [
     "ReadinessReport",
     "Rubric",
     "ShareLink",
+    "CheckRunOutcomeTag",
+    "SoSet",
+    "StudentOutcome",
+    "criterion_student_outcome",
     "Session",
     "UploadAttempt",
 ]

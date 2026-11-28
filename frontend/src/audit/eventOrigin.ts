@@ -13,6 +13,9 @@ const INSTRUCTOR_EVENTS: ReadonlySet<string> = new Set([
   // the instructor who owns them.
   "panelist_created", "panelist_deactivated", "panelist_reactivated",
   "panelist_invite_issued", "panelist_invite_revoked",
+  // Student Outcome sets and tags change only through the instructor's own
+  // edits, uploads or an explicit refresh of a check's copy of the tags.
+  "so_set_created", "so_set_changed", "so_set_deleted", "so_tags_changed", "so_tag_snapshot_refreshed",
 ]);
 const AUTOMATED_EVENTS: ReadonlySet<string> = new Set([
   "llm_call", "llm_cache_hit", "llm_call_failed", "llm_model_exhausted", "llm_transport_attempt",

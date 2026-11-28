@@ -51,6 +51,10 @@ EXPECTED_TABLES = {
     "account_invite",  # V-100 (migration 0054)
     "check_run_rubric",  # V-099 (migration 0051)
     "manuscript_comment",  # V-104 (migration 0057)
+    "so_set",  # V-101 (migration 0053)
+    "student_outcome",  # V-101 (migration 0053)
+    "criterion_student_outcome",  # V-101 (migration 0053)
+    "check_run_outcome_tag",  # V-101 (migration 0053b)
 }
 
 

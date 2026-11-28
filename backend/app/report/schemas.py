@@ -454,6 +454,55 @@ class RubricSectionOut(BaseModel):
     criteria: list[CriterionResultOut] = Field(default_factory=list)
 
 
+class SoContributingRubricOut(BaseModel):
+    """An applied rubric with at least one criterion tagged with the outcome,
+    by its place in this check (`RubricSectionOut.position`)."""
+
+    position: int
+    title: str
+    # False when this rubric is reported only in this check.
+    counts_toward_readiness: bool = True
+
+
+class SoRollupRowOut(BaseModel):
+    """One Student Outcome's share of the points (V-101, D-038, D-040): the
+    levels recorded for every applied criterion tagged with it, summed on
+    the rubrics' own printed scales. Like a rubric section, it is a grade
+    arithmetic, never the readiness band, and it carries no pass mark. Read
+    `rating_basis` before the numbers: "automatic" points are a suggestion
+    nobody has confirmed yet."""
+
+    so_set_id: int
+    so_set_title: str
+    # None when the outcome has since been removed from its set; the code
+    # and title are the check's own copy either way.
+    outcome_id: int | None
+    code: str
+    title: str
+    # None when no tagged paper criterion has a points scale.
+    achieved_points: float | None = None
+    max_points: float | None = None
+    # Achieved as a share of possible points; `rating_percent_label` is the
+    # wording to show with it.
+    rating_percent: float | None = None
+    rating_percent_label: str = ""
+    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis_label: str | None = None
+    # Every applied criterion tagged with this outcome, paper or presentation.
+    n_criteria: int
+    # Of those, how many also count toward another outcome in this roll-up.
+    n_shared_criteria: int = 0
+    n_decided: int = 0
+    n_levelled: int = 0
+    contributing_rubrics: list[SoContributingRubricOut] = Field(default_factory=list)
+    # One plain line when some of the points come from a rubric that is
+    # reported only in this check.
+    reported_only_note: str | None = None
+    # Points of tagged presentation criteria, graded by people at the
+    # defense. Not part of `max_points` or the rating above.
+    pending_presentation_points: float = 0.0
+
+
 class ReportOut(BaseModel):
     check_run_id: int
     subject: ReportSubjectOut = Field(default_factory=ReportSubjectOut)
@@ -556,6 +605,42 @@ class ReportOut(BaseModel):
     # comments themselves come from /check-runs/{id}/comments; the public
     # share view never carries this field (PublicReportOut is an allowlist).
     comment_count: int = 0
+    # V-101: points per Student Outcome over every applied rubric. Empty when
+    # no applied criterion is tagged. `so_untagged_criteria` counts applied
+    # criteria with no tag (they appear under no outcome); `so_rollup_note`
+    # is set when a criterion counts toward more than one outcome.
+    so_rollup: list[SoRollupRowOut] = Field(default_factory=list)
+    so_untagged_criteria: int = 0
+    so_rollup_note: str | None = None
+    # When the instructor last replaced this check's copy of the tags (null:
+    # the copy made when the check started), and a plain line when that was
+    # after the final decision.
+    so_tags_refreshed_at: datetime | None = None
+    so_tags_refreshed_note: str | None = None
+
+
+class PublicSoRollupRowOut(BaseModel):
+    """`SoRollupRowOut` for the public share link, with no internal ids: an
+    outcome is named by its set's place in the roll-up (`set_position`, from
+    0) and its code; rubrics by their place in the check."""
+
+    set_position: int
+    so_set_title: str
+    code: str
+    title: str
+    achieved_points: float | None = None
+    max_points: float | None = None
+    rating_percent: float | None = None
+    rating_percent_label: str = ""
+    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis_label: str | None = None
+    n_criteria: int
+    n_shared_criteria: int = 0
+    n_decided: int = 0
+    n_levelled: int = 0
+    contributing_rubrics: list[SoContributingRubricOut] = Field(default_factory=list)
+    reported_only_note: str | None = None
+    pending_presentation_points: float = 0.0
 
 
 class PublicCriterionResultOut(BaseModel):
@@ -727,6 +812,11 @@ class PublicReportOut(BaseModel):
     # mark are what was graded, not private reasoning.
     rubric_sections: list[PublicRubricSectionOut] = Field(default_factory=list)
     readiness_basis: str | None = None
+    # V-101: published like the rubric sections, keyed by code, no ids.
+    so_rollup: list[PublicSoRollupRowOut] = Field(default_factory=list)
+    so_untagged_criteria: int = 0
+    so_rollup_note: str | None = None
+    so_tags_refreshed_note: str | None = None
     # V-077: published deliberately (unlike `integrity_check_status`): it
     # identifies no one, and without it an adviser could read "no reuse
     # found" over an empty Library as a clean result.

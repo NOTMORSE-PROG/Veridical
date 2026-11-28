@@ -75,6 +75,7 @@ from app.models.enums import (
 from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, CheckRunRubric, Flag, ReadinessReport
+from app.models.student_outcome import CheckRunOutcomeTag
 from app.pipeline.applied_rubrics import (
     applied_family_ids,
     applied_rubrics,
@@ -122,6 +123,7 @@ from app.report.scoring import (
     score_check_run,
     scoring_result_as_dict,
 )
+from app.report.so_rollup import OutcomeTag, build_so_rollup, refreshed_note
 from app.report.source_coverage import project_source_coverage
 from app.report.source_files import manuscript_source_file, open_source_pdf, readable_source_file
 from app.report.statistical_scope import (
@@ -134,6 +136,29 @@ from app.report.weight_importance import WeightImportance, weight_importance
 from app.storage.access import read_source
 
 logger = logging.getLogger(__name__)
+
+
+async def _outcome_tags(session: AsyncSession, check_run_id: int) -> dict[int, list[OutcomeTag]]:
+    """The check's own copy of its criteria's Student Outcome tags, taken
+    when it started or when the instructor last refreshed it. Never the
+    outcome sets or tags as they are today: editing those must not change a
+    finished report."""
+    tags: dict[int, list[OutcomeTag]] = {}
+    rows = await session.scalars(
+        select(CheckRunOutcomeTag).where(CheckRunOutcomeTag.check_run_id == check_run_id)
+    )
+    for row in rows:
+        tags.setdefault(row.criterion_id, []).append(
+            OutcomeTag(
+                so_set_id=row.so_set_id,
+                so_set_title=row.so_set_title,
+                outcome_id=row.outcome_id,
+                code=row.code,
+                title=row.title,
+                order=(row.set_order, row.outcome_position, row.code),
+            )
+        )
+    return tags
 
 
 async def _reported_only_rubric_ids(session: AsyncSession, check_run_id: int) -> set[int]:
@@ -1240,14 +1265,22 @@ async def report_out_for_check_run(
     results = _with_image_coverage(
         results, _images_not_assessed([row.detail for row in forensics_rows])
     )
+    reported_only = await _reported_only_rubric_ids(session, check_run_id)
     rubric_sections = build_rubric_sections(
         rubrics,
         results_by_criterion_id,
         results,
         settings,
         pass_marks=await recorded_pass_marks(session, check_run),
-        reported_only=await _reported_only_rubric_ids(session, check_run_id),
+        reported_only=reported_only,
         decision_recorded=report is not None and report.decision is not None,
+    )
+    so_rollup = build_so_rollup(
+        rubrics,
+        results_by_criterion_id,
+        await _outcome_tags(session, check_run_id),
+        decision_recorded=report is not None and report.decision is not None,
+        reported_only=reported_only,
     )
     return ReportOut(
         historical_native_math_unverified=(
@@ -1302,6 +1335,14 @@ async def report_out_for_check_run(
         results=results,
         rubric_sections=rubric_sections,
         readiness_basis=readiness_basis_statement(rubric_sections),
+        so_rollup=so_rollup.rows,
+        so_untagged_criteria=so_rollup.untagged_criteria,
+        so_rollup_note=so_rollup.note,
+        so_tags_refreshed_at=check_run.outcome_tags_refreshed_at,
+        so_tags_refreshed_note=refreshed_note(
+            check_run.outcome_tags_refreshed_at,
+            report.decided_at if report is not None and report.decision is not None else None,
+        ),
         decision=report.decision.value if report is not None and report.decision else None,
         decided_at=report.decided_at if report is not None else None,
         decision_note=report.decision_note if report is not None else None,
