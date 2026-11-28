@@ -11293,6 +11293,14 @@
   .signal-outcome-tags p {
     margin: 0;
   }
+  /* Option labels name the set too, so the select must not widen the card. */
+  .signal-outcome-tags select {
+    inline-size: 100%;
+    max-inline-size: 100%;
+  }
+  .signal-criterion-card__outcomes > * {
+    min-inline-size: 0;
+  }
   .signal-outcome-tags__label {
     font-size: var(--signal-type-label);
     font-weight: var(--signal-weight-semibold);

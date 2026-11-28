@@ -296,6 +296,24 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("names each listed criterion's rubric when the check applied several", async () => {
+    const first = { ...LEVELLED_ITEM, check_result_id: 61, criterion_id: 71, criterion_text: "Manuscript contains an abstract" };
+    const second = { ...first, check_result_id: 62, criterion_id: 72 };
+    const row = (id: number) => ({ criterion_id: id, text: "Manuscript contains an abstract" });
+    const section = (title: string, position: number, id: number) => ({ rubric_id: position + 1, title, kind: "general", position,
+      counts_toward_readiness: true, achieved_points: null, max_points: null, rating_percent: null, rating_basis: null,
+      rating_basis_label: null, pass_mark: 80, meets_pass_mark: null, n_decided: 0, n_levelled: 0, pending_presentation_points: 0,
+      n_presentation_criteria: 0, is_current: true, needs_review: false, criteria: [row(id)] });
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/check-runs/5/escalated": [first, second],
+      "/check-runs/5/report": reportWith({ assessment_revision: 0, rubric_sections: [section("Capstone Format", 0, 71), section("SO Research", 1, 72)] }),
+    }));
+    renderWithProviders(<SignalEscalatedPanel checkRunId={5} />, { route: "/report/5/document?view=decision&pane=review" });
+    const links = await screen.findAllByRole("link", { name: "Review criterion: Manuscript contains an abstract" });
+    expect(links).toHaveLength(2);
+    expect(links.map((link) => link.closest("article")?.querySelector(".signal-result-card__rubric")?.textContent)).toEqual(["Capstone Format", "SO Research"]);
+  });
+
   it("offers the levels of a levelled criterion, and names the suggested level on the accept button", async () => {
     const item: EscalatedItemOut = { ...LEVELLED_ITEM, ai_majority_verdict: "Proficient", votes: ["Proficient", "Proficient"], agreement: 1 };
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [item] }));

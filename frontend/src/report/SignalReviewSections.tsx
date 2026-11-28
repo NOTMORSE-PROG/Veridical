@@ -1,4 +1,5 @@
 import { AUTOMATIC_GRADE_COPY, acceptSuggestionLabel, automaticGradeCaution, automaticGradeChip, automaticGradeLines, automaticGradePasses } from "../domain/automaticGrade";
+import { rubricNameByCriterion } from "../rubric/rubricFacts";
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { RecordedEvidencePage } from "./RecordedEvidencePage";
 import { EvidenceItem } from "./EvidenceItem";
@@ -1065,6 +1066,8 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
     setAnnouncement(completion.message);
   }, [completion]);
 
+  // Which rubric each listed criterion belongs to, when the check applied several.
+  const listRubricNames = rubricNameByCriterion(review.assessment?.rubric_sections);
   // BUG-656: after a save the next criterion is one step away, or the list
   // when none is left.
   const nextAfterSave = items === undefined ? null : items.length
@@ -1122,7 +1125,7 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
         </div>
         : <>
           {hasItems && <div className="signal-criterion-list">{items?.map(item => <article key={item.check_result_id} className="signal-criterion-list__row">
-            <div><h3>{item.criterion_text}</h3><p>{review.drafts.has(item.check_result_id) ? "Unsaved entry kept" : "Needs your judgment"}</p><p>{item.evidence?.length ? `${item.evidence.length} recorded source ${item.evidence.length === 1 ? "passage" : "passages"}` : "No source passage recorded"}</p></div>
+            <div>{listRubricNames.get(item.criterion_id) && <p className="signal-result-card__rubric">{listRubricNames.get(item.criterion_id)}</p>}<h3>{item.criterion_text}</h3><p>{review.drafts.has(item.check_result_id) ? "Unsaved entry kept" : "Needs your judgment"}</p><p>{item.evidence?.length ? `${item.evidence.length} recorded source ${item.evidence.length === 1 ? "passage" : "passages"}` : "No source passage recorded"}</p></div>
             <ActionLink id={`signal-criterion-open-${checkRunId}-${item.check_result_id}`} state={location.state} variant="secondary" to={reviewLink(item.criterion_id)} onClick={event => select(event, item.criterion_id)} aria-label={`Review criterion: ${item.criterion_text}`}>Review criterion</ActionLink>
           </article>)}</div>}
           {!accessUnavailable && [...review.drafts].filter(([id, draft]) => draft.currentResolved && !items?.some(item => item.check_result_id === id)).map(([id, draft]) => <article key={`retained-link-${id}`} className="signal-criterion-list__row"><div><h3>{draft.criterionText}</h3><p>Retained entry: current judgment needs review</p></div><ActionLink variant="secondary" to={reviewLink(draft.criterionId)} onClick={event => select(event, draft.criterionId)}>Review retained entry</ActionLink></article>)}

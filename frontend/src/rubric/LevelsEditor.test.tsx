@@ -78,6 +78,8 @@ describe("levels editor on the criteria screen", () => {
     fill(1, 1, "Beginner", "1");
     fill(1, 2, "Exemplary", "4");
     fireEvent.click(screen.getByRole("button", { name: "Add level, criterion 1" }));
+    // The level just added takes focus, so typing goes into it.
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Name, level 3, criterion 1" })).toHaveFocus());
     fill(1, 3, "Proficient", "3");
     fireEvent.click(screen.getByRole("button", { name: "Move level 3, criterion 1 up" }));
     expect(screen.queryByText(NO_LEVELS_WARNING_HERE)).not.toBeInTheDocument();

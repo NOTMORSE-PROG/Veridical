@@ -203,7 +203,9 @@ export function ManageRubricPage() {
   useRouteFocus("Rubrics - VERIDICAL", headingRef);
 
   const { data: families, isPending, isError, refetch, isFetching } = useRubricFamilies();
-  const defaultFamily = (families ?? []).find((item) => item.is_active) ?? families?.[0];
+  // The list shows the newest first, so the first one opened is the top one.
+  const newestFirst = [...(families ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const defaultFamily = newestFirst.find((item) => item.is_active) ?? newestFirst[0];
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedFamilyId = searchParams.get("family");
   const family = (families ?? []).find((item) => item.rubric_family_id === selectedFamilyId)

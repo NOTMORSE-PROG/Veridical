@@ -1,7 +1,7 @@
 // Screen 4d (V-108): the levels of one criterion, written or corrected by
 // hand. A rubric parsed without a scale has no points, no pass mark and
 // nothing for the panel to score; this is where the instructor gives it one.
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { RubricLevel } from "../api/types";
 import { RUBRIC_LEVEL_LIMITS } from "../config/ui";
 import { Button } from "../ui/Button";
@@ -22,6 +22,13 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
 }) {
   const base = useId();
   const problems = levelProblems(levels);
+  // A level just added takes focus once it is on the page.
+  const focusIndex = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusIndex.current === null) return;
+    document.getElementById(`${base}-name-${focusIndex.current}`)?.focus();
+    focusIndex.current = null;
+  }, [levels.length, base]);
 
   // Name, description and points edits keep a parsed level's link to the
   // document; adding, removing or reordering makes the scale the instructor's.
@@ -38,8 +45,8 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
   }
   function add() {
     const top = levels.length ? Math.max(...levels.map((level) => level.points)) : 0;
+    focusIndex.current = levels.length;
     restructure([...levels, { level: levels.length + 1, name: "", descriptor: "", points: top + 1, origin: "instructor" }]);
-    requestAnimationFrame(() => document.getElementById(`${base}-name-${levels.length}`)?.focus());
   }
 
   return (
