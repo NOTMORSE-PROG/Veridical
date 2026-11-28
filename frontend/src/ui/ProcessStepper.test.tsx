@@ -80,7 +80,7 @@ describe("process steps from data", () => {
 
   it("marks Panel as not needed without a link when no panelist is assigned", () => {
     const panel = buildProcessSteps(facts())[4];
-    expect(panel).toMatchObject({ state: "not_needed", status: "Not needed" });
+    expect(panel).toMatchObject({ state: "not_needed", status: "No panel yet", brief: "no panel yet" });
     expect(panel.href).toBeUndefined();
   });
 
@@ -89,7 +89,7 @@ describe("process steps from data", () => {
       review: { pendingCriteria: 0, openFindings: 0 },
       panel: { assigned: 3, submitted: 2, href: "/panel/checks/12" },
     }));
-    expect(steps[4]).toMatchObject({ state: "current", status: "2 of 3 sheets submitted", href: "/panel/checks/12" });
+    expect(steps[4]).toMatchObject({ state: "current", status: "Waiting for sheets (2 of 3 in)", brief: "2 of 3 in", href: "/panel/checks/12" });
     expect(steps[5].state).toBe("waiting");
   });
 
@@ -141,7 +141,13 @@ describe("ProcessStepper", () => {
     const panel = screen.getAllByRole("listitem")[4];
     expect(within(panel).queryByRole("link")).toBeNull();
     expect(panel).toHaveTextContent("Panel");
-    expect(panel).toHaveTextContent("Not needed");
+    expect(panel).toHaveTextContent("No panel yet");
+  });
+
+  it("keeps the Panel count beside the label in the compact header row", () => {
+    renderStepper("inline", facts({ panel: { assigned: 3, submitted: 2, href: "/panel/checks/12" } }));
+    const panel = screen.getAllByRole("listitem")[4];
+    expect(panel).toHaveTextContent("Panel (2 of 3 in)");
   });
 
   it("flags a stopped check in words with a warning mark", () => {

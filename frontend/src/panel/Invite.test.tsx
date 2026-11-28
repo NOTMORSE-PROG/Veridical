@@ -119,6 +119,21 @@ describe("invite set-password page (V-109, 4.12)", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it("signs the other account out and goes straight on to the password form", async () => {
+    let signedIn = true;
+    const { fetcher, requests } = routeFetch({
+      "/auth/session": () => ({ instructor: signedIn ? { id: 1, email: "t@example.edu", display_name: "Demo Instructor", role: "instructor", onboarding_dismissed_at: null } : null }),
+      "POST /auth/logout": () => { signedIn = false; return { ok: true }; },
+      [`/auth/invite/${TOKEN}`]: PREVIEW,
+    });
+    vi.stubGlobal("fetch", fetcher);
+    renderInvite();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out and continue" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Set your password" })).toBeInTheDocument();
+    expect(screen.getByText("cruz@example.edu")).toBeInTheDocument();
+    expect(requests.some((request) => request.method === "POST" && request.path === "/auth/logout")).toBe(true);
+  });
+
   it("asks someone signed in as another account to sign out first", async () => {
     vi.stubGlobal("fetch", routeFetch({
       "/auth/session": { instructor: { id: 1, email: "t@example.edu", display_name: "Demo Instructor", role: "instructor", onboarding_dismissed_at: null } },
@@ -156,6 +171,26 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalled();
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the browser's copy command when the clipboard is refused", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    const onClose = vi.fn();
+    render(<InviteLinkDialog link={link} onClose={onClose} />);
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Copy link" })[0]);
+    expect(await screen.findByText("Link copied.")).toBeInTheDocument();
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalled();
+    Object.defineProperty(document, "execCommand", { value: undefined, configurable: true });
+  });
+
+  it("moves focus to the closing choice when the warning replaces Done", () => {
+    render(<InviteLinkDialog link={link} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Close without copying" })).toHaveFocus();
   });
 
   it("counts copying by keyboard as copying", () => {
@@ -231,6 +266,45 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Prof. Ana Cruz to Group Alpha again" }));
     expect(await screen.findByText("Prof. Ana Cruz was added to Group Alpha.")).toBeInTheDocument();
     expect(requests.filter((request) => request.method === "PUT").map((request) => request.body)).toEqual([{ panelist_ids: [9] }, { panelist_ids: [9] }]);
+  });
+
+  it("lists every check of a group that has sheets, with counts and its comparison", async () => {
+    const overview = { items: [{ group_id: 1, group_name: "Group Alpha", panelists: [{ panelist_id: 9, display_name: "Prof. Ana Cruz", deactivated_at: null }],
+      latest_check: { check_run_id: 3, finished_at: "2026-11-28T00:00:00Z", sheets: [{ panelist_id: 9, state: "not_started" }] } }], total: 1, page: 1, page_size: 200 };
+    const panelist = (state: string, sheet: number | null) => ({ panelist_id: 9, display_name: "Prof. Ana Cruz", on_panel: true, sheet_id: sheet, state, revision: 1, submitted_at: null });
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": overview,
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+      "/check-runs": [
+        { id: 3, status: "done", finished_at: "2026-11-28T00:00:00Z" },
+        { id: 2, status: "done", finished_at: "2026-11-27T00:00:00Z" },
+        { id: 1, status: "done", finished_at: "2026-11-26T00:00:00Z" },
+      ],
+      "/check-runs/3/panel": { check_run_id: 3, group_id: 1, group_name: "Group Alpha", disagreement_spread_fraction: 0.25, panelists: [panelist("not_started", null)], sections: [] },
+      "/check-runs/2/panel": { check_run_id: 2, group_id: 1, group_name: "Group Alpha", disagreement_spread_fraction: 0.25, panelists: [panelist("submitted", 7)], sections: [] },
+      "/check-runs/1/panel": { check_run_id: 1, group_id: 1, group_name: "Group Alpha", disagreement_spread_fraction: 0.25, panelists: [panelist("not_started", null)], sections: [] },
+    }).fetcher);
+    renderPanel();
+    const earlier = await screen.findByRole("link", { name: "Open panel comparison for check 2" });
+    expect(earlier).toHaveAttribute("href", "/panel/checks/2");
+    expect(earlier.closest("li")).toHaveTextContent("1 of 1 sheet submitted");
+    expect(screen.getByRole("link", { name: "Open panel comparison for check 3" }).closest("li")).toHaveTextContent("Check 3 (latest)");
+    expect(screen.queryByRole("link", { name: "Open panel comparison for check 1" })).not.toBeInTheDocument();
+    expect(screen.getByText(/sheets on 1 earlier check/)).toBeInTheDocument();
+  });
+
+  it("never offers the bucket of ungrouped manuscripts as a group to invite into", async () => {
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": { items: [
+        { group_id: 1, group_name: "Ungrouped", panelists: [], latest_check: null },
+        { group_id: 2, group_name: "Group Alpha", panelists: [], latest_check: null },
+      ], total: 2, page: 1, page_size: 200 },
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+    }).fetcher);
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
+    const select = within(await screen.findByRole("dialog", { name: "Invite panelist" })).getByLabelText("Assign to group (optional)");
+    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["No group yet", "Group Alpha"]);
   });
 
   it("shows the server's email-in-use refusal under the Email field", async () => {

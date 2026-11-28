@@ -20,12 +20,14 @@ import type { CommentWorkspace } from "./useCommentWorkspace";
 
 type Order = "place" | "newest";
 
+/** What the comment is about, under its place line. The place itself
+ * ("Paragraph 6", "Page 3") is already said above, so this never repeats it. */
 function draftLabel(workspace: CommentWorkspace): string | null {
   const anchor = workspace.draft?.anchor;
   if (!anchor) return null;
   if (anchor.quote) return null;
-  if (anchor.kind === "docx_paragraph") return `Paragraph ${anchor.paragraph_index + 1}`;
-  return isWholePage(anchor) ? `The whole of page ${anchor.page}` : `Marked area on page ${anchor.page}`;
+  if (anchor.kind === "docx_paragraph") return "About the whole paragraph.";
+  return isWholePage(anchor) ? "About the whole page." : "About the marked area.";
 }
 
 function errorText(error: unknown): string {

@@ -8,13 +8,15 @@ import { type DashboardStats, useDashboardStats } from "../dashboard/useDashboar
 import { QUOTA_COPY, quotaCapacity } from "../shell/quotaCapacity";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
-import { CHART_BAND_LABELS, ChartCard, Donut } from "../ui/charts";
+import { CHART_BAND_LABELS, ChartCard, Donut, StackedBar } from "../ui/charts";
+import { usePanelOverview } from "../panel/usePanel";
 import { MeterBar } from "../ui/MeterBar";
 import { Skeleton } from "../ui/Skeleton";
 import { StatTile } from "../ui/StatTile";
 import { StatusChip } from "../ui/StatusChip";
 import {
   OVERVIEW_COPY,
+  panelCompletion,
   manuscriptsWord,
   notCheckedNote,
   queueTiles,
@@ -105,6 +107,47 @@ export function ReadinessCard() {
     );
   }
   return <ReadinessChart stats={stats.data} />;
+}
+
+/** Panel completion across each group's latest finished check. */
+export function PanelCompletionCard() {
+  const overview = usePanelOverview();
+  const footer = <Link className="signal-link-button" to="/panel">{OVERVIEW_COPY.openPanel}</Link>;
+  if (overview.isPending) {
+    return <ChartCard title={OVERVIEW_COPY.panelTitle} empty={<Skeleton label="Loading panel score sheets" lines={3} />} />;
+  }
+  if (overview.isError) {
+    return (
+      <ChartCard
+        title={OVERVIEW_COPY.panelTitle}
+        empty={<BlockError title={`${OVERVIEW_COPY.panelTitle} could not be loaded`} onRetry={() => void overview.refetch()} />}
+      />
+    );
+  }
+  const figures = panelCompletion(overview.data.items);
+  if (figures.assigned === 0) {
+    return <ChartCard title={OVERVIEW_COPY.panelTitle} empty={<p>{OVERVIEW_COPY.noPanelSheets}</p>} footerLink={footer} />;
+  }
+  return (
+    <ChartCard
+      title={OVERVIEW_COPY.panelTitle}
+      takeaway={figures.takeaway}
+      footerLink={footer}
+      table={{
+        caption: OVERVIEW_COPY.panelTitle,
+        columns: ["Score sheets", "Count"],
+        rows: [["Submitted", figures.submitted], ["Started", figures.drafts], ["Not started", figures.notStarted], ["Expected in total", figures.assigned]],
+      }}
+    >
+      <StackedBar
+        segments={[
+          { label: "Submitted", value: figures.submitted, series: "a" },
+          { label: "Started", value: figures.drafts, series: "b" },
+          { label: "Not started", value: figures.notStarted, series: "c" },
+        ]}
+      />
+    </ChartCard>
+  );
 }
 
 /** A block whose figures no endpoint provides yet. It says so instead of drawing zeros. */

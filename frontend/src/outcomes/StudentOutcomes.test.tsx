@@ -113,6 +113,26 @@ describe("Student Outcomes screen", () => {
     expect(within(dialog).getByText("Whole file: The file lists no outcomes.")).toBeVisible();
   });
 
+  it("opens the newly imported set and says it was imported, even before the list has read it again", async () => {
+    const imported = { id: 9, title: "BSIT Student Outcomes 2026", program_id: null, program: null, created_at: "", updated_at: "",
+      outcomes: [{ id: 91, code: "SO7", title: "Communicate", description: null, position: 0, tagged_criteria_count: 0 }] };
+    // The set list keeps answering without the new set, as a slow reload would.
+    stub([SUMMARY], (url, init) => {
+      if (url.pathname === "/so-sets/import" && init?.method === "POST") return json(imported);
+      if (url.pathname === "/so-sets/9") return json(imported);
+      return undefined;
+    });
+    renderPage();
+    await screen.findByRole("rowheader", { name: "SO1" });
+    fireEvent.click(screen.getByRole("button", { name: "Upload outcomes file" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upload outcomes file" });
+    fireEvent.change(within(dialog).getByLabelText("Outcomes file"), { target: { files: [new File(["code,title"], "so.csv", { type: "text/csv" })] } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import outcomes" }));
+    expect(await screen.findByText("BSIT Student Outcomes 2026 imported with 1 outcome.")).toBeInTheDocument();
+    expect(await screen.findByRole("rowheader", { name: "SO7" })).toBeVisible();
+    expect(screen.queryByRole("rowheader", { name: "SO1" })).not.toBeInTheDocument();
+  });
+
   it("asks again with the tag count when a set's outcomes are in use, and deletes with force", async () => {
     const deletes: string[] = [];
     stub([SUMMARY], (url, init) => {

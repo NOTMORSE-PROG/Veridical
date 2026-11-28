@@ -92,7 +92,9 @@ describe("score sheet rules (V-109)", () => {
     const done = sheet([entry(1, { confirmed: true }), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]);
     expect(blockingReason(done, new Map(), false)).toBeNull();
     expect(sheetProgress(done, new Map())).toMatchObject({ total: 2, scored: 2, acceptable: 0 });
-    expect(submitSummary(sheet([entry(1, { confirmed: true }), entry(2, { level_name: "Exemplary", confirmed: true })]))).toEqual({ kept: 1, changed: 1, presentation: 0 });
+    const chosenRow = entry(5, { ai_level_name: null, ai_points: null, ai_snapshot: null, level_name: "Beginning", points: 1, confirmed: true });
+    expect(submitSummary(sheet([entry(1, { confirmed: true }), entry(2, { level_name: "Exemplary", confirmed: true }), chosenRow])))
+      .toEqual({ accepted: 1, changed: 1, chosen: 1, presentation: 0 });
   });
 
   it("counts as the panelist's points only rows they confirmed", () => {
@@ -180,7 +182,8 @@ describe("score sheet screen (V-109, 4.14)", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Submit score sheet" }));
     const dialog = await screen.findByRole("dialog", { name: "Submit your score sheet?" });
-    expect(within(dialog).getByText("2 suggestions kept, 0 levels changed, 0 presentation criteria scored.")).toBeInTheDocument();
+    expect(within(dialog).getByText("2 suggestions accepted")).toBeInTheDocument();
+    expect(within(dialog).getByText("0 levels you chose instead of the suggestion")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Submit score sheet" }));
     expect(await screen.findByText("Confirm a level for every criterion before submitting. 1 not confirmed yet.")).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement?.id).toBe("sheet-row-2"));
@@ -210,6 +213,16 @@ describe("score sheet screen (V-109, 4.14)", () => {
     fireEvent.click(screen.getByRole("button", { name: "The report for this manuscript (read only)" }));
     expect(await screen.findByText("Recorded grades are hidden until you submit your sheet")).toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it("counts one comment as one comment on its tab", async () => {
+    renderSheet({
+      "/panel/check-runs/5/sheet": sheet([entry(1)]),
+      "/panel/check-runs/5/comments": { items: [{ id: 1, check_run_id: 5, author: { id: 9, display_name: "P", role: "panelist" }, is_mine: true, page: 1,
+        anchor: { kind: "pdf_region", page: 1, rects: [{ x: 0, y: 0, w: 1, h: 1 }] }, quote_verified: false, body: "x", created_at: "2026-11-28T00:00:00Z", edited_at: null, edited: false }],
+        total: 1, page: 1, page_size: 200 },
+    });
+    expect(await screen.findByRole("tab", { name: "Comments, 1 comment" })).toBeInTheDocument();
   });
 
   it("says when the sheet is not the panelist's to open", async () => {

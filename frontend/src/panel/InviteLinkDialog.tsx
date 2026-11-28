@@ -2,7 +2,7 @@
 // in the parent's state only while this dialog is open: never in the URL,
 // never in browser storage, never in the query cache. Closing it drops the
 // link; a lost link is replaced by issuing a new one.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDateTime } from "../domain/localDate";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -21,16 +21,42 @@ export function InviteLinkDialog({ link, onClose }: { link: IssuedLink; onClose:
   const [copyFailed, setCopyFailed] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
   const fieldRef = useRef<HTMLInputElement>(null);
+  const closeAnywayRef = useRef<HTMLButtonElement>(null);
+
+  // When the warning replaces Done, focus moves to its first choice instead
+  // of being lost with the button that disappeared.
+  useEffect(() => {
+    if (confirmingClose && !copied) closeAnywayRef.current?.focus();
+  }, [confirmingClose, copied]);
+
+  function copyFromField(): boolean {
+    const field = fieldRef.current;
+    if (!field) return false;
+    field.focus();
+    field.select();
+    try {
+      // Older copy command: works where the clipboard API is refused, for
+      // example in a page that is not a secure context.
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    }
+  }
 
   async function copy() {
     setCopyFailed(false);
     try {
+      if (!navigator.clipboard) throw new Error("No clipboard");
       await navigator.clipboard.writeText(link.url);
       setCopied(true);
       setConfirmingClose(false);
     } catch {
-      // Clipboard access can be refused; the field stays selectable.
-      fieldRef.current?.select();
+      if (copyFromField()) {
+        setCopied(true);
+        setConfirmingClose(false);
+        return;
+      }
+      // The field stays selected for Ctrl+C.
       setCopyFailed(true);
     }
   }
@@ -49,7 +75,7 @@ export function InviteLinkDialog({ link, onClose }: { link: IssuedLink; onClose:
       onClose={requestClose}
       initialFocus="first-field"
       actions={confirmingClose && !copied ? <>
-        <Button variant="secondary" onClick={onClose}>Close without copying</Button>
+        <Button ref={closeAnywayRef} variant="secondary" onClick={onClose}>Close without copying</Button>
         <Button variant="primary" onClick={() => { void copy(); }}>Copy link</Button>
       </> : <Button variant="secondary" onClick={requestClose}>Done</Button>}
     >

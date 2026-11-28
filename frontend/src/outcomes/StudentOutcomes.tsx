@@ -52,7 +52,11 @@ export function StudentOutcomesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const items = sets.data?.items ?? [];
   const requested = Number(searchParams.get(SET_PARAM)) || undefined;
-  const selectedId = items.some((item) => item.id === requested) ? requested : items[0]?.id;
+  // A set just made or imported is selected before the list has read it
+  // again; until then the address must not fall back to the first set.
+  const [justCreated, setJustCreated] = useState<number | null>(null);
+  const selectedId = items.some((item) => item.id === requested) || (requested !== undefined && requested === justCreated)
+    ? requested : items[0]?.id;
   const set = useOutcomeSet(selectedId);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [status, setStatus] = useState("");
@@ -77,6 +81,11 @@ export function StudentOutcomesPage() {
     createSet.reset();
     updateSet.reset();
     deleteSet.reset();
+  }
+
+  function selectNewSet(id: number) {
+    setJustCreated(id);
+    selectSet(id);
   }
 
   function selectSet(id: number) {
@@ -141,13 +150,13 @@ export function StudentOutcomesPage() {
       <ImportDialog programs={programs.data ?? []} onClose={close} onImported={(created) => {
         setStatus(`${created.title} imported with ${created.outcomes.length} ${created.outcomes.length === 1 ? "outcome" : "outcomes"}.`);
         close();
-        selectSet(created.id);
+        selectNewSet(created.id);
       }} />
     )}
     {editing?.kind === "new-set" && (
       <SetDialog set={null} programs={programs.data ?? []} busy={createSet.isPending} serverError={errorText(createSet.error)}
         onClose={close} onSave={(value) => createSet.mutate(value, {
-          onSuccess: (created) => { setStatus(`${created.title} created.`); close(); selectSet(created.id); },
+          onSuccess: (created) => { setStatus(`${created.title} created.`); close(); selectNewSet(created.id); },
         })} />
     )}
     {set.data && editing?.kind === "edit-set" && (

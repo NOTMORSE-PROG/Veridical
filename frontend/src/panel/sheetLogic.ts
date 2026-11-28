@@ -121,12 +121,15 @@ export function confirmedPoints(entries: readonly SheetEntryOut[], pending: Read
   return entries.reduce((sum, entry) => sum + (entry.confirmed && entry.points !== null && !pending.has(entry.criterion_id) ? entry.points : 0), 0);
 }
 
-/** The counts the submit dialog states. */
-export function submitSummary(sheet: PanelSheetOut): { kept: number; changed: number; presentation: number } {
+/** The counts the submit dialog states: suggestions the panelist accepted,
+ * kept apart from the levels they chose themselves (instead of a suggestion,
+ * or where there was none), and presentation rows. */
+export function submitSummary(sheet: PanelSheetOut): { accepted: number; changed: number; chosen: number; presentation: number } {
   const entries = sheet.sections.flatMap((section) => section.entries);
   return {
-    kept: entries.filter((entry) => entry.ai_level_name !== null && entry.level_name === entry.ai_level_name).length,
+    accepted: entries.filter((entry) => entry.ai_level_name !== null && entry.level_name === entry.ai_level_name).length,
     changed: entries.filter((entry) => entry.ai_level_name !== null && entry.level_name !== null && entry.level_name !== entry.ai_level_name).length,
+    chosen: entries.filter((entry) => entry.scope !== "presentation" && entry.ai_level_name === null && entry.level_name !== null).length,
     presentation: entries.filter((entry) => entry.scope === "presentation" && entry.level_name !== null).length,
   };
 }

@@ -167,7 +167,8 @@ describe("comments rail (V-109)", () => {
     expect(await screen.findByText("No comments yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Comment\s*on paragraph 2/ }));
     const composer = await screen.findByRole("region", { name: "New comment" });
-    expect(within(composer).getAllByText("Paragraph 2").length).toBeGreaterThan(0);
+    expect(within(composer).getAllByText("Paragraph 2")).toHaveLength(1);
+    expect(within(composer).getByText("About the whole paragraph.")).toBeInTheDocument();
     expect(within(composer).getByLabelText("Comment")).toHaveFocus();
     fireEvent.change(within(composer).getByLabelText("Comment"), { target: { value: "Name the instrument." } });
     fireEvent.click(within(composer).getByRole("button", { name: "Save comment" }));

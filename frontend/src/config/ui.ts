@@ -201,3 +201,7 @@ export const INVITE_RATE_LIMIT_PAUSE_MS = 60_000;
 // Titles left out of a panelist's initials on the comparison's dot strip, so
 // "Prof. Ana Cruz" reads "AC". Compared without case and without the period.
 export const NAME_HONORIFICS: readonly string[] = ["prof", "dr", "engr", "mr", "ms", "mrs", "sir", "maam"];
+// The Panel page reads the score sheets of at most this many of the newest
+// finished checks (one request each), so a group's older checks with sheets
+// stay visible without reading the whole history.
+export const PANEL_CHECK_SCAN_LIMIT = 30;

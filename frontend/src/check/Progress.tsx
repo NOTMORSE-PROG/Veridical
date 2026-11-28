@@ -2,7 +2,7 @@ import { ReviewDeskReturnLink } from "../routing/ReviewDeskReturnLink";
 // Screen 4g — transparent, cancellable check progress (F3.1–F3.6/F8.1).
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import type { CheckRun, CheckRunStatus } from "../api/types";
+import type { CheckRun, CheckRunStatus, ReportOut } from "../api/types";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
@@ -14,7 +14,8 @@ import { useCancelCheckRun, useCheckRun } from "./useCheckRun";
 import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
-import { buildProcessSteps } from "../domain/processSteps";
+import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
+import { useReport } from "../report/useReport";
 import { workspaceStepPath } from "../report/reviewStep";
 import { formatDateTime } from "../domain/localDate";
 
@@ -135,14 +136,16 @@ const STAGE_MARKS: Record<StageState, string> = {
 // A check exists only for a confirmed rubric and a prepared manuscript, so
 // those two steps are done. What review still needs is not known here; the
 // review workspace states it.
-function processSteps(run: CheckRun) {
+function processSteps(run: CheckRun, report: ReportOut | undefined) {
   return buildProcessSteps({
     rubric: { confirmed: true, href: "/rubric" },
     manuscript: { state: "ready", href: "/dashboard" },
     check: { status: run.status, href: `/checks/${run.id}` },
     review: { href: run.status === "done" ? `/report/${run.id}/document` : undefined },
-    panel: null,
-    result: { decision: null, href: run.status === "done" ? workspaceStepPath(run.id, "decision") : undefined },
+    // The same panel facts as the report and the workspace; unknown until
+    // the finished check's report has loaded.
+    panel: report ? panelProcessFacts(report.panel_summary, run.id) : undefined,
+    result: { decision: report?.decision ?? null, href: run.status === "done" ? workspaceStepPath(run.id, "decision") : undefined },
   });
 }
 
@@ -154,6 +157,7 @@ export function CheckProgressPage() {
   const { checkRunId } = useParams<{ checkRunId: string }>();
   const id = Number(checkRunId);
   const { data: run, isPending, isError, refetch } = useCheckRun(id);
+  const report = useReport(run?.status === "done" ? id : 0);
   const cancel = useCancelCheckRun(id);
   const [showCancel, setShowCancel] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -199,7 +203,7 @@ export function CheckProgressPage() {
       ) : (
         <>
           <Panel label="Where this manuscript stands" bodyClassName="signal-check-progress__process" flow="none">
-            <ProcessStepper steps={processSteps(run)} density="full" />
+            <ProcessStepper steps={processSteps(run, report.data)} density="full" />
           </Panel>
 
 

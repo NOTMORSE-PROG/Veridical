@@ -12,6 +12,10 @@ import { BACKGROUND_UPLOAD_BUSY_RETRY, BACKGROUND_UPLOAD_DISMISSED_KEPT } from "
 import { traySummary } from "./traySummary";
 import { ActionLink } from "../ui/ActionLink";
 import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import type { TitlePageProposal } from "../api/types";
+import { GroupAssignmentFields } from "../check/GroupAssignmentFields";
+import { needsGroup } from "./needsGroup";
 
 export type UploadPhase = "waiting" | "sending" | "preparing" | "done" | "failed";
 
@@ -35,6 +39,12 @@ export interface BackgroundUpload {
   // On a refusal: whether the server kept a record of the attempt.
   keptRecord?: boolean;
   error?: string;
+  // The group the prepared manuscript was filed under, and what its title
+  // page proposed. A manuscript filed under no group asks for one in the
+  // tray, since the upload dialog closed before the file was read.
+  groupLabel?: string;
+  groupProposal?: TitlePageProposal;
+  groupConfirmed?: boolean;
 }
 
 export interface BackgroundUploadOptions {
@@ -87,8 +97,9 @@ function fromStatus(status: UploadStatus): Partial<BackgroundUpload> {
   const checkStartError = status.check_start_error?.trim() || undefined;
   if (status.status === "done") {
     try {
-      return { phase: "done", percent: null, serverOwned: true, manuscriptId: validateIngestReceipt(status.result).manuscript_id,
-        checkRunId, checkStartError };
+      const receipt = validateIngestReceipt(status.result);
+      return { phase: "done", percent: null, serverOwned: true, manuscriptId: receipt.manuscript_id,
+        checkRunId, checkStartError, groupLabel: receipt.group_label, groupProposal: receipt.group_proposal };
     } catch {
       return { phase: "failed", percent: null, error: UNCONFIRMED };
     }
@@ -145,7 +156,8 @@ export function BackgroundUploadsProvider({ children }: { children: ReactNode })
       const receipt = validateIngestReceipt(out);
       files.current.delete(id);
       const patch: Partial<BackgroundUpload> = { phase: "done", percent: null, serverOwned: true, manuscriptId: receipt.manuscript_id,
-        checkRunId: last ? startedCheckId(last) : undefined, checkStartError: last?.check_start_error?.trim() || undefined };
+        checkRunId: last ? startedCheckId(last) : undefined, checkStartError: last?.check_start_error?.trim() || undefined,
+        groupLabel: receipt.group_label, groupProposal: receipt.group_proposal };
       update(id, patch);
       settled(patch);
     } catch (error) {
@@ -238,9 +250,14 @@ export function BackgroundUploadsProvider({ children }: { children: ReactNode })
   }, [leaving]);
 
   const value = useMemo(() => ({ uploads, canStartCheck: directUpload(), start, dismiss }), [uploads, start, dismiss]);
+  const groupConfirmed = useCallback((id: string, label: string | undefined) => {
+    update(id, { groupConfirmed: true, groupLabel: label });
+    void queryClient.invalidateQueries({ queryKey: ["manuscripts"] });
+  }, [update, queryClient]);
   return <BackgroundUploadsContext.Provider value={value}>
     {children}
-    {uploads.length > 0 && <UploadTray uploads={uploads} canRetry={(id) => files.current.has(id)} onDismiss={dismiss} onDismissAll={dismissAll} onRetry={retry} />}
+    {uploads.length > 0 && <UploadTray uploads={uploads} canRetry={(id) => files.current.has(id)} onDismiss={dismiss} onDismissAll={dismissAll} onRetry={retry}
+      onGroupConfirmed={groupConfirmed} />}
   </BackgroundUploadsContext.Provider>;
 }
 
@@ -291,10 +308,26 @@ function useTrayHeight(node: HTMLElement | null) {
   }, [node]);
 }
 
-function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry }: {
+function ChooseGroupDialog({ item, onClose, onDone }: { item: BackgroundUpload; onClose: () => void; onDone: (label: string | undefined) => void }) {
+  const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (item.manuscriptId === undefined) return null;
+  return <Dialog title={`Confirm the group for ${item.fileName}`} size="lg" onClose={busy ? undefined : onClose} actions={<div ref={setActionsTarget} />}>
+    <GroupAssignmentFields manuscriptId={item.manuscriptId} initialProposal={item.groupProposal} actionsTarget={actionsTarget} onBusyChange={setBusy}
+      onDone={(result) => {
+        if (result) onDone("group_label" in result ? result.group_label : undefined);
+        else onClose();
+      }} />
+  </Dialog>;
+}
+
+function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry, onGroupConfirmed }: {
   uploads: BackgroundUpload[]; canRetry: (id: string) => boolean; onDismiss: (id: string) => void;
   onDismissAll: (ids: readonly string[]) => void; onRetry: (id: string) => void;
+  onGroupConfirmed: (id: string, label: string | undefined) => void;
 }) {
+  const [choosingGroup, setChoosingGroup] = useState<string | null>(null);
+  const choosing = uploads.find((item) => item.id === choosingGroup);
   const listId = useId();
   const [tray, setTray] = useState<HTMLElement | null>(null);
   useTrayHeight(tray);
@@ -348,7 +381,9 @@ function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry }: {
         {item.phase === "failed" && item.keptRecord !== undefined && <p className="signal-field-hint">{item.keptRecord ? UPLOAD_REFUSAL_COPY.kept : UPLOAD_REFUSAL_COPY.notKept}</p>}
         {item.phase === "failed" && item.keptRecord && <ActionLink variant="secondary" to="/dashboard">{UPLOAD_REFUSAL_COPY.openDesk}</ActionLink>}
         {item.phase === "failed" && !canRetry(item.id) && <p className="signal-field-hint">Choose the file again in Upload manuscript.</p>}
+        {needsGroup(item) && <p className="signal-field-hint">No group is set for this manuscript yet. Confirm which group it belongs to.</p>}
         <div className="signal-upload-tray__actions">
+          {needsGroup(item) && <Button variant="secondary" onClick={() => setChoosingGroup(item.id)}>Confirm the group</Button>}
           {item.phase === "done" && item.checkRunId !== undefined && <ActionLink variant="secondary" to={`/checks/${item.checkRunId}`} onClick={() => onDismiss(item.id)}>Open the check</ActionLink>}
           {/* A refused start may still have created the check, so Manuscripts is
               offered instead of a second start. */}
@@ -361,5 +396,7 @@ function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry }: {
         </div>
       </li>)}
     </ul>
+    {choosing && <ChooseGroupDialog item={choosing} onClose={() => setChoosingGroup(null)}
+      onDone={(label) => { onGroupConfirmed(choosing.id, label); setChoosingGroup(null); }} />}
   </aside>;
 }
