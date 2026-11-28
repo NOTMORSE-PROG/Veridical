@@ -1767,7 +1767,9 @@ export interface RubricSection {
   meets_pass_mark: boolean | null;
   /** What automatic points would give. Only ever shown as a suggestion. */
   provisional_meets_pass_mark?: boolean | null;
+  /** Levelled paper criteria with a level; `n_confirmed` of them a person stands behind, the rest are proposed. */
   n_decided: number;
+  n_confirmed?: number;
   n_levelled: number;
   pending_presentation_points: number;
   n_presentation_criteria: number;
@@ -1796,7 +1798,9 @@ export interface OutcomeRollupRow {
   rating_basis_label: string | null;
   n_criteria: number;
   n_shared_criteria: number;
+  /** Levelled paper criteria with a level; `n_confirmed` of them a person stands behind, the rest are proposed. */
   n_decided: number;
+  n_confirmed?: number;
   n_levelled: number;
   contributing_rubrics: OutcomeContributingRubric[];
   reported_only_note: string | null;
@@ -2117,6 +2121,10 @@ export interface SheetAiSnapshot {
   level?: { name: string; ordinal: number; points: number; descriptor: string };
   grading_reasoning?: string;
   ai_suggestion?: SheetAiSuggestionSnapshot;
+  /** Present on an unsure proposal only. */
+  confidence?: "unsure";
+  /** Why an unsure proposal deserves extra care: text in the manuscript addressed to a grader. */
+  unsure_reason?: "injection_suspected";
 }
 
 export interface SheetEntryOut {
@@ -2127,6 +2135,8 @@ export interface SheetEntryOut {
   max_points: number;
   ai_level_name: string | null;
   ai_points: number | null;
+  /** "decided": pre-filled, covered by accept-all. "unsure": the system left the criterion for a person; shown for reference only, never pre-filled or accepted in bulk. Null with no proposal. */
+  ai_confidence?: ProposalConfidence | null;
   ai_snapshot: SheetAiSnapshot | null;
   level_name: string | null;
   points: number | null;
@@ -2188,6 +2198,12 @@ export interface LevelPointsOut {
   points: number;
 }
 
+export type ProposalConfidence = "decided" | "unsure";
+
+export interface AiProposalOut extends LevelPointsOut {
+  confidence?: ProposalConfidence;
+}
+
 export interface ComparisonEntryOut {
   panelist_id: number | null;
   sheet_id: number;
@@ -2203,7 +2219,7 @@ export interface ComparisonCriterionOut {
   text: string;
   scope: "paper" | "presentation";
   max_points: number;
-  ai_proposal: LevelPointsOut | null;
+  ai_proposal: AiProposalOut | null;
   instructor_level: LevelPointsOut | null;
   entries: ComparisonEntryOut[];
   n_submitted: number;
@@ -2304,6 +2320,8 @@ export interface PanelistReportOut {
 
 export interface PanelSummarySectionOut {
   position: number;
+  rubric_id?: number | null;
+  title?: string;
   panel_mean_points: number | null;
   max_points: number;
   pass_mark: number;
@@ -2318,6 +2336,9 @@ export interface PanelSummaryOut {
 }
 
 export interface ReportOut {
+  /** Criterion rows a person stands behind, and rows that only carry a grade the system proposed. */
+  n_criteria_confirmed?: number;
+  n_criteria_proposed?: number;
   /** Null when nobody is on the group's panel and no sheet exists. */
   panel_summary?: PanelSummaryOut | null;
   comment_count?: number;

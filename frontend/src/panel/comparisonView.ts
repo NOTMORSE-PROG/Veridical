@@ -24,8 +24,26 @@ export function isIn(panelist: ComparisonPanelistOut): boolean {
   return panelist.state === "submitted";
 }
 
+/** A level the system proposed but was not sure about: shown in the AI
+ * suggestion column marked as such, and never a "change" for a panelist to
+ * explain, since it was never pre-filled on their sheet. */
+export function isUnsureProposal(criterion: ComparisonCriterionOut): boolean {
+  return criterion.ai_proposal?.confidence === "unsure";
+}
+
 export function isChanged(criterion: ComparisonCriterionOut, entry: ComparisonEntryOut | null): boolean {
-  return Boolean(entry?.level_name && criterion.ai_proposal && entry.level_name !== criterion.ai_proposal.level_name);
+  return Boolean(entry?.level_name && criterion.ai_proposal && !isUnsureProposal(criterion) && entry.level_name !== criterion.ai_proposal.level_name);
+}
+
+export const UNSURE_PROPOSAL_NOTE = "system not sure";
+export const UNSURE_COLUMN_NOTE = "Not sure: the system left this criterion for a person. Its level is shown for reference and was not pre-filled on the score sheets.";
+
+/** The AI suggestion cell: the level and points, marked when the system was
+ * not sure about it. `points` joins like the cell it sits in. */
+export function proposalText(criterion: ComparisonCriterionOut, join: (level: string, pts: string) => string): string {
+  if (!criterion.ai_proposal) return "None";
+  const text = join(criterion.ai_proposal.level_name, points(criterion.ai_proposal.points));
+  return isUnsureProposal(criterion) ? `${text} (${UNSURE_PROPOSAL_NOTE})` : text;
 }
 
 /** The agreement column in words. */
@@ -64,7 +82,7 @@ export function comparisonCsv(section: ComparisonSectionOut, panelists: readonly
   const rows = section.criteria.map((criterion) => [
     criterion.text,
     criterion.scope === "presentation" ? "Presentation" : "Paper",
-    criterion.ai_proposal ? `${criterion.ai_proposal.level_name} (${points(criterion.ai_proposal.points)})` : "None",
+    proposalText(criterion, (level, pts) => `${level} (${pts})`),
     criterion.instructor_level ? `${criterion.instructor_level.level_name} (${points(criterion.instructor_level.points)})` : "Not recorded",
     ...panelists.map((panelist) => {
       if (!isIn(panelist)) return "Not in yet";

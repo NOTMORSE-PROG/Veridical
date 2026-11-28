@@ -2,7 +2,21 @@
 // spec 4.14). Kept apart from the screen so the rules can be read and
 // tested on their own. The panelist confirms every row: a pre-filled
 // suggestion counts only once they keep it, change it, or accept all.
+// A suggestion the system was unsure of is shown for reference only: the
+// row starts empty, accept-all leaves it alone and no reason is asked for.
 import type { PanelSheetOut, SheetEntryOut } from "../api/types";
+
+/** A suggestion the system decided itself: pre-filled, accepted in bulk, and
+ * the one a changed level needs a reason against. Rows from a server that
+ * predates the strength field read as decided, as the server stores them. */
+export function hasDecidedSuggestion(entry: SheetEntryOut): boolean {
+  return entry.ai_level_name !== null && entry.ai_confidence !== "unsure";
+}
+
+/** A level the system proposed but was not sure about, shown for reference. */
+export function hasUnsureSuggestion(entry: SheetEntryOut): boolean {
+  return entry.ai_level_name !== null && entry.ai_confidence === "unsure";
+}
 
 /** A changed level waiting for its reason. Not on the server yet. */
 export interface PendingChange {
@@ -16,11 +30,13 @@ export type RowState =
   | "changed" // the panelist chose another level and gave a reason
   | "changing" // another level chosen here, its reason not saved yet
   | "empty" // no level yet (presentation rows, and rows with no suggestion)
-  | "scored"; // a level the panelist chose on a row with no suggestion
+  | "used" // the panelist chose the level the system was unsure of
+  | "scored"; // a level the panelist chose on a row with no decided suggestion
 
 export function rowState(entry: SheetEntryOut, pending?: PendingChange): RowState {
   if (pending) return "changing";
   if (entry.level_name === null) return "empty";
+  if (hasUnsureSuggestion(entry)) return entry.level_name === entry.ai_level_name ? "used" : "scored";
   if (entry.ai_level_name === null) return "scored";
   if (entry.level_name !== entry.ai_level_name) return "changed";
   return entry.confirmed ? "kept" : "suggested";
@@ -36,6 +52,9 @@ export interface SheetProgress {
   needReason: number;
   // Paper rows accept-all would confirm.
   acceptable: number;
+  // Empty paper rows with a suggestion the system was unsure of; accept-all
+  // leaves them for the panelist.
+  unsureOpen: number;
   allPresentation: boolean;
 }
 
@@ -49,7 +68,8 @@ export function sheetProgress(sheet: PanelSheetOut, pending: ReadonlyMap<number,
     otherEmpty: empty.filter((entry) => entry.scope !== "presentation").length,
     unconfirmed: entries.filter((entry) => entry.level_name !== null && !entry.confirmed && !pending.has(entry.criterion_id)).length,
     needReason: pending.size,
-    acceptable: entries.filter((entry) => entry.scope === "paper" && entry.ai_level_name !== null && !entry.confirmed).length,
+    acceptable: entries.filter((entry) => entry.scope === "paper" && hasDecidedSuggestion(entry) && !entry.confirmed).length,
+    unsureOpen: empty.filter((entry) => entry.scope === "paper" && hasUnsureSuggestion(entry)).length,
     allPresentation: entries.length > 0 && entries.every((entry) => entry.scope === "presentation"),
   };
 }
@@ -127,9 +147,9 @@ export function confirmedPoints(entries: readonly SheetEntryOut[], pending: Read
 export function submitSummary(sheet: PanelSheetOut): { accepted: number; changed: number; chosen: number; presentation: number } {
   const entries = sheet.sections.flatMap((section) => section.entries);
   return {
-    accepted: entries.filter((entry) => entry.ai_level_name !== null && entry.level_name === entry.ai_level_name).length,
-    changed: entries.filter((entry) => entry.ai_level_name !== null && entry.level_name !== null && entry.level_name !== entry.ai_level_name).length,
-    chosen: entries.filter((entry) => entry.scope !== "presentation" && entry.ai_level_name === null && entry.level_name !== null).length,
+    accepted: entries.filter((entry) => hasDecidedSuggestion(entry) && entry.level_name === entry.ai_level_name).length,
+    changed: entries.filter((entry) => hasDecidedSuggestion(entry) && entry.level_name !== null && entry.level_name !== entry.ai_level_name).length,
+    chosen: entries.filter((entry) => entry.scope !== "presentation" && !hasDecidedSuggestion(entry) && entry.level_name !== null).length,
     presentation: entries.filter((entry) => entry.scope === "presentation" && entry.level_name !== null).length,
   };
 }
@@ -155,6 +175,15 @@ export function rowStateLine(entry: SheetEntryOut, state: RowState, pending?: Pe
     case "changed": return `You changed this from ${entry.ai_level_name} to ${entry.level_name}.`;
     case "changing": return `You are changing this from ${entry.ai_level_name} to ${pending?.level}. Give a reason, then save it.`;
     case "empty": return "Needs your score.";
+    case "used": return "You chose the level the system suggested for reference.";
     case "scored": return "You scored this.";
   }
+}
+
+/** Said in the accept-all confirmation: rows whose suggestion the system was
+ * unsure of are left for the panelist to choose. */
+export function unsureLeftOut(n: number): string {
+  return n === 1
+    ? "The 1 criterion where the system was not sure is not included; choose that level yourself."
+    : `The ${n} criteria where the system was not sure are not included; choose those levels yourself.`;
 }

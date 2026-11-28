@@ -105,6 +105,18 @@ describe("score sheet rules (V-109)", () => {
   it("never counts presentation rows as rows accept-all would confirm", () => {
     expect(sheetProgress(sheet([entry(1), entry(2), PRESENTATION]), new Map()).acceptable).toBe(2);
   });
+
+  it("leaves unsure suggestions out of accept-all and the accepted count", () => {
+    const unsure = entry(2, { ai_confidence: "unsure", level_name: null, points: null });
+    const progress = sheetProgress(sheet([entry(1), unsure, PRESENTATION]), new Map());
+    expect(progress.acceptable).toBe(1);
+    expect(progress.unsureOpen).toBe(1);
+    expect(rowState(unsure)).toBe("empty");
+    expect(rowState({ ...unsure, level_name: "Proficient", confirmed: true })).toBe("used");
+    expect(rowState({ ...unsure, level_name: "Exemplary", confirmed: true })).toBe("scored");
+    const done = sheet([{ ...unsure, level_name: "Exemplary", points: 4, confirmed: true }]);
+    expect(submitSummary(done)).toMatchObject({ accepted: 0, changed: 0, chosen: 1 });
+  });
 });
 
 describe("score sheet screen (V-109, 4.14)", () => {
@@ -160,6 +172,40 @@ describe("score sheet screen (V-109, 4.14)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save change" }));
     expect(await screen.findByText("You changed this from Proficient to Developing.")).toBeInTheDocument();
     expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ level_name: "Developing", override_reason: "Cites but does not compare.", expected_revision: 3 });
+  });
+
+  it("shows an unsure suggestion for reference only: not pre-filled, not in accept-all, no reason to differ", async () => {
+    const unsure = entry(2, {
+      ai_level_name: "Developing", ai_points: 2, ai_confidence: "unsure", level_name: null, points: null,
+      ai_snapshot: { reasoning: "Some related work is reviewed.", evidence: [], confidence: "unsure", unsure_reason: "injection_suspected" },
+    });
+    const used = sheet([entry(1), { ...unsure, level_name: "Developing", points: 2, confirmed: true }, PRESENTATION], { revision: 4 });
+    const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), unsure, PRESENTATION]), "PUT /panel/check-runs/5/sheet/entries/2": used });
+    expect(await screen.findByText("The system was not sure about this level. Its suggestion is shown for reference.")).toBeInTheDocument();
+    expect(screen.getByText(/text addressed to an automated grader/)).toBeInTheDocument();
+    expect(screen.getByText("System suggestion, for reference")).toBeInTheDocument();
+    const row = document.getElementById("sheet-row-2")!;
+    expect(within(row).getByText("Needs your score.")).toBeInTheDocument();
+    expect(within(row).queryByRole("radio", { checked: true })).toBeNull();
+    // Accept-all covers the decided suggestion only, and says so.
+    fireEvent.click(screen.getByRole("button", { name: "Accept 1 remaining suggestion" }));
+    const confirm = screen.getByRole("group", { name: "Accept the remaining suggestions" });
+    expect(within(confirm).getByText(/The 1 criterion where the system was not sure is not included; choose that level yourself\./)).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    // Choosing another level asks for no reason.
+    fireEvent.click(within(row).getByRole("radio", { name: /Exemplary/ }));
+    expect(within(row).queryByLabelText("Reason for the change")).toBeNull();
+    await waitFor(() => expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ level_name: "Exemplary", override_reason: null, expected_revision: 3 }));
+  });
+
+  it("chooses the unsure suggestion with one button", async () => {
+    const unsure = entry(2, { ai_level_name: "Developing", ai_points: 2, ai_confidence: "unsure", level_name: null, points: null, ai_snapshot: { reasoning: "r", evidence: [], confidence: "unsure" } });
+    const used = sheet([{ ...unsure, level_name: "Developing", points: 2, confirmed: true }], { revision: 4 });
+    const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([unsure]), "PUT /panel/check-runs/5/sheet/entries/2": used });
+    fireEvent.click(await screen.findByRole("button", { name: "Use this suggestion: Developing, criterion 1" }));
+    expect(await screen.findByText("You chose the level the system suggested for reference.")).toBeInTheDocument();
+    expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ level_name: "Developing", override_reason: null, expected_revision: 3 });
+    expect(screen.queryByRole("button", { name: /Use this suggestion/ })).toBeNull();
   });
 
   it("keeps Submit closed while a suggestion is unconfirmed, and jumps to the row", async () => {

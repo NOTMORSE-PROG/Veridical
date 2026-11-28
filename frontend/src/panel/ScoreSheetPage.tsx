@@ -32,7 +32,7 @@ import { useCommentWorkspace } from "./comments/useCommentWorkspace";
 import { passMarkText } from "../rubric/rubricFacts";
 import { points } from "./panelWords";
 import { SheetRow } from "./SheetRow";
-import { blockingReasons, confirmedPoints, type PendingChange, progressSentence, sheetProgress, submitSummary } from "./sheetLogic";
+import { blockingReasons, confirmedPoints, hasDecidedSuggestion, type PendingChange, progressSentence, sheetProgress, submitSummary, unsureLeftOut } from "./sheetLogic";
 import {
   useAcceptAllSuggestions, usePanelistParagraphs, usePanelistReport, usePanelistViewer, useScoreSheet, useSetSheetEntry, useSubmitSheet,
 } from "./usePanel";
@@ -119,7 +119,9 @@ export function ScoreSheetPage() {
   }
 
   function choose(entry: SheetEntryOut, level: string) {
-    if (entry.ai_level_name !== null && level !== entry.ai_level_name) {
+    // Only a decided suggestion asks for a reason: a level the system was
+    // unsure of was never pre-filled, so choosing another is not a change.
+    if (hasDecidedSuggestion(entry) && level !== entry.ai_level_name) {
       // A changed level waits here until its reason is written.
       setPending((current) => new Map(current).set(entry.criterion_id, { level, reason: current.get(entry.criterion_id)?.reason ?? "" }));
       return;
@@ -273,7 +275,7 @@ export function ScoreSheetPage() {
                   )}
                   {confirmingAccept && (
                     <div className="signal-comment-confirm" role="group" aria-label="Accept the remaining suggestions">
-                      <p>Keep the suggested level for {progress.acceptable} paper {progress.acceptable === 1 ? "criterion" : "criteria"} you have not reviewed yet? You can still change any of them before you submit. Presentation criteria are not touched.</p>
+                      <p>Keep the suggested level for {progress.acceptable} paper {progress.acceptable === 1 ? "criterion" : "criteria"} you have not reviewed yet? You can still change any of them before you submit. Presentation criteria are not touched.{progress.unsureOpen > 0 && <> {unsureLeftOut(progress.unsureOpen)}</>}</p>
                       <Button variant="primary" busy={acceptAll.isPending} onClick={() => runAcceptAll(data)} autoFocus>
                         {progress.acceptable === 1 ? "Accept 1 suggestion" : `Accept ${progress.acceptable} suggestions`}
                       </Button>

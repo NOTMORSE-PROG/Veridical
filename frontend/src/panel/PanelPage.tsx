@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
 import { formatDate } from "../domain/localDate";
-import { UNGROUPED_LABEL } from "../domain/manuscriptLabel";
+import { isNoGroupName, NO_GROUP_LABEL } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
@@ -44,7 +44,7 @@ type Task =
 /** The bucket for manuscripts whose group was never confirmed. It is listed
  * so its sheets stay visible, but never offered as a group to choose. */
 function isNoGroup(group: OverviewGroupOut): boolean {
-  return group.group_name === UNGROUPED_LABEL;
+  return isNoGroupName(group.group_name);
 }
 
 function issued(out: PanelistInviteOut, reissued: boolean): IssuedLink {
@@ -225,7 +225,7 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
               return (
                 <li key={group.group_id}>
                   <button type="button" className="signal-panel-groups__item" aria-current={current ? "true" : undefined} onClick={() => select(group.group_id)}>
-                    <span className="signal-panel-groups__name">{isNoGroup(group) ? "Manuscripts with no group" : group.group_name}</span>
+                    <span className="signal-panel-groups__name">{isNoGroup(group) ? NO_GROUP_LABEL : group.group_name}</span>
                     <span className="signal-field-hint">
                       {group.panelists.length === 0 ? "No panelists yet"
                         : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · latest check: ${submitted} of ${group.panelists.length} sheets submitted` : ""}${earlierWithSheets > 0 ? ` · sheets on ${plural(earlierWithSheets, "earlier check", "earlier checks")}` : ""}`}
@@ -263,7 +263,7 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
   return (
     <section className="signal-panel-groups__detail signal-section-flow" aria-labelledby={`group-${group.group_id}-title`}>
       <Panel
-        title={isNoGroup(group) ? "Manuscripts with no group" : group.group_name}
+        title={isNoGroup(group) ? NO_GROUP_LABEL : group.group_name}
         headingId={`group-${group.group_id}-title`}
         headingLevel={2}
         actions={isNoGroup(group) ? undefined : <Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>}
@@ -307,7 +307,7 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
                   { label: SHEET_STATE_WORD.not_started, value: counts.notStarted, series: "c" },
                 ]}
               />
-              <CheckSheetList latestId={latest.check_run_id} checks={checks} pending={checksPending} allInLatest={allIn} />
+              <CheckSheetList latestId={latest.check_run_id} checks={checks} pending={checksPending} allInLatest={allIn} panelistCount={group.panelists.length} />
             </>}
       </Panel>
     </section>
@@ -317,15 +317,20 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
 /** Every finished check of the group that has score sheets, newest first,
  * with its counts and a way to its comparison. The latest check is listed
  * even before anyone opens a sheet. */
-function CheckSheetList({ latestId, checks, pending, allInLatest }: {
+function CheckSheetList({ latestId, checks, pending, allInLatest, panelistCount }: {
   latestId: number;
   checks: CheckSheetCounts[];
   pending: boolean;
   allInLatest: boolean;
+  // The group's panel now, for a latest check whose sheets were not read.
+  panelistCount: number;
 }) {
   const shown = checks.filter((check) => check.checkRunId === latestId || check.sheets > 0);
-  if (!shown.some((check) => check.checkRunId === latestId)) {
-    shown.unshift({ checkRunId: latestId, finishedAt: null, onPanel: 0, submitted: 0, drafts: 0, sheets: 0 });
+  // The latest check is listed before its sheets are read; until then its
+  // counts are unknown, not zero, so the row says it is loading.
+  const unread = !shown.some((check) => check.checkRunId === latestId);
+  if (unread) {
+    shown.unshift({ checkRunId: latestId, finishedAt: null, onPanel: panelistCount, submitted: 0, drafts: 0, sheets: 0 });
   }
   return (
     <>
@@ -336,7 +341,9 @@ function CheckSheetList({ latestId, checks, pending, allInLatest }: {
             <span className="signal-panel-checks__name">
               Check {check.checkRunId}{check.checkRunId === latestId ? " (latest)" : ""}{check.finishedAt ? `, ${formatDate(check.finishedAt)}` : ""}
             </span>
-            <span>{check.submitted} of {check.onPanel} {check.onPanel === 1 ? "sheet" : "sheets"} submitted{check.drafts > 0 ? `, ${check.drafts} started` : ""}</span>
+            {unread && pending && check.checkRunId === latestId
+              ? <span role="status">Loading score sheets</span>
+              : <span>{check.submitted} of {check.onPanel} {check.onPanel === 1 ? "sheet" : "sheets"} submitted{check.drafts > 0 ? `, ${check.drafts} started` : ""}</span>}
             <ActionLink to={`/panel/checks/${check.checkRunId}`} variant={check.checkRunId === latestId && allInLatest ? "primary" : "secondary"}
               aria-label={`Open panel comparison for check ${check.checkRunId}`}>
               Open panel comparison

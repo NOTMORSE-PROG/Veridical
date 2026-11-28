@@ -12232,6 +12232,11 @@
     color: var(--color-signal-ink);
     font-size: var(--signal-type-label);
   }
+  /* Inside a flush panel the note needs the panel's own side padding. */
+  .signal-comparison-note {
+    margin: 0;
+    padding: var(--signal-space-3) var(--signal-space-4) 0;
+  }
   .signal-comparison-table__out {
     background: repeating-linear-gradient(45deg, var(--color-signal-surface-muted) 0 var(--signal-space-1), var(--color-signal-surface) var(--signal-space-1) var(--signal-space-2));
     color: var(--color-signal-ink-secondary);

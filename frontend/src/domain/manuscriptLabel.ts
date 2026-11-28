@@ -6,6 +6,20 @@
 // across every screen that lists manuscripts.
 export const UNGROUPED_LABEL = "Ungrouped";
 
+// What every screen calls the place manuscripts without a group wait. The
+// backend keeps a saved record named "Ungrouped" for them; it is not a group
+// to choose or assign, so screens say "No group" instead of its name.
+export const NO_GROUP_LABEL = "No group";
+
+export function isNoGroupName(name: string | null | undefined): boolean {
+  return (name ?? "").trim().toLocaleLowerCase() === UNGROUPED_LABEL.toLocaleLowerCase();
+}
+
+/** A group's name as screens show it: "No group" for the default record. */
+export function groupDisplayName(name: string): string {
+  return isNoGroupName(name) ? NO_GROUP_LABEL : name;
+}
+
 export interface ManuscriptIdentity {
   /** Always non-empty. The more informative available string. */
   primary: string;

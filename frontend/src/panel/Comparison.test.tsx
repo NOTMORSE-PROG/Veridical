@@ -4,7 +4,7 @@ import type { ComparisonCriterionOut, ComparisonPanelistOut, PanelComparisonOut 
 import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { routeFetch } from "../test/routeFetch";
-import { agreementWords, comparisonCsv, dotStripLevels, isChanged } from "./comparisonView";
+import { agreementWords, comparisonCsv, dotStripLevels, isChanged, proposalText } from "./comparisonView";
 import { PanelComparisonPage } from "./PanelComparisonPage";
 import { initialsOf, uniqueInitials } from "./panelWords";
 
@@ -63,6 +63,14 @@ describe("comparison maths in words (V-109)", () => {
     expect(isChanged(row, row.entries[0])).toBe(true);
     expect(isChanged(AGREED, AGREED.entries[0])).toBe(false);
     expect(dotStripLevels(row, DATA.panelists)).toEqual(["Beginning", "Proficient", "Exemplary"]);
+  });
+
+  it("marks a suggestion the system was not sure about, and never counts a different level as a change", () => {
+    const unsure = criterion({ ai_proposal: { level_name: "Developing", points: 2, confidence: "unsure" } });
+    expect(proposalText(unsure, (level, pts) => `${level}, ${pts}`)).toBe("Developing, 2 (system not sure)");
+    expect(proposalText(criterion({}), (level, pts) => `${level}, ${pts}`)).toBe("Proficient, 3");
+    expect(proposalText(criterion({ ai_proposal: null }), (level, pts) => `${level}, ${pts}`)).toBe("None");
+    expect(isChanged(unsure, { panelist_id: 11, sheet_id: 101, state: "submitted", level_name: "Exemplary", points: 4, override_reason: null, confirmed: true })).toBe(false);
   });
 
   it("leaves titles out of initials and tells two same initials apart", () => {

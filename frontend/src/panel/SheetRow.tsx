@@ -2,7 +2,9 @@
 // layout. A paper row shows the AI suggestion as a suggestion, never as a
 // decision, then the panelist's own level; a presentation row is scored by
 // the panelist alone. A changed level needs a reason before it is saved.
-import { useId, useRef } from "react";
+// A level the system was unsure of is shown for reference: the row starts
+// empty and "Use this suggestion" chooses it, with no reason needed.
+import { type ReactNode, useId, useRef } from "react";
 import type { EvidenceItem, SheetEntryOut } from "../api/types";
 import { instructorAnchor } from "../domain/sourceAnchor";
 import { Button } from "../ui/Button";
@@ -11,7 +13,8 @@ import { SignalIcon, type SignalIconName } from "../ui/icons";
 import { StatusChip } from "../ui/StatusChip";
 import { PANEL_REASON_MAX_CHARS } from "../config/ui";
 import { points } from "./panelWords";
-import { type PendingChange, type RowState, rowState, rowStateLine } from "./sheetLogic";
+import { SHEET_COPY } from "./panelWords";
+import { type PendingChange, type RowState, hasDecidedSuggestion, hasUnsureSuggestion, rowState, rowStateLine } from "./sheetLogic";
 
 // Shown when the stored explanation carries no label of its own. Same
 // meaning as the report's label for the same text.
@@ -23,11 +26,13 @@ const STATE_ICON: Record<RowState, SignalIconName> = {
   changed: "check-circle",
   changing: "warning",
   empty: "info",
+  used: "check-circle",
   scored: "check-circle",
 };
 
-function AiSuggestionPanel({ entry, onOpenEvidence }: { entry: SheetEntryOut; onOpenEvidence: (anchor: string) => void }) {
+function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: SheetEntryOut; onOpenEvidence: (anchor: string) => void; useSuggestion?: ReactNode }) {
   const snapshot = entry.ai_snapshot;
+  const unsure = hasUnsureSuggestion(entry);
   const level = entry.levels.find((item) => item.name === entry.ai_level_name);
   const top = level ? level.points >= entry.max_points : false;
   const explanation = snapshot?.ai_suggestion;
@@ -35,15 +40,17 @@ function AiSuggestionPanel({ entry, onOpenEvidence }: { entry: SheetEntryOut; on
   const actions = (explanation?.raise_actions ?? []).filter((action) => action.trim()).slice(0, 3);
   const evidence: EvidenceItem[] = snapshot?.evidence ?? [];
   return (
-    <div className="signal-ai-suggestion">
+    <div className="signal-ai-suggestion" data-confidence={unsure ? "unsure" : "decided"}>
       <div className="signal-ai-suggestion__head">
-        <span className="signal-ai-suggestion__title">AI suggestion</span>
-        <StatusChip>Not a decision</StatusChip>
+        <span className="signal-ai-suggestion__title">{unsure ? SHEET_COPY.unsureTitle : "AI suggestion"}</span>
+        <StatusChip tone={unsure ? "warning" : "neutral"}>{unsure ? SHEET_COPY.unsureChip : "Not a decision"}</StatusChip>
       </div>
+      {unsure && <p className="signal-ai-suggestion__label"><strong>{SHEET_COPY.unsureLine}</strong></p>}
+      {unsure && snapshot?.unsure_reason === "injection_suspected" && <p className="signal-ai-suggestion__label">{SHEET_COPY.unsureInjection}</p>}
       <p className="signal-ai-suggestion__label">{explanation?.label?.trim() || SUGGESTION_LABEL}</p>
       <dl className="signal-ai-suggestion__facts">
         <div>
-          <dt>Suggested level</dt>
+          <dt>{unsure ? SHEET_COPY.unsureLevelTerm : "Suggested level"}</dt>
           <dd>{entry.ai_level_name}{entry.ai_points !== null ? `, ${points(entry.ai_points)} of ${points(entry.max_points)} points` : ""}</dd>
         </div>
         <div>
@@ -78,6 +85,7 @@ function AiSuggestionPanel({ entry, onOpenEvidence }: { entry: SheetEntryOut; on
           </ul>
         </Disclosure>
       )}
+      {useSuggestion}
     </div>
   );
 }
@@ -101,7 +109,12 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
   const state = rowState(entry, pending);
   const chosen = pending?.level ?? entry.level_name;
   const presentation = entry.scope === "presentation";
-  const hasSuggestion = entry.ai_level_name !== null;
+  const hasSuggestion = hasDecidedSuggestion(entry);
+  const unsure = hasUnsureSuggestion(entry);
+  const useButton = unsure && editable && !pending && entry.level_name !== entry.ai_level_name
+    ? <div className="signal-control-cluster"><Button variant="secondary" busy={busy} onClick={() => onChoose(entry.ai_level_name!)}
+      aria-label={`${SHEET_COPY.useSuggestion}: ${entry.ai_level_name}, criterion ${number}`}>{SHEET_COPY.useSuggestion}</Button></div>
+    : undefined;
   const levels = [...entry.levels].sort((a, b) => b.points - a.points);
   const showReason = state === "changing" || (state === "changed" && editable);
 
@@ -116,7 +129,7 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
         <StatusChip tone="neutral" icon={presentation ? "panel" : "sheets"}>{presentation ? "Presentation" : "Paper"}</StatusChip>
       </header>
       {presentation ? <p>Score this from the defense. No suggestion is given.</p>
-        : hasSuggestion ? <AiSuggestionPanel entry={entry} onOpenEvidence={onOpenEvidence} />
+        : hasSuggestion || unsure ? <AiSuggestionPanel entry={entry} onOpenEvidence={onOpenEvidence} useSuggestion={useButton} />
           : <p>No suggestion was recorded for this criterion. Choose the level yourself.</p>}
 
       {editable ? (
@@ -136,7 +149,7 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
                     }} />
                   <span className="signal-level-option__points">{points(level.points)}</span>
                   <span className="signal-level-option__name">{level.name}</span>
-                  {suggested && <span className="signal-level-option__suggested">Suggested</span>}
+                  {suggested && <span className="signal-level-option__suggested">{unsure ? SHEET_COPY.unsureOptionTag : "Suggested"}</span>}
                   {checked && <SignalIcon name="check" size={16} />}
                   {level.descriptor && <span className="signal-level-option__descriptor">{level.descriptor}</span>}
                 </label>

@@ -24,7 +24,7 @@ import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
-import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, submittedCount, totalFor } from "./comparisonView";
+import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, isUnsureProposal, submittedCount, totalFor, UNSURE_COLUMN_NOTE } from "./comparisonView";
 import { passMarkText } from "../rubric/rubricFacts";
 import { points, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
 import { usePanelComparison, useReopenSheet } from "./usePanel";
@@ -162,6 +162,7 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
   const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
   return (
     <Panel flush title={section.title} headingLevel={2}>
+      {criteria.some(isUnsureProposal) && <p className="signal-field-hint signal-comparison-note">{UNSURE_COLUMN_NOTE}</p>}
       <div className="signal-points-table__scroll signal-comparison-scroll" role="region" aria-label="Panel comparison table" tabIndex={0}>
         <table className="signal-points-table signal-comparison-table">
           <caption className="signal-visually-hidden">Panel comparison for {section.title}</caption>
@@ -195,7 +196,10 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
                     <span>{index + 1}. {criterion.text}</span>
                     {criterion.scope === "presentation" && <StatusChip tone="neutral" icon="panel">Presentation</StatusChip>}
                   </th>
-                  <td>{criterion.ai_proposal ? `${criterion.ai_proposal.level_name}, ${points(criterion.ai_proposal.points)}` : "None"}</td>
+                  <td>{criterion.ai_proposal ? <>
+                    <span>{criterion.ai_proposal.level_name}, {points(criterion.ai_proposal.points)}</span>
+                    {isUnsureProposal(criterion) && <StatusChip tone="warning">Not sure</StatusChip>}
+                  </> : "None"}</td>
                   <td>{criterion.instructor_level ? `${criterion.instructor_level.level_name}, ${points(criterion.instructor_level.points)}` : "Not recorded"}</td>
                   {columns.map((panelist) => {
                     const key = `${criterion.criterion_id}-${panelist.sheet_id}`;

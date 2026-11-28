@@ -95,3 +95,15 @@ export function inviteLinkForThisSite(serverUrl: string, origin: string = window
   }
   return `${origin}${path}`;
 }
+
+/** Score sheet wording for a suggestion the system was not sure about. It is
+ * shown for reference only: never pre-filled, never accepted in bulk. */
+export const SHEET_COPY = {
+  unsureTitle: "System suggestion, for reference",
+  unsureChip: "Not sure",
+  unsureLine: "The system was not sure about this level. Its suggestion is shown for reference.",
+  unsureInjection: "The manuscript contains text addressed to an automated grader, so this suggestion may be affected by it.",
+  unsureLevelTerm: "Level it leaned to",
+  unsureOptionTag: "For reference",
+  useSuggestion: "Use this suggestion",
+} as const;
