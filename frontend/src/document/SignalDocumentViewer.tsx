@@ -67,6 +67,7 @@ import { ProcessStepper } from "../ui/ProcessStepper";
 import { tabId, tabPanelProps } from "../ui/tabIds";
 import { buildProcessSteps } from "../domain/processSteps";
 import { SignalDecisionPanel } from "../report/SignalDecisionPanel";
+import { RubricPointsPanel } from "../report/RubricSections";
 import { useSelectedSourceReveal } from "./useSelectedSourceReveal";
 import { scrollReviewEvidence } from "./scrollReviewEvidence";
 import { PassagePairPanel } from "./PassagePairPanel";
@@ -497,9 +498,12 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
           {(readFailed || unconfirmedAutomaticRuleRows(report.results).length > 0) && <p className="signal-text-overline">{readFailed ? "Last loaded system readiness" : "Saved readiness band"}</p>}
           <ReadinessBand status={report.status} />
           <p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity findings."}</p>
+          {report.readiness_basis && <p>{report.readiness_basis}</p>}
           <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
           <p className="signal-field-hint">{identity.primary} was checked against {report.rubric_title}.</p>
         </Panel>
+        {/* Each rubric's own points: a separate panel from the band (D-038). */}
+        <RubricPointsPanel sections={report.rubric_sections ?? []} />
         <Panel title="Before you decide" headingId="decision-summary-heading" headingLevel={2} flow="copy">
           <dl className="signal-decision-summary-facts">
             <div><dt>Criteria that need you</dt><dd>{report.pending_review_count}</dd><dd><Button variant="quiet" onClick={() => onSelectStep("criteria")}>Open Criteria</Button></dd></div>
