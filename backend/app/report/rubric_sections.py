@@ -176,8 +176,14 @@ def section_notes(section: Any) -> list[str]:
     notes = []
     if section.max_points is not None:
         undecided = section.n_levelled - section.n_decided
+        # One unit everywhere the pass mark is shown: out of 100, and the
+        # rubric's own points it stands for (V-108).
+        needed = round(section.max_points * section.pass_mark / 100, 2)
         values = {
             "pass_mark": f"{section.pass_mark:g}",
+            "points": copy["pass_mark_points"].format(
+                needed=f"{needed:g}", possible=f"{section.max_points:g}"
+            ),
             "n_undecided": undecided,
             "n_levelled": section.n_levelled,
         }

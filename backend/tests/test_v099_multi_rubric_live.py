@@ -851,8 +851,14 @@ async def test_pdf_export_prints_each_rubrics_points_and_pass_mark(session_facto
         assert "Recorded points." in printed
         assert "Rubric formula detail, Paper rubric: 7/8 points = 87.5%" in printed
         assert "Rubric formula detail, Outcomes rubric: 2/4 points = 50.0%" in printed
-        assert "Pass mark for this rubric: 80%. The recorded rating reaches it." in printed
-        assert "Pass mark for this rubric: 80%. The recorded rating is below it." in printed
+        assert (
+            "Pass mark for this rubric: 80 out of 100 (6.4 of 8 points). "
+            "The recorded rating reaches it."
+        ) in printed
+        assert (
+            "Pass mark for this rubric: 80 out of 100 (3.2 of 4 points). "
+            "The recorded rating is below it."
+        ) in printed
         assert "4 points are still pending and are not part of this rating." in printed
         assert "Rubric: Outcomes rubric" in printed
 
@@ -885,8 +891,8 @@ async def test_pdf_export_of_a_one_rubric_check_keeps_its_line_and_adds_the_pass
             in printed
         )
         assert (
-            "Pass mark for this rubric: 80%. No result is stated until the instructor "
-            "confirms these grades or records a decision."
+            "Pass mark for this rubric: 80 out of 100 (3.2 of 4 points). No result is stated "
+            "until the instructor confirms these grades or records a decision."
         ) in printed
         assert "Rubric: Paper rubric" not in printed
 

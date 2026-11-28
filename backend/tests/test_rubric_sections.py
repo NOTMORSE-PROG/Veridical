@@ -274,7 +274,7 @@ def test_notes_for_recorded_points_state_the_result_and_the_pending_presentation
     notes = section_notes(_sections([rubric], {1: _by_instructor(3)})[0])
     assert notes == [
         "Recorded points.",
-        "Pass mark for this rubric: 75%. The recorded rating reaches it.",
+        "Pass mark for this rubric: 75 out of 100 (3 of 4 points). The recorded rating reaches it.",
         "Presentation criteria are graded by people at the defense, not by VERIDICAL: "
         "4 points are still pending and are not part of this rating.",
     ]
@@ -286,8 +286,8 @@ def test_notes_for_automatic_points_never_say_met_or_not_met():
         notes = section_notes(_sections([rubric], {1: _automatic(points)})[0])
         assert notes == [
             "Suggested points from automatic grades, not yet confirmed by the instructor.",
-            "Pass mark for this rubric: 80%. No result is stated until the instructor "
-            "confirms these grades or records a decision.",
+            "Pass mark for this rubric: 80 out of 100 (3.2 of 4 points). No result is stated "
+            "until the instructor confirms these grades or records a decision.",
         ]
 
 
@@ -295,7 +295,8 @@ def test_notes_use_the_singular_for_one_undecided_criterion():
     rubric = FakeRubric(1, "r", [FakeCriterion(1, SCALE), FakeCriterion(2, SCALE)])
     notes = section_notes(_sections([rubric], {1: _by_instructor(4)})[0])
     assert notes[-1] == (
-        "Pass mark for this rubric: 80%. Not yet determined, because 1 of 2 levelled "
+        "Pass mark for this rubric: 80 out of 100 (6.4 of 8 points). Not yet determined, "
+        "because 1 of 2 levelled "
         "criteria has no recorded grade."
     )
 
@@ -304,7 +305,8 @@ def test_notes_use_the_plural_for_several_undecided_criteria():
     rubric = FakeRubric(1, "r", [FakeCriterion(i, SCALE) for i in (1, 2, 3)])
     notes = section_notes(_sections([rubric], {1: _by_instructor(4)})[0])
     assert notes[-1] == (
-        "Pass mark for this rubric: 80%. Not yet determined, because 2 of 3 levelled "
+        "Pass mark for this rubric: 80 out of 100 (9.6 of 12 points). Not yet determined, "
+        "because 2 of 3 levelled "
         "criteria have no recorded grade."
     )
 

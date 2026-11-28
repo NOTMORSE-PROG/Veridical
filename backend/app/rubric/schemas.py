@@ -2,6 +2,7 @@
 shape, and the persisted-criteria shape the API returns.
 """
 
+import math
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -56,6 +57,54 @@ class ParsedLevel(BaseModel):
         if not stripped:
             raise ValueError("must not be blank")
         return stripped
+
+
+class CriterionLevel(ParsedLevel):
+    """A level as stored and edited on the criteria screen (V-108). `origin`
+    is "instructor" for a scale the instructor wrote, extended or reordered
+    by hand: that scale is theirs, so it is not traced to the uploaded
+    document and raises no source issue. A parsed level has no origin and is
+    traced again on every save. Never part of the decomposer's answer."""
+
+    origin: Literal["instructor"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+def hand_scale_problem(levels: list[CriterionLevel]) -> str | None:
+    """Why a saved scale cannot be stored, or None. The parser's rules apply
+    to every scale; a scale the instructor wrote is also bounded and needs
+    distinct level names, because nothing else tells the people grading with
+    it one level from another."""
+    from app.config import get_settings
+
+    if len(levels) < 2:
+        return "A scale needs at least two levels. Remove the last level to have no scale."
+    ordinals = [level.level for level in levels]
+    if ordinals != sorted(ordinals) or len(set(ordinals)) != len(ordinals):
+        return "Levels must be numbered in order, each number once."
+    if any(not math.isfinite(level.points) for level in levels):
+        return "Each level needs its points as a number."
+    if all(level.points <= 0 for level in levels):
+        return "At least one level must be worth more than 0 points."
+    if not any(level.origin == "instructor" for level in levels):
+        return None
+    settings = get_settings()
+    if len(levels) > settings.rubric_level_max_count:
+        return f"A criterion can have at most {settings.rubric_level_max_count} levels."
+    if any(level.points > settings.rubric_level_max_points for level in levels):
+        return f"Points can be at most {settings.rubric_level_max_points:g} for one level."
+    names = [level.name.casefold() for level in levels]
+    if len(set(names)) != len(names):
+        return "Each level needs its own name."
+    if any(len(level.name) > settings.rubric_level_name_max_chars for level in levels):
+        return f"A level name can be at most {settings.rubric_level_name_max_chars} characters."
+    if any(len(level.descriptor) > settings.rubric_level_descriptor_max_chars for level in levels):
+        return (
+            "A level description can be at most "
+            f"{settings.rubric_level_descriptor_max_chars} characters."
+        )
+    return None
 
 
 class ParsedCriterion(BaseModel):
@@ -113,7 +162,7 @@ class CriterionOut(BaseModel):
     evidence: str | None
     weight: float
     position: int
-    levels: list[ParsedLevel] | None = None
+    levels: list[CriterionLevel] | None = None
     # V-099: "presentation" criteria are graded by people at the defense and
     # are never graded automatically.
     scope: Literal["paper", "presentation"] = "paper"
@@ -301,12 +350,12 @@ class CriterionIn(BaseModel):
     text: DbText = Field(min_length=1)
     evidence: DbText | None = None
     weight: float = Field(gt=0)
-    # V-069: round-tripped, never hand-edited on this screen in this
-    # ticket (no AC requires per-level editing UI) — the instructor's
-    # Save/Confirm action must not silently strip a decomposed scale back
-    # down to prose, which is exactly what omitting this field here would
-    # do (`update_criteria` REPLACES the full criteria set every save).
-    levels: list[ParsedLevel] | None = None
+    # V-069 round-trips the parsed scale; since V-108 the criteria screen
+    # also edits it: levels added, removed, reordered or given points by
+    # hand, or a scale written for a criterion that had none. The whole list
+    # is sent on every save (`update_criteria` replaces the set), so leaving
+    # it out would strip the scale. An empty list removes it.
+    levels: list[CriterionLevel] | None = None
     # V-099: omitted keeps the scope the criterion already has (a criterion
     # added by hand starts as "paper"), so a client that does not know the
     # field never resets a presentation criterion.
@@ -328,6 +377,43 @@ class CriterionIn(BaseModel):
     @classmethod
     def _bounded_tags(cls, value: list[int] | None) -> list[int] | None:
         return None if value is None else bounded_tag_ids(value)
+
+    @field_validator("levels")
+    @classmethod
+    def _a_real_scale(cls, value: list[CriterionLevel] | None) -> list[CriterionLevel] | None:
+        if not value:
+            return None
+        problem = hand_scale_problem(value)
+        if problem:
+            raise ValueError(problem)
+        if any(level.origin == "instructor" for level in value):
+            # The whole scale is the instructor's: no level of it claims a
+            # place in the document.
+            return [
+                level.model_copy(update={"origin": "instructor", "source": None}) for level in value
+            ]
+        return value
+
+
+class SetRubricFamilyTitleRequest(BaseModel):
+    """PUT /rubric-families/{family_id}/title body (V-108): the name every
+    version of the rubric is shown under. A display name only; what any
+    check measured does not change."""
+
+    title: DbText
+
+    @field_validator("title")
+    @classmethod
+    def _named(cls, value: str) -> str:
+        from app.config import get_settings
+
+        stripped = " ".join(value.split())
+        if not stripped:
+            raise ValueError("Enter a name for the rubric.")
+        limit = get_settings().rubric_title_max_chars
+        if len(stripped) > limit:
+            raise ValueError(f"A rubric name can be at most {limit} characters.")
+        return stripped
 
 
 class SetRubricFamilyProgramRequest(BaseModel):
