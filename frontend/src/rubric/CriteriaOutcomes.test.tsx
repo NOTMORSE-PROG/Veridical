@@ -65,8 +65,11 @@ describe("criteria review: scope and Student Outcome tags", () => {
 
     const add = await screen.findByRole("combobox", { name: "Add outcome to criterion 2" });
     fireEvent.change(add, { target: { value: "72" } });
-    expect(screen.getByRole("button", { name: "Remove SO2, Analyse a problem from criterion 2" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Remove SO1, Apply computing knowledge from criterion 1" }));
+    expect(screen.getByRole("button", { name: "Remove SO2, BSIT outcomes, Analyse a problem from criterion 2" })).toBeVisible();
+    // Chips and options name the set beside the code.
+    expect(screen.getByRole("button", { name: "Remove SO2, BSIT outcomes, Analyse a problem from criterion 2" })).toHaveTextContent("SO2, BSIT outcomes");
+    expect(within(screen.getByRole("combobox", { name: "Add outcome to criterion 1" })).getByRole("option", { name: "SO2, BSIT outcomes: Analyse a problem" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove SO1, BSIT outcomes, Apply computing knowledge from criterion 1" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
