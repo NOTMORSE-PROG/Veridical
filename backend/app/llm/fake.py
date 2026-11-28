@@ -40,6 +40,10 @@ _SEMANTIC_GRADING_PROMPT_TYPE = "semantic_grading"
 _MANUSCRIPT_TEXT_RE = re.compile(r"<manuscript_text>\n(.*?)\n</manuscript_text>", re.DOTALL)
 _CRITERIA_SECTION_RE = re.compile(r"--- CRITERIA ---\n(.*?)\n\n--- DOCUMENT TEXT", re.DOTALL)
 _CRITERION_LINE_RE = re.compile(r"^\d+\.\s+\S", re.MULTILINE)
+_CRITERION_START_RE = re.compile(r"^(\d+)\.\s", re.MULTILINE)
+# The level names a levelled criterion's listing carries
+# (`level_scale_prompt_fragment`: `level 2 is "Proficient" = ...`).
+_LISTED_LEVEL_RE = re.compile(r'level (\d+) is "([^"]+)" =')
 _REAL_QUOTE_WORD_COUNT = 8
 
 
@@ -52,6 +56,37 @@ def _criteria_count_from_prompt(prompt: str) -> int | None:
         return None
     count = len(_CRITERION_LINE_RE.findall(match.group(1)))
     return count if count > 0 else None
+
+
+def _listed_levels_from_prompt(prompt: str) -> dict[int, list[str]]:
+    """Each levelled criterion's level names, lowest ordinal first, keyed by
+    its index in the prompt's criteria listing."""
+    match = _CRITERIA_SECTION_RE.search(prompt)
+    if not match:
+        return {}
+    section = match.group(1)
+    starts = list(_CRITERION_START_RE.finditer(section))
+    levels: dict[int, list[str]] = {}
+    for position, start in enumerate(starts):
+        end = starts[position + 1].start() if position + 1 < len(starts) else len(section)
+        listed = sorted(
+            (int(ordinal), name)
+            for ordinal, name in _LISTED_LEVEL_RE.findall(section[start.start() : end])
+        )
+        if listed:
+            levels[int(start.group(1))] = [name for _ordinal, name in listed]
+    return levels
+
+
+def _fake_level(names: list[str], selector: Any) -> str | None:
+    """The level a fixture's `fake_level` selector names on one scale."""
+    if selector == "highest":
+        return names[-1]
+    if selector == "lowest":
+        return names[0]
+    if selector == "middle":
+        return names[len(names) // 2]
+    return None
 
 
 def _real_quotes_from_prompt(prompt: str) -> list[str]:
@@ -142,19 +177,23 @@ def _with_real_quotes(response: dict[str, Any], prompt: str) -> dict[str, Any]:
     templates = response["verdicts"]
     count = _criteria_count_from_prompt(prompt)
     target_len = count if count is not None else len(templates)
-    return {
-        **response,
-        "verdicts": [
-            {
-                **templates[i % len(templates)],
-                "index": (
-                    i if count is not None else templates[i % len(templates)].get("index", i)
-                ),
-                "evidence_quotes": [quotes[i % len(quotes)]] if quotes else [],
-            }
-            for i in range(target_len)
-        ],
-    }
+    verdicts = [
+        {
+            **templates[i % len(templates)],
+            "index": (i if count is not None else templates[i % len(templates)].get("index", i)),
+            "evidence_quotes": [quotes[i % len(quotes)]] if quotes else [],
+        }
+        for i in range(target_len)
+    ]
+    # A levelled criterion is answered with one of its own level names, so
+    # fake mode can show a decided level (and its suggestion) in a demo. A
+    # template without a `fake_level` selector keeps its verdict as written.
+    for index, names in _listed_levels_from_prompt(prompt).items():
+        for verdict in verdicts:
+            level = _fake_level(names, verdict.get("fake_level"))
+            if verdict["index"] == index and level is not None:
+                verdict["verdict"] = level
+    return {**response, "verdicts": verdicts}
 
 
 class FakeLLMClient(LLMClient):
