@@ -71,6 +71,7 @@ import { CommentsRail } from "../panel/comments/CommentsRail";
 import { useCommentWorkspace } from "../panel/comments/useCommentWorkspace";
 import { SignalDecisionPanel } from "../report/SignalDecisionPanel";
 import { RubricPointsPanel } from "../report/RubricSections";
+import { appliedRubricsText, rubricNameByCriterion } from "../rubric/rubricFacts";
 import { useSelectedSourceReveal } from "./useSelectedSourceReveal";
 import { scrollReviewEvidence } from "./scrollReviewEvidence";
 import { PassagePairPanel } from "./PassagePairPanel";
@@ -493,7 +494,7 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
       </>}
       {step === "grades" && <>
         {returnNotice && <p role="status" className="signal-document-precision-note">{returnNotice}</p>}
-        <SignalCriteriaResults results={criterionRecords} checkRunId={report.check_run_id} sourceTarget={sourceTarget} onOpenSource={onOpenSource} />
+        <SignalCriteriaResults results={criterionRecords} checkRunId={report.check_run_id} sourceTarget={sourceTarget} onOpenSource={onOpenSource} rubricNames={rubricNameByCriterion(report.rubric_sections)} />
       </>}
       {step === "decision" && !selectedCriterion && <div className="signal-section-flow signal-decision-tab">
         <Panel title="System readiness" headingId="analysis-heading" headingFocusable flow="copy">
@@ -504,7 +505,7 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
           <p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity findings."}</p>
           {report.readiness_basis && <p>{report.readiness_basis}</p>}
           <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
-          <p className="signal-field-hint">{identity.primary} was checked against {report.rubric_title}.</p>
+          <p className="signal-field-hint">{identity.primary} was checked against {appliedRubricsText((report.rubric_sections ?? []).map((section) => section.title), report.rubric_title)}.</p>
         </Panel>
         {/* Each rubric's own points: a separate panel from the band (D-038). */}
         <RubricPointsPanel sections={report.rubric_sections ?? []} />

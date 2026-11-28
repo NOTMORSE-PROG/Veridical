@@ -1,5 +1,6 @@
 import { ReviewDeskReturnLink } from "../routing/ReviewDeskReturnLink";
 // Screen 4g — transparent, cancellable check progress (F3.1–F3.6/F8.1).
+import { appliedRubricsText } from "../rubric/rubricFacts";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import type { CheckRun, CheckRunStatus, ReportOut } from "../api/types";
@@ -229,7 +230,7 @@ export function CheckProgressPage() {
           <div className="signal-check-context">
           <section className="signal-check-identity" aria-labelledby="check-manuscript-heading">
             <div><h2 id="check-manuscript-heading">{manuscriptLabel(run)}</h2><p className="signal-check-filename">{run.manuscript_original_filename ?? "Filename unavailable"}</p></div>
-            <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>Rubric</dt><dd>{run.rubric_title ?? "Active rubric"}</dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
+            <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>{(run.rubrics?.length ?? 0) > 1 ? "Rubrics" : "Rubric"}</dt><dd>{appliedRubricsText([...(run.rubrics ?? [])].sort((a, b) => a.position - b.position).map((rubric) => rubric.title), run.rubric_title ?? "Active rubric")}</dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
           </section>
           {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><h2 id="check-complete-heading">Check finished</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals before you make a final decision.</p></div><ActionLink to={`/report/${run.id}/document`} variant="brand">Review</ActionLink></section>}
           </div>

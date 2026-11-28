@@ -45,6 +45,7 @@ import { ProcessStepper } from "../ui/ProcessStepper";
 import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { RubricPointsPanel, RubricSectionList } from "./RubricSections";
 import { OutcomeRollup } from "./OutcomeRollup";
+import { appliedRubricsText, rubricNameByCriterion } from "../rubric/rubricFacts";
 
 type RecordTab = "grades" | "rubrics" | "outcomes" | "findings" | "images" | "limits";
 const RECORD_TAB_PARAM = "section";
@@ -131,6 +132,7 @@ export function SignalReportPage() {
     : returningToReportSection ? { prefix: sectionFocus!, pending: isPending || fetchStatus !== "idle" }
     : { prefix: "comparison-lead-", pending: isPending || flagsQuery.isPending || flagsQuery.fetchStatus !== "idle" });
 
+  const rubricNames = rubricNameByCriterion(report?.rubric_sections);
   const identity = report ? manuscriptIdentity(report.manuscript_group_label, report.manuscript_original_filename) : undefined;
   const limits = report ? coverageItems(report) : [];
   const scopeUnconfirmed = report ? unconfirmedAutomaticRuleRows(report.results).length > 0 : false;
@@ -165,7 +167,7 @@ export function SignalReportPage() {
           report?.manuscript_group_label || "Readiness report",
         ]}
         meta={report ? <>
-          <span><strong>{report.subject?.basis === "confirmed_assignment_at_check" ? report.subject.title ?? report.manuscript_original_filename ?? identity?.primary : report.manuscript_original_filename ?? identity?.primary}</strong> · checked against {report.rubric_title}</span>
+          <span><strong>{report.subject?.basis === "confirmed_assignment_at_check" ? report.subject.title ?? report.manuscript_original_filename ?? identity?.primary : report.manuscript_original_filename ?? identity?.primary}</strong> · checked against {appliedRubricsText((report.rubric_sections ?? []).map((section) => section.title), report.rubric_title)}</span>
           {readFailed && <span>Last loaded result</span>}
         </> : undefined}
         actions={report ? (workRemains
@@ -254,7 +256,7 @@ export function SignalReportPage() {
             <div className="signal-review-section__body">
               {report.pending_review_count > 0 ? <>
                 <p className="signal-field-hint">These have no accepted grade yet. Grade them in manuscript review, beside the manuscript.</p>
-                {pendingReviewQuery.data && pendingReviewQuery.data.length > 0 && <ul className="signal-chip-list">{pendingReviewQuery.data.map(item => <li key={item.check_result_id}>{item.criterion_text}</li>)}</ul>}
+                {pendingReviewQuery.data && pendingReviewQuery.data.length > 0 && <ul className="signal-chip-list">{pendingReviewQuery.data.map(item => <li key={item.check_result_id}>{rubricNames.has(item.criterion_id) ? `${rubricNames.get(item.criterion_id)}: ` : ""}{item.criterion_text}</li>)}</ul>}
               </> : <EmptyState title="Nothing waiting for you"><p>Every criterion has a recorded grade or assessment limit.</p></EmptyState>}
             </div>
           </section>
@@ -277,7 +279,7 @@ export function SignalReportPage() {
               ]}
             />
             <div role="tabpanel" id="record-panel-grades" aria-labelledby="record-tab-grades" hidden={tab !== "grades"}>
-              <SignalCriteriaResults results={report.results} checkRunId={report.check_run_id} detailsInDialog readOnly />
+              <SignalCriteriaResults results={report.results} checkRunId={report.check_run_id} detailsInDialog readOnly rubricNames={rubricNames} />
             </div>
             {report.rubric_sections?.length ? <>
               <div role="tabpanel" id="record-panel-rubrics" aria-labelledby="record-tab-rubrics" hidden={tab !== "rubrics"}>

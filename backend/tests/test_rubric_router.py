@@ -410,7 +410,10 @@ def test_keeping_a_flagged_wording_records_who_when_and_why(client, tmp_path):
     assert missing.status_code == 404
 
 
-def test_a_hand_saved_single_level_does_not_break_the_recheck(client, tmp_path):
+def test_a_hand_saved_single_level_is_refused_before_the_recheck(client, tmp_path):
+    """A one-level scale is not a scale (the parser's own rule, applied to
+    hand edits since V-108): it is refused with a reason, nothing is saved,
+    and the recheck never sees it."""
     uploaded = _upload(client, tmp_path)
     one_level = {
         "type": "semantic",
@@ -422,7 +425,10 @@ def test_a_hand_saved_single_level_does_not_break_the_recheck(client, tmp_path):
         f"/rubrics/{uploaded['id']}/criteria",
         json={"criteria": [*uploaded["criteria"], one_level]},
     )
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 422, resp.text
+    assert "at least two levels" in resp.text
+    unchanged = client.get(f"/rubrics/{uploaded['id']}").json()
+    assert unchanged["revision"] == uploaded["revision"]
 
 
 def _whole_format_issue(rubric):
@@ -827,3 +833,49 @@ def test_the_whole_format_reason_is_refused_on_a_level():
         )
     assert caught.value.details == {"issue_ids": [3]}
     assert rubric.parse_issue_details[0]["status"] == "open"
+
+
+def test_an_instructor_scale_saves_over_http_and_raises_no_source_item(client, tmp_path):
+    uploaded = _upload(client, tmp_path)
+    open_before = [d for d in uploaded["parse_issue_details"] or [] if d["status"] == "open"]
+    scale = [
+        {
+            "level": 1,
+            "name": "Beginner",
+            "descriptor": "Little support.",
+            "points": 1,
+            "origin": "instructor",
+        },
+        {
+            "level": 2,
+            "name": "Exemplary",
+            "descriptor": "Full support.",
+            "points": 4,
+            "origin": "instructor",
+        },
+    ]
+    first, *rest = uploaded["criteria"]
+    resp = client.put(
+        f"/rubrics/{uploaded['id']}/criteria",
+        json={"criteria": [{**first, "levels": scale}, *rest]},
+    )
+    assert resp.status_code == 200, resp.text
+    saved = resp.json()
+    assert [
+        (lvl["name"], lvl["points"], lvl["origin"]) for lvl in saved["criteria"][0]["levels"]
+    ] == [
+        ("Beginner", 1, "instructor"),
+        ("Exemplary", 4, "instructor"),
+    ]
+    open_after = [d for d in saved["parse_issue_details"] or [] if d["status"] == "open"]
+    assert len(open_after) == len(open_before)
+
+
+def test_renaming_a_rubric_over_http(client, tmp_path):
+    uploaded = _upload(client, tmp_path)
+    route = f"/rubric-families/{uploaded['rubric_family_id']}/title"
+    resp = client.put(route, json={"title": "  BSIT Capstone   Format "})
+    assert resp.status_code == 200, resp.text
+    assert [item["title"] for item in resp.json()] == ["BSIT Capstone Format"]
+    assert client.get(f"/rubrics/{uploaded['id']}").json()["title"] == "BSIT Capstone Format"
+    assert client.put(route, json={"title": "   "}).status_code == 422

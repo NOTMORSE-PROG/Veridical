@@ -1,4 +1,5 @@
-import { AUTOMATIC_GRADE_COPY, automaticGradeCaution, automaticGradeChip, automaticGradeLines, automaticGradePasses } from "../domain/automaticGrade";
+import { AUTOMATIC_GRADE_COPY, acceptSuggestionLabel, automaticGradeCaution, automaticGradeChip, automaticGradeLines, automaticGradePasses } from "../domain/automaticGrade";
+import { rubricNameByCriterion } from "../rubric/rubricFacts";
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { RecordedEvidencePage } from "./RecordedEvidencePage";
 import { EvidenceItem } from "./EvidenceItem";
@@ -660,7 +661,7 @@ function SignalFlagList({
 }
 
 function resolutionLabel(item: EscalatedItemOut, resolution: EscalationResolution, level?: number): string {
-  if (resolution === "accept_majority") return `Accept AI suggestion: ${item.ai_majority_verdict}`;
+  if (resolution === "accept_majority") return acceptSuggestionLabel(item.ai_majority_verdict ?? "", Boolean(item.levels?.length));
   if (resolution === "mark_pass") return "Mark as meets criterion";
   if (resolution === "mark_fail") return "Mark as does not meet";
   if (resolution === "needs_document") return CRITERION_EXCLUSION_COPY.action;
@@ -973,7 +974,7 @@ function SignalResolutionCard({ item, checkRunId, sharedReasonId, sourceTarget, 
               recognise" incoherence this ticket named. `item.reason`
               already explains why, so removing the button loses no
               information. */}
-          {item.ai_majority_verdict !== null && !item.verdict_unrecognized && !reviewNotices.some((notice) => notice.kind === "support") && <Button disabled={!review.canChoose} variant={reviewNotices.some((notice) => notice.kind === "source_instructions") ? "quiet" : "secondary"} aria-describedby={describedBy} onClick={event => choose(event.currentTarget, "accept_majority")}>Accept AI suggestion: {item.ai_majority_verdict}</Button>}
+          {item.ai_majority_verdict !== null && !item.verdict_unrecognized && !reviewNotices.some((notice) => notice.kind === "support") && <Button disabled={!review.canChoose} variant={reviewNotices.some((notice) => notice.kind === "source_instructions") ? "quiet" : "secondary"} aria-describedby={describedBy} onClick={event => choose(event.currentTarget, "accept_majority")}>{acceptSuggestionLabel(item.ai_majority_verdict, Boolean(item.levels?.length))}</Button>}
         </div>
       ) : (
         <div className="signal-resolution-form">
@@ -1065,6 +1066,8 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
     setAnnouncement(completion.message);
   }, [completion]);
 
+  // Which rubric each listed criterion belongs to, when the check applied several.
+  const listRubricNames = rubricNameByCriterion(review.assessment?.rubric_sections);
   // BUG-656: after a save the next criterion is one step away, or the list
   // when none is left.
   const nextAfterSave = items === undefined ? null : items.length
@@ -1108,6 +1111,9 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
       {!selectedView && sharedReason && <Alert title="Shared review reason" tone="warning"><p id={sharedReasonId}>{sharedReason}</p></Alert>}
       {selectedView ? selectedItem && !accessUnavailable
         ? <SignalResolutionCard key={`${checkRunId}-${selectedItem.check_result_id}`} item={selectedItem} checkRunId={checkRunId} sourceTarget={sourceTarget} onOpenSource={onOpenSource} onOpenEvidenceSource={onOpenEvidenceSource} currentItems={!isPending && !isError && fetchStatus === "idle"} />
+        // Right after a save, the receipt above already says what was saved and
+        // offers the way on; the same criterion is not described a second time.
+        : completion?.result.criterion_id === selectedId ? null
         : !isPending && fetchStatus === "idle" && !isError && <div className="signal-attached-flow" role="status">
           <h3 tabIndex={-1}>{selectedRecord ? selectedRecord.text : "Criterion not available"}</h3>
           <p>{selectedRecord ? "This criterion is no longer unresolved. Review its recorded outcome before making another judgment." : "That criterion is not in this report’s unresolved review list. Choose a criterion from the list."}</p>
@@ -1119,7 +1125,7 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
         </div>
         : <>
           {hasItems && <div className="signal-criterion-list">{items?.map(item => <article key={item.check_result_id} className="signal-criterion-list__row">
-            <div><h3>{item.criterion_text}</h3><p>{review.drafts.has(item.check_result_id) ? "Unsaved entry kept" : "Needs your judgment"}</p><p>{item.evidence?.length ? `${item.evidence.length} recorded source ${item.evidence.length === 1 ? "passage" : "passages"}` : "No source passage recorded"}</p></div>
+            <div>{listRubricNames.get(item.criterion_id) && <p className="signal-result-card__rubric">{listRubricNames.get(item.criterion_id)}</p>}<h3>{item.criterion_text}</h3><p>{review.drafts.has(item.check_result_id) ? "Unsaved entry kept" : "Needs your judgment"}</p><p>{item.evidence?.length ? `${item.evidence.length} recorded source ${item.evidence.length === 1 ? "passage" : "passages"}` : "No source passage recorded"}</p></div>
             <ActionLink id={`signal-criterion-open-${checkRunId}-${item.check_result_id}`} state={location.state} variant="secondary" to={reviewLink(item.criterion_id)} onClick={event => select(event, item.criterion_id)} aria-label={`Review criterion: ${item.criterion_text}`}>Review criterion</ActionLink>
           </article>)}</div>}
           {!accessUnavailable && [...review.drafts].filter(([id, draft]) => draft.currentResolved && !items?.some(item => item.check_result_id === id)).map(([id, draft]) => <article key={`retained-link-${id}`} className="signal-criterion-list__row"><div><h3>{draft.criterionText}</h3><p>Retained entry: current judgment needs review</p></div><ActionLink variant="secondary" to={reviewLink(draft.criterionId)} onClick={event => select(event, draft.criterionId)}>Review retained entry</ActionLink></article>)}
@@ -1328,7 +1334,7 @@ const detailsNote = (summary: string) => {
 };
 const DETAILS_PARAM = "criterion_details";
 
-export function SignalCriteriaResults({ results, checkRunId, publicView = false, readOnly = false, sourceTarget, onOpenSource, renderEvidence, publicSelection, detailsInDialog = false }: {
+export function SignalCriteriaResults({ results, checkRunId, publicView = false, readOnly = false, sourceTarget, onOpenSource, renderEvidence, publicSelection, detailsInDialog = false, rubricNames }: {
   results: ResultRowCommon[];
   checkRunId: number;
   publicView?: boolean;
@@ -1342,8 +1348,12 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
   /** Open a card's assessment details in a dialog, so the cards in a grid
    * keep one height and opening one never moves the others. */
   detailsInDialog?: boolean;
+  /** Each criterion's rubric, when the check applied several (V-108). */
+  rubricNames?: ReadonlyMap<number, string>;
 }) {
   const AssessmentBody = "details";
+  const rubricLine = (criterionId: number) => rubricNames?.get(criterionId)
+    ? <p className="signal-result-card__rubric">{rubricNames.get(criterionId)}</p> : null;
   const location = useLocation();
   // The open dialog lives in the address, so a return from a source opened
   // inside it finds the dialog, and the control it left from, again.
@@ -1394,6 +1404,7 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
         // and numbering match the rubric; grading it happens in the Criteria tab.
         if (row.outcome === "escalated" && !publicView) {
           return <li key={row.criterion_id} className="signal-result-card signal-result-card--waiting"><div className="signal-result-card__top"><span className="signal-result-card__number">{index + 1}</span><span className="signal-outcome signal-outcome--review">{GRADE_LIST_COPY.waiting}</span></div>
+            {rubricLine(row.criterion_id)}
             <h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1}>{row.text}</h3>
             <p className="signal-resolution-note">{GRADE_LIST_COPY.waitingNote}</p>
             <AiSuggestionDisclosure suggestion={(row as CriterionResultOut).ai_suggestion} skippedReason={(row as CriterionResultOut).ai_suggestion_skipped_reason} level={row.level} criterionText={row.text} />
@@ -1502,7 +1513,7 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
           </>}
           {coverage && <section className="signal-item-section signal-item-section--limits signal-criterion-details__limits"><SectionTitle className="signal-item-section__title">Limits of this assessment</SectionTitle>{coverage}</section>}
         </div>;
-        return <li key={row.criterion_id} className={publicSelection ? "signal-result-card signal-review-item" : "signal-result-card"}>{publicSelection ? <><div className="signal-item-head"><div className="signal-item-head__bar"><span className="signal-section-kicker">Criterion {publicSelection.position} of {publicSelection.total}</span>{publicSelection.nav}</div><h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1} className="signal-item-head__title">{row.text}</h3><div className="signal-item-head__chips"><span className={`signal-outcome signal-outcome--${assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "neutral" : gradeCaution ? "warning" : outcome.tone}`}>{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "Previously recorded: " : ""}{outcome.label}{gradeCaution && <> · {automaticGradeChip(row as CriterionResultOut)}</>}</span><span className={`signal-importance signal-importance--${row.weight_importance === "med" ? "medium" : row.weight_importance}`}>{row.weight_importance === "med" ? "Medium" : `${row.weight_importance.slice(0, 1).toUpperCase()}${row.weight_importance.slice(1)}`} importance</span></div></div>{assessment.hasDetails && <div className="signal-criterion-quoted-aside">{evidenceSection}</div>}</> : <><div className="signal-result-card__top"><span className="signal-result-card__number">{index + 1}</span><span className={`signal-outcome signal-outcome--${assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "neutral" : gradeCaution ? "warning" : outcome.tone}`}>{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "Previously recorded: " : ""}{outcome.label}{gradeCaution && <> · {automaticGradeChip(row as CriterionResultOut)}</>}</span><span className={`signal-importance signal-importance--${row.weight_importance === "med" ? "medium" : row.weight_importance}`}>{row.weight_importance === "med" ? "Medium" : `${row.weight_importance.slice(0, 1).toUpperCase()}${row.weight_importance.slice(1)}`} importance</span></div><h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1}>{row.text}</h3></>}{automaticRow && automaticGradeLines(row as CriterionResultOut).length > 0 && <p className="signal-grade-evidence"><strong>{GRADE_EVIDENCE_COPY.label}</strong> {gradeEvidenceValue(row.evidence)}</p>}{gradeCaution && <p className="signal-grade-caution"><span aria-hidden="true">{"⚠"}</span>{gradeCaution}</p>}{automaticRow && automaticGradeLines(row as CriterionResultOut).map((line) => <p key={line} className="signal-resolution-note">{line}</p>)}{!publicView && !row.resolution && automaticGradeLines(row as CriterionResultOut).length > 0 && automaticGradePasses(row as CriterionResultOut) && <p className="signal-resolution-note">{automaticGradePasses(row as CriterionResultOut)}</p>}{!publicView && !row.resolution && flagsQuery.data && automaticGradeLines(row as CriterionResultOut).length > 0 && <RelatedFindings evidence={row.evidence} flags={flagsQuery.data} findingsTo={findingsTo} criterionText={row.text} />}{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded && <RuleScopeNotice />}{!publicView && row.resolution && <p className="signal-resolution-note"><strong>Instructor judgment</strong></p>}{!publicView && row.resolution?.type === "needs_document" && <p className="signal-resolution-note">{CRITERION_EXCLUSION_COPY.recorded}. {CRITERION_EXCLUSION_COPY.noGrade}</p>}{!publicView && row.resolution && <>{row.resolution.type !== "needs_document" && <p className="signal-resolution-note"><strong>Recorded grade:</strong> {recordedGradeLabel(row)}</p>}<p className="signal-resolution-note"><strong>Instructor reason:</strong> {recordedInstructorComment(row.resolution.type, row.resolution.reason) ?? "No instructor reason is available in this record."}</p></>}{/* BUG-065: this summary repeats verbatim once per row -- a screen-reader
+        return <li key={row.criterion_id} className={publicSelection ? "signal-result-card signal-review-item" : "signal-result-card"}>{publicSelection ? <><div className="signal-item-head"><div className="signal-item-head__bar"><span className="signal-section-kicker">Criterion {publicSelection.position} of {publicSelection.total}</span>{publicSelection.nav}</div><h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1} className="signal-item-head__title">{row.text}</h3><div className="signal-item-head__chips"><span className={`signal-outcome signal-outcome--${assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "neutral" : gradeCaution ? "warning" : outcome.tone}`}>{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "Previously recorded: " : ""}{outcome.label}{gradeCaution && <> · {automaticGradeChip(row as CriterionResultOut)}</>}</span><span className={`signal-importance signal-importance--${row.weight_importance === "med" ? "medium" : row.weight_importance}`}>{row.weight_importance === "med" ? "Medium" : `${row.weight_importance.slice(0, 1).toUpperCase()}${row.weight_importance.slice(1)}`} importance</span></div></div>{assessment.hasDetails && <div className="signal-criterion-quoted-aside">{evidenceSection}</div>}</> : <><div className="signal-result-card__top"><span className="signal-result-card__number">{index + 1}</span><span className={`signal-outcome signal-outcome--${assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "neutral" : gradeCaution ? "warning" : outcome.tone}`}>{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "Previously recorded: " : ""}{outcome.label}{gradeCaution && <> · {automaticGradeChip(row as CriterionResultOut)}</>}</span><span className={`signal-importance signal-importance--${row.weight_importance === "med" ? "medium" : row.weight_importance}`}>{row.weight_importance === "med" ? "Medium" : `${row.weight_importance.slice(0, 1).toUpperCase()}${row.weight_importance.slice(1)}`} importance</span></div>{rubricLine(row.criterion_id)}<h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1}>{row.text}</h3></>}{automaticRow && automaticGradeLines(row as CriterionResultOut).length > 0 && <p className="signal-grade-evidence"><strong>{GRADE_EVIDENCE_COPY.label}</strong> {gradeEvidenceValue(row.evidence)}</p>}{gradeCaution && <p className="signal-grade-caution"><span aria-hidden="true">{"⚠"}</span>{gradeCaution}</p>}{automaticRow && automaticGradeLines(row as CriterionResultOut).map((line) => <p key={line} className="signal-resolution-note">{line}</p>)}{!publicView && !row.resolution && automaticGradeLines(row as CriterionResultOut).length > 0 && automaticGradePasses(row as CriterionResultOut) && <p className="signal-resolution-note">{automaticGradePasses(row as CriterionResultOut)}</p>}{!publicView && !row.resolution && flagsQuery.data && automaticGradeLines(row as CriterionResultOut).length > 0 && <RelatedFindings evidence={row.evidence} flags={flagsQuery.data} findingsTo={findingsTo} criterionText={row.text} />}{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded && <RuleScopeNotice />}{!publicView && row.resolution && <p className="signal-resolution-note"><strong>Instructor judgment</strong></p>}{!publicView && row.resolution?.type === "needs_document" && <p className="signal-resolution-note">{CRITERION_EXCLUSION_COPY.recorded}. {CRITERION_EXCLUSION_COPY.noGrade}</p>}{!publicView && row.resolution && <>{row.resolution.type !== "needs_document" && <p className="signal-resolution-note"><strong>Recorded grade:</strong> {recordedGradeLabel(row)}</p>}<p className="signal-resolution-note"><strong>Instructor reason:</strong> {recordedInstructorComment(row.resolution.type, row.resolution.reason) ?? "No instructor reason is available in this record."}</p></>}{/* BUG-065: this summary repeats verbatim once per row -- a screen-reader
                 links/buttons list can't tell them apart without a per-criterion
                 accessible name, same fix already applied to the flag "Review
                 evidence" links and the escalation resolve-button groups. */}

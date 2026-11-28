@@ -65,3 +65,13 @@ describe("automaticGradeLines", () => {
     expect(automaticGradePasses({})).toBeNull();
   });
 });
+
+describe("accepting the automatic grade (V-108)", () => {
+  it("names the level for a levelled criterion and never says a bare pass or fail", async () => {
+    const { acceptSuggestionLabel } = await import("./automaticGrade");
+    expect(acceptSuggestionLabel("Proficient", true)).toBe("Accept the suggested level: Proficient");
+    expect(acceptSuggestionLabel("fail", false)).toBe("Accept the suggestion: Does not meet");
+    expect(acceptSuggestionLabel("pass", false)).toBe("Accept the suggestion: Meets criterion");
+    expect(acceptSuggestionLabel("partial", false)).toBe("Accept the suggestion: Partly meets criterion");
+  });
+});

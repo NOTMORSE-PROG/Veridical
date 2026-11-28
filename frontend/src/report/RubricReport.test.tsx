@@ -39,7 +39,7 @@ describe("rubric points (D-038)", () => {
     expect(rubricResult(section({ meets_pass_mark: null, n_decided: 1 })).long).toMatch(/^Not yet determined: 1 of 2/);
     const automatic = section({ rating_basis: "automatic", meets_pass_mark: null, provisional_meets_pass_mark: true });
     expect(rubricResult(automatic).long).toBe("Suggested only: would meet the pass mark once confirmed");
-    expect(rubricResult({ ...automatic, provisional_meets_pass_mark: null }).long).toBe("Not stated until the grades are confirmed");
+    expect(rubricResult({ ...automatic, provisional_meets_pass_mark: null }).long).toBe("Met or not met is stated once the levels are confirmed");
     expect(rubricResult(section({ achieved_points: null, max_points: null, rating_percent: null })).short).toBe("No points scale");
   });
 
@@ -64,8 +64,9 @@ describe("rubric points (D-038)", () => {
     ]} />);
     const first = screen.getByRole("region", { name: "Capstone Format" });
     expect(within(first).getByText("Points", { selector: "dt" })).toBeVisible();
-    expect(within(first).getByText("86%")).toBeVisible();
-    expect(within(first).getByText("80%")).toBeVisible();
+    expect(within(first).getByText("86 out of 100")).toBeVisible();
+    expect(within(first).getByText("80 out of 100 (40 of 50 points)")).toBeVisible();
+    expect(within(first).queryByText(/%/)).not.toBeInTheDocument();
     expect(within(first).getByText("Pass mark met")).toBeVisible();
     expect(within(first).getByText("Counts toward readiness")).toBeVisible();
     expect(within(first).getByRole("cell", { name: "3 of 4" })).toBeVisible();
@@ -169,7 +170,8 @@ describe("Student Outcomes roll-up", () => {
     const table = screen.getByRole("table", { name: "BSIT outcomes" });
     expect(within(table).getByRole("columnheader", { name: "Share of possible points" })).toBeVisible();
     expect(within(table).getByText("Suggested 21 of 28")).toBeVisible();
-    expect(within(table).getByText("75%")).toBeVisible();
+    expect(within(table).getByText("75 out of 100")).toBeVisible();
+    expect(within(table).getByText("4 criteria tagged, 3 with levels, 3 of those graded")).toBeVisible();
     expect(within(table).getByText("Suggested points from automatic grades")).toBeVisible();
     expect(within(table).getByText("SO Research (reported only)")).toBeVisible();
     expect(screen.getByText(OUTCOME.reported_only_note!)).toBeVisible();

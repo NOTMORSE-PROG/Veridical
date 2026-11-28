@@ -259,7 +259,7 @@ describe("rubric review before activation (BUG-566)", () => {
     serve(() => rubric({ parse_issue_details: [beginner, ISSUE] }));
     renderPage();
     expect(await screen.findByText("2 items to check before this rubric can be activated.")).toBeInTheDocument();
-    expect(screen.getByText(/You cannot correct a level's wording on this page yet\..*leave this rubric inactive and upload a corrected copy\./)).toBeInTheDocument();
+    expect(screen.getByText(/For an item about a level, correct it with Edit levels on its criterion, keep the wording with a note, or remove the criterion\./)).toBeInTheDocument();
     expect(within(levelRow("Beginner")).getByRole("button", { name: "Next item after Purpose, Beginner" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Keep this wording, Purpose, Beginner" }));

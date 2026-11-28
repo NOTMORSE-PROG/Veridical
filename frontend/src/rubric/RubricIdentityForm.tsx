@@ -7,9 +7,11 @@ import { ApiError } from "../api/client";
 import type { Rubric, RubricKind } from "../api/types";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
-import { KIND_LABEL, criteriaBreakdown, formatPoints, taggedCount } from "./rubricFacts";
+import { KIND_LABEL, criteriaBreakdown, formatPoints, paperPointsPossible, passMarkText, taggedCount } from "./rubricFacts";
 import { type CriterionEdit, useSaveCriteria } from "./useRubric";
 import { readableWeights } from "./weights";
+import { hasLevelledPaperCriterion } from "./levelRules";
+import { NO_LEVELS_TITLE, NO_LEVELS_WARNING } from "./rubricCopy";
 
 const PASS_MARK_PATTERN = /^\d{1,3}(?:\.\d{1,2})?$/;
 
@@ -45,25 +47,16 @@ function lockReason(rubric: Rubric): string | null {
   return null;
 }
 
-/** Points possible on the paper criteria that carry levels, as the report
- * counts them; presentation criteria are scored apart. */
-function paperPointsPossible(rubric: Rubric): number {
-  return rubric.criteria
-    .filter((criterion) => criterion.scope !== "presentation" && criterion.levels?.length)
-    .reduce((total, criterion) => total + Math.max(...(criterion.levels ?? []).map((level) => level.points)), 0);
-}
-
 function passMarkHelp(rubric: Rubric, raw: string, invalid: boolean): string {
   const typed = raw.trim();
   if (invalid) return "Whole numbers or up to two decimals, from 1 to 100.";
-  const usesDefault = typed === "";
-  const value = usesDefault ? (rubric.pass_mark == null ? rubric.effective_pass_mark : undefined) : Number(typed);
-  const lead = usesDefault
-    ? value !== undefined ? `Uses the default pass mark, ${formatPoints(value)}.` : "Left empty, the default pass mark applies after saving."
-    : "Leave it empty to use the default.";
-  const possible = paperPointsPossible(rubric);
-  if (value === undefined || possible <= 0) return lead;
-  return `${lead} Points possible: ${formatPoints(possible)}. A manuscript meets this rubric at ${formatPoints(Math.round(possible * value) / 100)} points or more.`;
+  const possible = paperPointsPossible(rubric.criteria);
+  if (typed === "") {
+    return rubric.pass_mark == null && rubric.effective_pass_mark !== undefined
+      ? `Uses the default. ${passMarkText(rubric.effective_pass_mark, possible)}.`
+      : "Left empty, the default pass mark applies after saving.";
+  }
+  return `${passMarkText(Number(typed), possible)}. Leave it empty to use the default.`;
 }
 
 export function RubricIdentityForm({ rubric }: { rubric: Rubric }) {
@@ -144,6 +137,9 @@ function IdentityFields({ rubric, onSaved, onEdit }: { rubric: Rubric; onSaved: 
         <p id={`${base}-pass-help`} className="signal-field-hint">{passMarkHelp(rubric, passMark, Boolean(error))}</p>
         {attempted && error && <p id={`${base}-pass-error`} role="alert" className="signal-field__error">{error}</p>}
       </div>
+      {!hasLevelledPaperCriterion(rubric.criteria) && (
+        <Alert title={NO_LEVELS_TITLE} tone="warning"><p>{NO_LEVELS_WARNING}</p></Alert>
+      )}
       <dl className="signal-rubric-identity__facts">
         <div><dt>Criteria</dt><dd>{criteriaBreakdown(rubric.criteria)}</dd></div>
         <div><dt>Outcome tags</dt><dd>{taggedCount(rubric.criteria)} of {rubric.criteria.length} criteria tagged</dd></div>

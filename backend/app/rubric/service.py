@@ -569,11 +569,9 @@ async def update_criteria(
 
     saved_rows: list[tuple[Criterion, list[int] | None]] = []
     for position, criterion_in in enumerate(body.criteria):
-        # V-069: round-tripped as given, never invented client-side — this
-        # ticket adds no per-level editing UI, so `levels` here is either
-        # exactly what was last persisted (an existing row) or `None` (a
-        # hand-added new row, which has no scale unless a future ticket
-        # adds one).
+        # V-069 round-trips the parsed scale; since V-108 the instructor may
+        # also write or change it here, checked by `CriterionIn`. A hand-made
+        # scale carries origin "instructor" and is not traced to the source.
         levels = [lvl.model_dump() for lvl in criterion_in.levels] if criterion_in.levels else None
         if criterion_in.id is None:
             row = Criterion(
@@ -826,6 +824,42 @@ async def set_rubric_family_program(
             raise OutcomeProgramConflictError(messages.SO_PROGRAM_CONFLICT, conflicts)
     await session.execute(
         update(Rubric).where(Rubric.rubric_family_id == family_id).values(program_id=program_id)
+    )
+    await session.commit()
+    return await list_rubric_versions(session, family_id, instructor_id)
+
+
+async def set_rubric_family_title(
+    session: AsyncSession, family_id: uuid.UUID, title: str, instructor_id: int
+) -> list[RubricListItem]:
+    """V-108: renames every version of a rubric family, like the program
+    above. The name is a label: criteria, levels and finished checks are
+    unchanged, though reports show the rubric under its current name."""
+    await _lock_rubric_family(session, family_id, instructor_id)
+    rubrics = (
+        await session.scalars(
+            select(Rubric).where(
+                Rubric.rubric_family_id == family_id, Rubric.instructor_id == instructor_id
+            )
+        )
+    ).all()
+    if not rubrics:
+        raise NotFoundError(f"No rubric family {family_id}.")
+    previous = rubrics[0].title
+    await session.execute(
+        update(Rubric).where(Rubric.rubric_family_id == family_id).values(title=title)
+    )
+    await write_audit_event(
+        session,
+        event_type="rubric_renamed",
+        check_run_id=None,
+        payload={
+            "instructor_id": instructor_id,
+            "rubric_family_id": str(family_id),
+            "rubric_ids": sorted(r.id for r in rubrics),
+            "previous_title_chars": len(previous),
+            "title_chars": len(title),
+        },
     )
     await session.commit()
     return await list_rubric_versions(session, family_id, instructor_id)

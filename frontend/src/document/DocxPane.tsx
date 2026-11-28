@@ -206,7 +206,7 @@ export function DocxPane({
       <div className="signal-document-toolbar">
         <div className="signal-document-toolbar__identity">
           <strong>{documentLabel}</strong>
-          <span>Reconstructed DOCX. Layout may differ.{comparisonMarkers && " · L markers are comparison leads (not scored)"}</span>
+          <span>{formatDocument ? "Text read from the Word file. Layout may differ." : "Reconstructed DOCX. Layout may differ."}{comparisonMarkers && " · L markers are comparison leads (not scored)"}</span>
         </div>
         <div className="signal-document-toolbar__controls"><button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen((value) => !value)}>Source view details</button>
           {commentLayer && <div className="signal-document-toolbar__group" role="group" aria-label="Comments">{commentLayer.toolbar(null)}</div>}
@@ -417,7 +417,7 @@ export function DocxPane({
           })}
           </div>
           {!paragraphsPending && !paragraphsError && paragraphs && bodyPositions.length > 0 && (
-            <footer className="signal-document-docx-paper__footer">End of reconstructed manuscript</footer>
+            <footer className="signal-document-docx-paper__footer">{formatDocument ? "End of the rubric text" : "End of reconstructed manuscript"}</footer>
           )}
         </article>
       </div>

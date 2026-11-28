@@ -20,6 +20,7 @@ import { CitationRecencySetting } from "./CitationRecencySetting";
 import {
   useActivateRubric,
   useDeleteRubric,
+  useRenameRubricFamily,
   useRubric,
   useRubricDetails,
   useRubricFamilies,
@@ -31,6 +32,7 @@ import { Panel } from "../ui/Panel";
 import { StatusChip } from "../ui/StatusChip";
 import { RubricIdentityForm } from "./RubricIdentityForm";
 import { KIND_LABEL, isRubricDetail, kindLabel, passMarkLabel } from "./rubricFacts";
+import { RUBRIC_TITLE_MAX_CHARS } from "../config/ui";
 import { PageHeader } from "../ui/PageHeader";
 import { formatDate } from "../domain/localDate";
 
@@ -98,9 +100,12 @@ function RubricList({ families, selectedId, details }: {
     general: families.filter((family) => kindOf(family) === "general").length,
     student_outcome: families.filter((family) => kindOf(family) === "student_outcome").length,
   };
-  const shown = families.filter((family) => filter === "all" || kindOf(family) === filter);
+  // Newest version first, so a rubric just uploaded is at the top.
+  const shown = families.filter((family) => filter === "all" || kindOf(family) === filter)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
   return (
-    <Panel title="Your rubrics" headingLevel={2} headingId="rubric-list-heading" flush className="signal-rubric-list">
+    <Panel title="Your rubrics" headingLevel={2} headingId="rubric-list-heading" flush className="signal-rubric-list"
+      count={<span className="signal-field-hint">Newest first</span>}>
       <div className="signal-segmented signal-rubric-list__filter" role="group" aria-label="Show rubrics of kind">
         {(["all", "general", "student_outcome"] as const).map((value) => (
           <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
@@ -139,6 +144,45 @@ function RubricList({ families, selectedId, details }: {
   );
 }
 
+// Every version of the rubric takes the new name; what it measured does not change.
+function RenameDialog({ familyId, current, onClose, onRenamed }: {
+  familyId: string;
+  current: string;
+  onClose: () => void;
+  onRenamed: (title: string) => void;
+}) {
+  const rename = useRenameRubricFamily();
+  const [title, setTitle] = useState(current);
+  const [attempted, setAttempted] = useState(false);
+  const fieldId = useId();
+  const error = !title.trim() ? "Enter a name for the rubric." : undefined;
+  function submit() {
+    setAttempted(true);
+    if (error) return;
+    rename.mutate({ familyId, title: title.trim() }, { onSuccess: () => onRenamed(title.trim()) });
+  }
+  return (
+    <Dialog title="Rename rubric" onClose={rename.isPending ? undefined : onClose}
+      actions={<><Button variant="secondary" disabled={rename.isPending} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={rename.isPending} onClick={submit}>Save name</Button></>}>
+      <form className="signal-group-flow" noValidate onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        {rename.isError && <Alert title="The name could not be saved" tone="error" role="alert">
+          {rename.error instanceof ApiError ? rename.error.message : "Nothing was saved. Try again."}</Alert>}
+        <div className="signal-form-field">
+          <label htmlFor={fieldId}>Rubric name</label>
+          <p id={`${fieldId}-help`} className="signal-field-hint">Every version of this rubric takes the new name, and reports show it under this name. Its criteria and earlier results do not change.</p>
+          <input id={fieldId} className="signal-input" value={title} maxLength={RUBRIC_TITLE_MAX_CHARS}
+            aria-invalid={attempted && Boolean(error) || undefined}
+            aria-describedby={`${fieldId}-help${attempted && error ? ` ${fieldId}-error` : ""}`}
+            onChange={(event) => setTitle(event.target.value)} />
+          {attempted && error && <p id={`${fieldId}-error`} role="alert" className="signal-field__error">{error}</p>}
+        </div>
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
+    </Dialog>
+  );
+}
+
 function IdentitySection({ rubricId }: { rubricId: number }) {
   const { data, isPending, isError, refetch } = useRubric(rubricId);
   if (isPending) return <p role="status" aria-busy="true" className="signal-field-hint">Loading kind and pass mark</p>;
@@ -159,7 +203,9 @@ export function ManageRubricPage() {
   useRouteFocus("Rubrics - VERIDICAL", headingRef);
 
   const { data: families, isPending, isError, refetch, isFetching } = useRubricFamilies();
-  const defaultFamily = (families ?? []).find((item) => item.is_active) ?? families?.[0];
+  // The list shows the newest first, so the first one opened is the top one.
+  const newestFirst = [...(families ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const defaultFamily = newestFirst.find((item) => item.is_active) ?? newestFirst[0];
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedFamilyId = searchParams.get("family");
   const family = (families ?? []).find((item) => item.rubric_family_id === selectedFamilyId)
@@ -173,7 +219,8 @@ export function ManageRubricPage() {
   });
   const activate = useActivateRubric();
   const remove = useDeleteRubric();
-  const [uploadTarget, setUploadTarget] = useState<{ familyId?: string; familyLabel?: string } | null>(null);
+  const [uploadTarget, setUploadTarget] = useState<{ familyId?: string; familyLabel?: string; familyTitle?: string } | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>();
   const [deleteError, setDeleteError] = useState<string>();
@@ -293,7 +340,10 @@ export function ManageRubricPage() {
         <div className="signal-active-format__rail" aria-hidden="true"><span /></div>
         <div>
           <p className="signal-eyebrow">{activeVersion ? "Active rubric" : "Latest draft"}</p>
-          <h2 id="active-format-heading">{displayVersion.title}</h2>
+          <div className="signal-rubric-name">
+            <h2 id="active-format-heading">{displayVersion.title}</h2>
+            <Button variant="quiet" onClick={() => setRenaming(true)} aria-label={`Rename ${displayVersion.title}`}>Rename</Button>
+          </div>
           <div className="signal-active-format__facts">
             <span>Version {displayVersion.version}</span>
             <span>{displayVersion.criteria_count} {displayVersion.criteria_count === 1 ? "criterion" : "criteria"}</span>
@@ -314,7 +364,7 @@ export function ManageRubricPage() {
             {activeVersion ? "View criteria" : "Review and activate"}
           </ActionLink>
           <ActionLink to={`/rubric/${displayVersion.id}/review?source=original`} variant="secondary">View original rubric</ActionLink>
-          <Button variant="secondary" onClick={() => setUploadTarget({ familyId: family.rubric_family_id, familyLabel: formatChoiceLabel(displayVersion, families ?? []) })}>Upload new version</Button>
+          <Button variant="secondary" onClick={() => setUploadTarget({ familyId: family.rubric_family_id, familyLabel: formatChoiceLabel(displayVersion, families ?? []), familyTitle: displayVersion.title })}>Upload new version</Button>
           {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}>Run again</Button>}
         </div>
       </section>
@@ -374,6 +424,8 @@ export function ManageRubricPage() {
         </Dialog>
       )}
       {uploadTarget && <UploadRubricModal {...uploadTarget} onClose={() => setUploadTarget(null)} />}
+      {renaming && <RenameDialog familyId={family.rubric_family_id} current={displayVersion.title}
+        onClose={() => setRenaming(false)} onRenamed={(title) => { setRenaming(false); setLiveMessage(`Renamed to ${title}.`); }} />}
       {rerunOpen && <RerunModal onClose={() => setRerunOpen(false)} />}
     </div>
   );

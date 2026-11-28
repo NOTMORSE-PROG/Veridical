@@ -521,6 +521,15 @@ class Settings(BaseSettings):
     rubric_level_header_min_similarity: float = Field(default=0.8, gt=0.0, le=1.0)
     # Longest note an instructor may give when keeping a flagged wording.
     rubric_acknowledgement_note_max_chars: int = Field(default=1000, ge=1)
+    # V-108: a performance scale the instructor writes or edits by hand. The
+    # same rules as a parsed scale (at least two levels, distinct names,
+    # points not all zero), with bounds so one criterion stays a short list.
+    rubric_level_max_count: int = Field(default=10, ge=2)
+    rubric_level_max_points: float = Field(default=1000.0, gt=0)
+    rubric_level_name_max_chars: int = Field(default=80, ge=1)
+    rubric_level_descriptor_max_chars: int = Field(default=2000, ge=1)
+    # Longest rubric name an instructor may give (the column holds 300).
+    rubric_title_max_chars: int = Field(default=200, ge=1, le=300)
     # Keeping a wording VERIDICAL could not trace to the document needs a
     # note saying why, for these issue codes (the review screen asks for the
     # same list; see frontend config/ui.ts RUBRIC_KEEP_NOTE_REQUIRED_CODES).

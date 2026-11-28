@@ -1585,6 +1585,12 @@ export interface Criterion {
   student_outcomes?: CriterionOutcomeTag[];
 }
 
+export interface RubricLevel {
+  /** "instructor" for a scale written or restructured by hand on the
+   * criteria screen. It is the instructor's own, not traced to the document. */
+  origin?: "instructor";
+}
+
 export interface Rubric {
   program?: string | null;
   kind?: RubricKind;

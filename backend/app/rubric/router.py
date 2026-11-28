@@ -31,6 +31,7 @@ from app.rubric.schemas import (
     RubricListItem,
     RubricOut,
     SetRubricFamilyProgramRequest,
+    SetRubricFamilyTitleRequest,
     UpdateCriteriaRequest,
 )
 from app.rubric.service import (
@@ -42,6 +43,7 @@ from app.rubric.service import (
     list_rubric_versions,
     set_rubric_family_citation_recency,
     set_rubric_family_program,
+    set_rubric_family_title,
     update_criteria,
     update_outcome_tags,
 )
@@ -242,6 +244,16 @@ async def list_rubric_versions_route(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> list[RubricListItem]:
     return await list_rubric_versions(session, family_id, instructor.id)
+
+
+@router.put("/rubric-families/{family_id}/title", response_model=list[RubricListItem])
+async def set_rubric_family_title_route(
+    family_id: uuid.UUID,
+    body: SetRubricFamilyTitleRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    instructor: Annotated[Instructor, Depends(get_current_instructor)],
+) -> list[RubricListItem]:
+    return await set_rubric_family_title(session, family_id, body.title, instructor.id)
 
 
 @router.put("/rubric-families/{family_id}/program", response_model=list[RubricListItem])

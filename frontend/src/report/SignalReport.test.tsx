@@ -466,7 +466,7 @@ describe("SignalReportPage", () => {
 
     await screen.findByRole("heading", { name: "Criteria needing your judgment" });
     expect(screen.getByText(unrecognized.reason!)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Accept AI suggestion/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Accept the suggest/ })).not.toBeInTheDocument();
     // The rest of the resolution vocabulary is unaffected -- the guard
     // removes only the one guaranteed-to-fail button.
     expect(screen.getByRole("button", { name: "Meets criterion" })).toBeInTheDocument();
@@ -487,7 +487,7 @@ describe("SignalReportPage", () => {
     await renderCriterionFromReport();
 
     await screen.findByRole("heading", { name: "Criteria needing your judgment" });
-    expect(screen.getByRole("button", { name: "Accept AI suggestion: pass" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Accept the suggestion: Meets criterion" })).toBeInTheDocument();
   });
 
   it("BUG-170: never renders a whole-document reuse flag's system-authored summary sentence as a manuscript quote on the report's own flag card", async () => {
@@ -1379,6 +1379,22 @@ describe("rubric sections on the report (V-108)", () => {
     const toggle = await screen.findByRole("button", { name: `Why this level, and what would raise it: ${BASE_REPORT.results[0].text}` });
     fireEvent.click(toggle);
     expect(screen.getByText("Suggestion from automatic grading. Not checked against the manuscript and not part of the grade.")).toBeVisible();
+  });
+
+  it("names every rubric in the header and each criterion's rubric when two share the same text", async () => {
+    const row = { ...BASE_REPORT.results[0], criterion_id: 7, text: "Manuscript contains an abstract" };
+    const twin = { ...row, criterion_id: 8 };
+    const report: ReportOut = { ...SECTIONS_REPORT, results: [row, twin], pending_review_count: 1,
+      rubric_sections: [
+        { ...SECTIONS_REPORT.rubric_sections![0], criteria: [row] },
+        { ...SECTIONS_REPORT.rubric_sections![1], criteria: [twin] },
+      ] };
+    stubReport(report, [{ ...ESCALATED, criterion_id: 8, criterion_text: "Manuscript contains an abstract" }]);
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    expect(await screen.findByText(/checked against 2 rubrics: T\.I\.P\. Capstone Rubric; SO Research/)).toBeVisible();
+    expect(await screen.findByText("SO Research: Manuscript contains an abstract")).toBeVisible();
+    const records = screen.getAllByRole("heading", { name: "Manuscript contains an abstract", level: 3 });
+    expect(records.map((heading) => heading.previousElementSibling?.textContent)).toEqual(["T.I.P. Capstone Rubric", "SO Research"]);
   });
 
   it("shows no rubric panel or explanation for a report recorded before them", async () => {

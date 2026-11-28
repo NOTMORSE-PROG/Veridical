@@ -18,16 +18,33 @@ export function formatPoints(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
 }
 
-/** A rating or pass mark, as the rubric's own percentage, one decimal at most. */
-export function formatPercent(value: number): string {
-  return `${Number.isInteger(value) ? value : Math.round(value * 10) / 10}%`;
+/** A rating or pass mark on the rubric's scale of 100 (V-108: one unit, and
+ * never a percent sign, wherever the instructor reads it). */
+export function outOf100(value: number): string {
+  return `${Number.isInteger(value) ? value : Math.round(value * 10) / 10} out of 100`;
 }
 
-export function passMarkLabel(rubric: Pick<Rubric, "pass_mark" | "effective_pass_mark">): string {
+/** Points possible on the paper criteria that carry levels, as the report
+ * counts them; presentation criteria are scored apart. */
+export function paperPointsPossible(criteria: readonly Criterion[]): number {
+  return criteria
+    .filter((criterion) => criterion.scope !== "presentation" && (criterion.levels?.length ?? 0) > 0)
+    .reduce((total, criterion) => total + Math.max(...(criterion.levels ?? []).map((level) => level.points)), 0);
+}
+
+/** "Pass mark: 75 out of 100 (12 of 16 points)": the points part only when
+ * the rubric's own points are known. */
+export function passMarkText(passMark: number, possible: number | null | undefined): string {
+  const points = possible && possible > 0
+    ? ` (${formatPoints(Math.round(possible * passMark) / 100)} of ${formatPoints(possible)} points)` : "";
+  return `Pass mark: ${outOf100(passMark)}${points}`;
+}
+
+export function passMarkLabel(rubric: Pick<Rubric, "pass_mark" | "effective_pass_mark" | "criteria">): string {
   const effective = rubric.effective_pass_mark;
   if (effective === undefined) return "Pass mark not recorded";
-  const value = formatPoints(effective);
-  return rubric.pass_mark === null || rubric.pass_mark === undefined ? `Pass mark ${value} (default)` : `Pass mark ${value}`;
+  const text = passMarkText(effective, paperPointsPossible(rubric.criteria ?? []));
+  return rubric.pass_mark === null || rubric.pass_mark === undefined ? `${text}, the default` : text;
 }
 
 export function criteriaBreakdown(criteria: readonly Criterion[]): string {
@@ -45,4 +62,19 @@ export function taggedCount(criteria: readonly Criterion[]): number {
  * loaded, so a partial answer never shows invented counts. */
 export function isRubricDetail(value: unknown): value is Rubric {
   return Boolean(value && typeof value === "object" && Array.isArray((value as Rubric).criteria));
+}
+
+/** Every rubric a check applied, in order, as one phrase: "Capstone Format"
+ * for one, "2 rubrics: Capstone Format; SO Research" for several. */
+export function appliedRubricsText(titles: readonly string[], fallback: string): string {
+  const named = titles.filter((title) => title.trim());
+  if (named.length <= 1) return named[0] ?? fallback;
+  return `${named.length} rubrics: ${named.join("; ")}`;
+}
+
+/** Criterion id to its rubric's name, only when a check applied several
+ * rubrics, so two criteria with the same text can be told apart. */
+export function rubricNameByCriterion(sections: readonly { title: string; criteria: readonly { criterion_id: number }[] }[] | undefined): ReadonlyMap<number, string> {
+  if (!sections || sections.length < 2) return new Map();
+  return new Map(sections.flatMap((section) => section.criteria.map((row) => [row.criterion_id, section.title] as const)));
 }

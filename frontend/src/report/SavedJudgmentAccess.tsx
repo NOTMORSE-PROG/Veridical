@@ -55,7 +55,9 @@ export function SavedJudgmentAccess({ checkRunId, hideEmpty = false, next }: {
           const id = receipt.result.criterion_id;
           requestAnimationFrame(() => { setFocusedReceipt(undefined); setMovedOnFrom(id); });
         }}>{next}</span>}
-        <Button variant="secondary" aria-label={`View saved judgment: ${receipt.result.text}`}
+        {/* One clear way on after a save: the next criterion is the strong
+            action; looking back at this judgment stays available but quiet. */}
+        <Button variant={next ? "quiet" : "secondary"} aria-label={`View saved judgment: ${receipt.result.text}`}
           onClick={(event) => review.viewSaved(receipt.result.criterion_id, event.currentTarget)}>View saved judgment</Button>
       </div>
     </div>}

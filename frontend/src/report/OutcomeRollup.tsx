@@ -13,7 +13,7 @@ import { Dialog } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { MeterBar } from "../ui/MeterBar";
 import { Panel } from "../ui/Panel";
-import { formatPercent, formatPoints } from "../rubric/rubricFacts";
+import { formatPoints, outOf100 } from "../rubric/rubricFacts";
 import { useRefreshOutcomeTags } from "../outcomes/useOutcomes";
 
 function groupBySet(rows: readonly OutcomeRollupRow[]): { id: number; title: string; rows: OutcomeRollupRow[] }[] {
@@ -24,6 +24,13 @@ function groupBySet(rows: readonly OutcomeRollupRow[]): { id: number; title: str
     groups.set(row.so_set_id, group);
   }
   return [...groups.values()];
+}
+
+// "4 tagged, 3 with levels, 2 graded": what the tag count covers, in words.
+function criteriaCell(row: OutcomeRollupRow): string {
+  const tagged = `${row.n_criteria} ${row.n_criteria === 1 ? "criterion" : "criteria"} tagged`;
+  if (row.n_levelled === 0) return `${tagged}, none with levels`;
+  return `${tagged}, ${row.n_levelled} with levels, ${row.n_decided} of those graded`;
 }
 
 function OutcomeTable({ title, rows, showCaption }: { title: string; rows: OutcomeRollupRow[]; showCaption: boolean }) {
@@ -57,9 +64,9 @@ function OutcomeTable({ title, rows, showCaption }: { title: string; rows: Outco
                     <MeterBar value={row.achieved_points!} max={row.max_points!} slim />
                   </> : "No points scale"}
                 </td>
-                <td>{row.rating_percent !== null ? formatPercent(row.rating_percent) : "Not shown"}</td>
+                <td>{row.rating_percent !== null ? outOf100(row.rating_percent) : "Not shown"}</td>
                 <td>{row.rating_basis_label ?? "No grades yet"}</td>
-                <td>{row.n_decided} of {row.n_levelled} levelled; {row.n_criteria} tagged</td>
+                <td>{criteriaCell(row)}</td>
                 <td>
                   <ul className="signal-outcome-table__rubrics">
                     {row.contributing_rubrics.map((rubric) => (

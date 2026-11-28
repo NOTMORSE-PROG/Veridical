@@ -66,6 +66,10 @@ def parsed_criterion(row: Criterion) -> ParsedCriterion:
         "evidence_needed": row.evidence,
         "weight": float(row.weight),
     }
+    # A scale the instructor wrote by hand is theirs, not a reading of the
+    # document, so it is not traced to the source (V-108).
+    if any(level.get("origin") == "instructor" for level in row.levels or []):
+        return ParsedCriterion(**base)
     try:
         levels = [ParsedLevel.model_validate(level) for level in row.levels or []]
         return ParsedCriterion(**base, levels=levels or None)

@@ -18,6 +18,9 @@ import {
 import { PageHeader } from "../ui/PageHeader";
 import { useAllOutcomeSets, useSaveOutcomeTags } from "../outcomes/useOutcomes";
 import { OutcomeTagField, type OutcomeSetsState } from "./OutcomeTagField";
+import { LevelsEditor } from "./LevelsEditor";
+import { hasLevelledPaperCriterion, levelProblems, renumber } from "./levelRules";
+import { LEVELS_EDITOR_COPY, NO_LEVELS_TITLE, NO_LEVELS_WARNING_HERE } from "./rubricCopy";
 
 interface CriterionRow {
   key: string;
@@ -45,7 +48,7 @@ function invalidWeight(weight: number): boolean {
 }
 
 function invalidCriteria(rows: CriterionRow[]): boolean {
-  return rows.length === 0 || rows.some((row) => !row.text.trim() || invalidWeight(row.weight));
+  return rows.length === 0 || rows.some((row) => !row.text.trim() || invalidWeight(row.weight) || levelProblems(row.levels).length > 0);
 }
 
 function importance(weight: number, average: number): "Low" | "Medium" | "High" {
@@ -69,8 +72,8 @@ function unchangedRefusals(errors: Partial<Record<ServerField, string>> | undefi
 }
 
 const LEVEL_PART: Record<string, string> = { name: "name", descriptor: "description" };
-// Levels come from the uploaded format and are not edited on this screen.
-const LEVELS_HINT = "Levels come from the uploaded rubric, so correct it there and upload the rubric again.";
+// Levels are corrected in the criterion's own levels editor (V-108).
+const LEVELS_HINT = "Correct them with Edit levels on this criterion.";
 
 const OTHER_FIELD_LABEL: Record<string, string> = { weight: "Relative weight", type: "Type" };
 
@@ -239,6 +242,7 @@ function CriterionCard({
   review,
   outcomeSets,
   knownTags,
+  levelsEditor,
 }: {
   row: CriterionRow;
   index: number;
@@ -253,6 +257,8 @@ function CriterionCard({
   review: LevelReview;
   outcomeSets: OutcomeSetsState;
   knownTags: readonly CriterionOutcomeTag[];
+  // Editable versions only: open or close this criterion's levels editor.
+  levelsEditor?: { open: boolean; onOpen: (open: boolean) => void; onCopyToAll: () => void; canCopy: boolean };
 }) {
   // Tags stay editable on a locked version (they are saved on their own);
   // every other field follows the version's lock.
@@ -376,6 +382,26 @@ function CriterionCard({
           {tags}
         </div>
         {levels}
+        {levelsEditor && (levelsEditor.open ? (
+          <LevelsEditor criterionKey={row.key} criterionLabel={`criterion ${index + 1}`} levels={row.levels ?? []}
+            showErrors={showErrors || (row.levels?.length ?? 0) > 0} canCopy={levelsEditor.canCopy}
+            onChange={(next) => onChange({ levels: next })} onCopyToAll={levelsEditor.onCopyToAll}
+            onDone={() => levelsEditor.onOpen(false)} />
+        ) : (
+          <div className="signal-levels-entry">
+            {!row.levels?.length && <p className="signal-field-hint">{LEVELS_EDITOR_COPY.none}</p>}
+            {showErrors && levelProblems(row.levels).length > 0 && <p className="signal-field-error">{levelProblems(row.levels)[0]}</p>}
+            <Button variant="secondary" aria-label={`${row.levels?.length ? LEVELS_EDITOR_COPY.edit : LEVELS_EDITOR_COPY.addFirst}, criterion ${index + 1}`}
+              onClick={() => {
+                // A criterion with no scale starts with two empty levels to fill in.
+                if (!row.levels?.length) onChange({ levels: renumber([
+                  { level: 1, name: "", descriptor: "", points: 1 },
+                  { level: 2, name: "", descriptor: "", points: 2 },
+                ], true) });
+                levelsEditor.onOpen(true);
+              }}>{row.levels?.length ? LEVELS_EDITOR_COPY.edit : LEVELS_EDITOR_COPY.addFirst}</Button>
+          </div>
+        ))}
         {serverErrors?.levels && <small id={`criterion-levels-server-${row.key}`} className="signal-field-error">Levels: {serverErrors.levels}</small>}
       </div>
     </li>
@@ -450,6 +476,10 @@ function CriteriaEditor({ id }: { id: number }) {
   const focusRefusalAfterDialog = useRef(false);
   // The leave dialog shows a save error only when its own save failed.
   const [leaveSaveFailed, setLeaveSaveFailed] = useState(false);
+  // V-108: which criteria have their levels editor open, and the criterion
+  // whose levels are about to be copied to every other one.
+  const [levelEditors, setLevelEditors] = useState<ReadonlySet<string>>(() => new Set());
+  const [copyFrom, setCopyFrom] = useState<string | null>(null);
   useRouteFocus("Review prepared criteria - VERIDICAL", headingRef);
 
   function announce(text: string) {
@@ -648,6 +678,7 @@ function CriteriaEditor({ id }: { id: number }) {
       ...(currentRows.length === 0 ? [{ key: "empty", message: "Add at least one criterion.", target: addRef }] : []),
       ...currentRows.flatMap((row, index) => [
         ...(row.text.trim() === "" ? [{ key: `text-${row.key}`, message: `Criterion ${index + 1} has no text.`, targetId: `criterion-text-${row.key}` }] : []),
+        ...levelProblems(row.levels).slice(0, 1).map((problem) => ({ key: `levels-${row.key}`, message: `Criterion ${index + 1}, levels: ${problem}`, targetId: `criterion-levels-editor-${row.key}` })),
         ...(invalidWeight(row.weight) ? [{ key: `weight-${row.key}`, message: `Criterion ${index + 1}'s weight must be greater than zero.`, targetId: `criterion-weight-${row.key}` }] : []),
       ]),
     ]
@@ -902,9 +933,32 @@ function CriteriaEditor({ id }: { id: number }) {
     });
   }
 
+  function openLevels(key: string, open: boolean) {
+    setLevelEditors((current) => {
+      const next = new Set(current);
+      if (open) next.add(key); else next.delete(key);
+      return next;
+    });
+  }
+
+  // Analytic rubrics often grade every criterion on one scale: copy this
+  // criterion's levels to all the others, as the instructor's own scale.
+  function copyLevelsToAll() {
+    const source = currentRows.find((row) => row.key === copyFrom);
+    setCopyFrom(null);
+    if (!source?.levels?.length) return;
+    const scale = renumber(source.levels, true);
+    setRows((current) => current?.map((row) => row.key === source.key
+      ? { ...row, levels: scale } : { ...row, levels: scale.map((level) => ({ ...level })) }));
+    announce(`Levels copied to all ${currentRows.length} criteria. Save to keep them.`);
+  }
+
   function attemptSave(confirm: boolean) {
     if (save.isPending) return;
     setAttempted(confirm ? "confirm" : "save");
+    // Show every criterion whose levels are refused, with its editor open.
+    const refusedLevels = currentRows.filter((row) => levelProblems(row.levels).length > 0).map((row) => row.key);
+    if (refusedLevels.length) setLevelEditors((current) => new Set([...current, ...refusedLevels]));
     setBlocked(null);
     if (invalidCriteria(currentRows)) {
       queueMicrotask(() => summaryRef.current?.focus());
@@ -1020,7 +1074,7 @@ function CriteriaEditor({ id }: { id: number }) {
         instruction={readOnly ? "Inspect this version’s criteria beside its uploaded rubric." : "Compare the prepared criteria with your uploaded rubric. Correct missing or extra requirements before confirming."} />
       <FormatReviewWorkbench rubric={rubric} onUploadNewVersion={() => setUploadOpen(true)}>
       <div className="signal-section-flow signal-criteria-guidance">
-        {(checked || legacy) && <RubricReviewStatus total={pageIssues.length} open={openItems.length} unsaved={unsavedKeeps}
+        {(checked || legacy) && <RubricReviewStatus total={pageIssues.length} open={openItems.length} openWhole={openItems.filter((issue) => issue.criterion_id === null).length} unsaved={unsavedKeeps}
           refused={refusedCount} readOnly={readOnly} isActive={rubric.is_active} state={legacy ? { kind: "legacy" } : reviewState.kind === "legacy" ? { kind: "all_match" } : reviewState}
           onFirst={() => openItems[0] && goToIssue(openItems[0])} onSave={goToSave} />}
         <SourceReadingSummary summary={rubric.source_summary} />
@@ -1116,6 +1170,12 @@ function CriteriaEditor({ id }: { id: number }) {
               review={levelReview(row, index)}
               outcomeSets={outcomeSets}
               knownTags={rubric.criteria.find((criterion) => criterion.id === row.id)?.student_outcomes ?? []}
+              levelsEditor={readOnly ? undefined : {
+                open: levelEditors.has(row.key),
+                onOpen: (open) => openLevels(row.key, open),
+                onCopyToAll: () => setCopyFrom(row.key),
+                canCopy: currentRows.length > 1,
+              }}
             />
           ))}
         </ol>
@@ -1172,6 +1232,9 @@ function CriteriaEditor({ id }: { id: number }) {
             </Alert>}
           </div>
         )}
+        {!readOnly && !hasLevelledPaperCriterion(currentRows) && (
+          <Alert title={NO_LEVELS_TITLE} tone="warning"><p>{NO_LEVELS_WARNING_HERE}</p></Alert>
+        )}
         {save.isPending && <p role="status">Saving criteria…</p>}
         {saveError && <div ref={saveErrorRef} tabIndex={-1}><Alert title="Could not save these criteria" tone="error" role="alert">{saveError}{refusedList}</Alert></div>}
         <div ref={conflictRef} tabIndex={-1}>
@@ -1226,7 +1289,25 @@ function CriteriaEditor({ id }: { id: number }) {
           <div className="signal-dialog-copy"><p>Your unsaved criteria changes, and any wording you kept but have not saved, will be removed. The page will show the saved version of this rubric.</p></div>
         </Dialog>
       ))}
-      {uploadOpen && <UploadRubricModal familyId={rubric.rubric_family_id} onClose={() => setUploadOpen(false)} />}
+      {copyFrom !== null && (() => {
+        const others = currentRows.filter((row) => row.key !== copyFrom);
+        const replaced = others.filter((row) => row.levels?.length).length;
+        return (
+          <Dialog
+            title="Copy these levels to all criteria?"
+            initialFocus="safe-action"
+            onClose={() => setCopyFrom(null)}
+            actions={<><Button variant="secondary" onClick={() => setCopyFrom(null)}>Keep each criterion's levels</Button><Button variant="primary" onClick={copyLevelsToAll}>Copy levels</Button></>}
+          >
+            <div className="signal-dialog-copy">
+              <p>The same levels, names, descriptions and points go to the other {others.length} {others.length === 1 ? "criterion" : "criteria"} of this rubric.</p>
+              {replaced > 0 && <p><strong>{replaced} {replaced === 1 ? "criterion has" : "criteria have"} levels now; they will be replaced.</strong></p>}
+              <p>Nothing is saved until you save the criteria.</p>
+            </div>
+          </Dialog>
+        );
+      })()}
+      {uploadOpen && <UploadRubricModal familyId={rubric.rubric_family_id} familyTitle={rubric.title} onClose={() => setUploadOpen(false)} />}
     </div>
   );
 }

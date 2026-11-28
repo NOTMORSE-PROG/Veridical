@@ -615,3 +615,17 @@ describe("check progress in the manuscript's process", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 });
+
+describe("rubrics on the progress page (V-108)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names every rubric the check applies, in order", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5": { ...RUNNING, rubrics: [
+      { id: 2, title: "SO Research", kind: "student_outcome", position: 1, counts_toward_readiness: false },
+      { id: 1, title: "Capstone Format", kind: "general", position: 0, counts_toward_readiness: true },
+    ] } }));
+    renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
+    expect(await screen.findByText("2 rubrics: Capstone Format; SO Research")).toBeVisible();
+    expect(screen.getByText("Rubrics", { selector: "dt" })).toBeVisible();
+  });
+});

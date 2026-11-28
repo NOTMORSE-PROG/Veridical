@@ -34,6 +34,14 @@ export const GRADE_PASSES_COPY = {
 // as recorded. "uncertain" is an abstention, the same as no grade.
 const VOTE_WORDS: Record<string, string> = { pass: "Meets criterion", partial: "Partly meets criterion", fail: "Does not meet" };
 
+/** The button that accepts the automatic grade, in plain words: the level's
+ * name for a levelled criterion, "Meets criterion" and the like otherwise,
+ * never a bare "pass" or "fail". */
+export function acceptSuggestionLabel(verdict: string, levelled: boolean): string {
+  if (levelled) return `Accept the suggested level: ${verdict}`;
+  return `Accept the suggestion: ${VOTE_WORDS[verdict.trim().toLowerCase()] ?? verdict}`;
+}
+
 function voteWords(vote: string | null): string | null {
   const value = vote?.trim();
   if (!value || value.toLowerCase() === "uncertain") return null;

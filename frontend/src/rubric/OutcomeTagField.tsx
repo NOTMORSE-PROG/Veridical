@@ -5,6 +5,7 @@ import { useId } from "react";
 import { Link } from "react-router";
 import type { CriterionOutcomeTag, StudentOutcomeSet } from "../api/types";
 import { SignalIcon } from "../ui/icons";
+import { outcomeOptionLabel } from "../outcomes/outcomeLabel";
 
 export interface OutcomeSetsState {
   data: StudentOutcomeSet[] | undefined;
@@ -27,9 +28,13 @@ export function OutcomeTagField({ criterionLabel, value, known, sets, onChange, 
   const labelId = useId();
   const selectId = useId();
   const all = (sets.data ?? []).flatMap((set) => set.outcomes.map((outcome) => ({ ...outcome, setTitle: set.title })));
+  const setTitle = (setId: number | undefined) => (sets.data ?? []).find((set) => set.id === setId)?.title;
+  // Code and set together, so two sets that both have "SO1" never read alike.
   const describe = (id: number) => {
-    const outcome = all.find((item) => item.id === id) ?? known.find((item) => item.id === id);
-    return outcome ? { code: outcome.code, title: outcome.title } : { code: `Outcome ${id}`, title: "" };
+    const listed = all.find((item) => item.id === id);
+    if (listed) return { code: outcomeOptionLabel(listed.code, listed.setTitle), title: listed.title };
+    const tag = known.find((item) => item.id === id);
+    return tag ? { code: outcomeOptionLabel(tag.code, setTitle(tag.so_set_id)), title: tag.title } : { code: `Outcome ${id}`, title: "" };
   };
   return (
     <div className="signal-outcome-tags" role="group" aria-labelledby={labelId}>
@@ -74,7 +79,7 @@ export function OutcomeTagField({ criterionLabel, value, known, sets, onChange, 
               if (left.length === 0) return null;
               return (
                 <optgroup key={set.id} label={set.title}>
-                  {left.map((outcome) => <option key={outcome.id} value={outcome.id}>{outcome.code}: {outcome.title}</option>)}
+                  {left.map((outcome) => <option key={outcome.id} value={outcome.id}>{outcomeOptionLabel(outcome.code, set.title)}: {outcome.title}</option>)}
                 </optgroup>
               );
             })}

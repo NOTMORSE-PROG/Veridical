@@ -191,7 +191,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [item] }));
     renderSelected(REAL_MAJORITY.criterion_id);
     const explanation = await screen.findByText("Saved representative explanation");
-    const choice = screen.getByRole("button", { name: "Accept AI suggestion: pass" });
+    const choice = screen.getByRole("button", { name: "Accept the suggestion: Meets criterion" });
     expect(explanation.compareDocumentPosition(choice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open in manuscript: Extracted paragraph 58/ })).toBeVisible();
     expect(screen.getByText("No manuscript location is available for this excerpt.")).toBeVisible();
@@ -237,7 +237,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
         native_math_coverage_items: [{ paragraph: 7, kind: "paragraph", n_occurrences: 1 }] } };
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [item], "/check-runs/5/report": reportWith({ assessment_revision: 4, results: [row] }) }));
     renderSelected(REAL_MAJORITY.criterion_id);
-    const choice = await screen.findByRole("button", { name: "Accept AI suggestion: pass" });
+    const choice = await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" });
     if (matching) {
       const limitation = await screen.findByText("Source content omitted.");
       expect(limitation).toBeVisible();
@@ -289,12 +289,40 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     renderSelected(LEVELLED_ITEM.criterion_id);
     expect(await screen.findByText("Needs your judgment")).toBeInTheDocument();
     expect(screen.queryByText(/Split vote:/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Accept AI suggestion/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Accept the suggest/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Exemplary" })).toBeEnabled();
     expectSelectedSource(screen.getByRole("link", { name: /Open in manuscript: PDF p. 3\./ }), item.criterion_id, "page 3");
     if (status === "incomplete") expect(screen.getByText(/separate evidence review did not finish/)).toBeInTheDocument();
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("names each listed criterion's rubric when the check applied several", async () => {
+    const first = { ...LEVELLED_ITEM, check_result_id: 61, criterion_id: 71, criterion_text: "Manuscript contains an abstract" };
+    const second = { ...first, check_result_id: 62, criterion_id: 72 };
+    const row = (id: number) => ({ criterion_id: id, text: "Manuscript contains an abstract" });
+    const section = (title: string, position: number, id: number) => ({ rubric_id: position + 1, title, kind: "general", position,
+      counts_toward_readiness: true, achieved_points: null, max_points: null, rating_percent: null, rating_basis: null,
+      rating_basis_label: null, pass_mark: 80, meets_pass_mark: null, n_decided: 0, n_levelled: 0, pending_presentation_points: 0,
+      n_presentation_criteria: 0, is_current: true, needs_review: false, criteria: [row(id)] });
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/check-runs/5/escalated": [first, second],
+      "/check-runs/5/report": reportWith({ assessment_revision: 0, rubric_sections: [section("Capstone Format", 0, 71), section("SO Research", 1, 72)] }),
+    }));
+    renderWithProviders(<SignalEscalatedPanel checkRunId={5} />, { route: "/report/5/document?view=decision&pane=review" });
+    const links = await screen.findAllByRole("link", { name: "Review criterion: Manuscript contains an abstract" });
+    expect(links).toHaveLength(2);
+    expect(links.map((link) => link.closest("article")?.querySelector(".signal-result-card__rubric")?.textContent)).toEqual(["Capstone Format", "SO Research"]);
+  });
+
+  it("offers the levels of a levelled criterion, and names the suggested level on the accept button", async () => {
+    const item: EscalatedItemOut = { ...LEVELLED_ITEM, ai_majority_verdict: "Proficient", votes: ["Proficient", "Proficient"], agreement: 1 };
+    vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [item] }));
+    renderSelected(LEVELLED_ITEM.criterion_id);
+    expect(await screen.findByRole("button", { name: "Accept the suggested level: Proficient" })).toBeInTheDocument();
+    for (const name of ["Beginner", "Acceptable", "Proficient", "Exemplary"]) expect(screen.getByRole("button", { name })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Meets criterion" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /fail/i })).not.toBeInTheDocument();
+  });
 
   it("shows an identical shared reason once and associates every choice with it", async () => {
     const reason = "The source reading order is unresolved. No assessment was made.";
@@ -313,7 +341,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     fireEvent.click(screen.getByRole("link", { name: "Next criterion" }));
     expect(await screen.findByRole("button", { name: "Exemplary" })).toHaveAccessibleDescription(new RegExp(reason));
     expect(screen.getByRole("button", { name: "Beginner" })).toHaveAccessibleDescription(new RegExp(reason));
-    expect(screen.queryByRole("button", { name: /Accept AI suggestion/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Accept the suggest/ })).not.toBeInTheDocument();
   });
 
   it("keeps different reasons and item-specific warnings separate", async () => {
@@ -354,7 +382,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [INJECTION_SUSPECTED] }));
     renderSelected(INJECTION_SUSPECTED.criterion_id);
 
-    const acceptButton = await screen.findByRole("button", { name: "Accept AI suggestion: pass" });
+    const acceptButton = await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" });
     expect(acceptButton.className).toContain("signal-button--quiet");
     expect(acceptButton.className).not.toContain("signal-button--secondary");
   });
@@ -363,7 +391,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [REAL_MAJORITY] }));
     renderSelected(REAL_MAJORITY.criterion_id);
 
-    const acceptButton = await screen.findByRole("button", { name: "Accept AI suggestion: pass" });
+    const acceptButton = await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" });
     expect(acceptButton.className).toContain("signal-button--secondary");
     expect(acceptButton.className).not.toContain("signal-button--quiet");
   });
@@ -389,7 +417,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderSelected(REAL_MAJORITY.criterion_id);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Accept AI suggestion: pass" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Reason (required)" }), {
       target: { value: "AI's grading looks correct on review." },
     });
@@ -544,7 +572,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [REAL_MAJORITY] }));
     renderSelected(REAL_MAJORITY.criterion_id);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Accept AI suggestion: pass" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" }));
     const confirmButton = screen.getByRole("button", { name: "Confirm resolution" });
     expect(confirmButton).not.toBeDisabled();
     confirmButton.focus();
@@ -561,7 +589,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [REAL_MAJORITY] }));
     renderSelected(REAL_MAJORITY.criterion_id);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Accept AI suggestion: pass" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" }));
     const reasonInput = screen.getByRole("textbox", { name: "Reason (required)" });
     fireEvent.change(reasonInput, { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm resolution" }));
@@ -695,7 +723,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderSelected(REAL_MAJORITY.criterion_id);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Accept AI suggestion: pass" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Reason (required)" }), {
       target: { value: "AI's grading looks correct on review." },
     });
@@ -736,7 +764,7 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderSelected(REAL_MAJORITY.criterion_id);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Accept AI suggestion: pass" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept the suggestion: Meets criterion" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Reason (required)" }), {
       target: { value: "AI's grading looks correct on review." },
     });

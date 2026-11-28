@@ -1,0 +1,112 @@
+// Screen 4d (V-108): the levels of one criterion, written or corrected by
+// hand. A rubric parsed without a scale has no points, no pass mark and
+// nothing for the panel to score; this is where the instructor gives it one.
+import { useEffect, useId, useRef } from "react";
+import type { RubricLevel } from "../api/types";
+import { RUBRIC_LEVEL_LIMITS } from "../config/ui";
+import { Button } from "../ui/Button";
+import { levelProblems, renumber } from "./levelRules";
+import { LEVELS_EDITOR_COPY } from "./rubricCopy";
+
+export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, onCopyToAll, onDone, showErrors, canCopy }: {
+  criterionKey: string;
+  // "criterion 3", for the accessible names of repeated controls.
+  criterionLabel: string;
+  levels: readonly RubricLevel[];
+  onChange: (next: RubricLevel[] | null) => void;
+  onCopyToAll: () => void;
+  onDone: () => void;
+  showErrors: boolean;
+  // False when this is the rubric's only criterion.
+  canCopy: boolean;
+}) {
+  const base = useId();
+  const problems = levelProblems(levels);
+  // A level just added takes focus once it is on the page.
+  const focusIndex = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusIndex.current === null) return;
+    document.getElementById(`${base}-name-${focusIndex.current}`)?.focus();
+    focusIndex.current = null;
+  }, [levels.length, base]);
+
+  // Name, description and points edits keep a parsed level's link to the
+  // document; adding, removing or reordering makes the scale the instructor's.
+  function edit(index: number, patch: Partial<RubricLevel>) {
+    onChange(levels.map((level, at) => at === index ? { ...level, ...patch } : level));
+  }
+  function restructure(next: RubricLevel[]) {
+    onChange(next.length ? renumber(next, true) : null);
+  }
+  function move(index: number, delta: -1 | 1) {
+    const next = [...levels];
+    [next[index], next[index + delta]] = [next[index + delta], next[index]];
+    restructure(next);
+  }
+  function add() {
+    const top = levels.length ? Math.max(...levels.map((level) => level.points)) : 0;
+    focusIndex.current = levels.length;
+    restructure([...levels, { level: levels.length + 1, name: "", descriptor: "", points: top + 1, origin: "instructor" }]);
+  }
+
+  return (
+    <section className="signal-levels-editor" id={`criterion-levels-editor-${criterionKey}`} tabIndex={-1}
+      aria-labelledby={`${base}-heading`}>
+      <h4 id={`${base}-heading`}>{LEVELS_EDITOR_COPY.heading}<span className="signal-visually-hidden">, {criterionLabel}</span></h4>
+      <p className="signal-field-hint">{LEVELS_EDITOR_COPY.intro}</p>
+      <p className="signal-field-hint">{LEVELS_EDITOR_COPY.owned}</p>
+      {levels.length > 0 && (
+        <ol className="signal-levels-editor__list">
+          {levels.map((level, index) => {
+            const label = `level ${index + 1}, ${criterionLabel}`;
+            return (
+              <li key={index} className="signal-levels-editor__row">
+                <div className="signal-levels-editor__fields">
+                  <label className="signal-form-field">
+                    <span>Name</span>
+                    <input id={`${base}-name-${index}`} className="signal-input" value={level.name} maxLength={RUBRIC_LEVEL_LIMITS.nameMaxChars}
+                      aria-label={`Name, ${label}`} onChange={(event) => edit(index, { name: event.target.value })} />
+                  </label>
+                  <label className="signal-form-field signal-levels-editor__points">
+                    <span>Points</span>
+                    <input className="signal-input" inputMode="decimal" value={Number.isFinite(level.points) ? String(level.points) : ""}
+                      aria-label={`Points, ${label}`}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        if (raw === "" || /^\d*\.?\d*$/.test(raw)) edit(index, { points: raw === "" || raw === "." ? Number.NaN : Number(raw) });
+                      }} />
+                  </label>
+                  <label className="signal-form-field signal-levels-editor__descriptor">
+                    <span>Description</span>
+                    <textarea className="signal-input" rows={2} value={level.descriptor} maxLength={RUBRIC_LEVEL_LIMITS.descriptorMaxChars}
+                      aria-label={`Description, ${label}`} onChange={(event) => edit(index, { descriptor: event.target.value })} />
+                  </label>
+                </div>
+                <div className="signal-control-cluster">
+                  <Button variant="quiet" disabled={index === 0} aria-label={`Move ${label} up`} onClick={() => move(index, -1)}>Move up</Button>
+                  <Button variant="quiet" disabled={index === levels.length - 1} aria-label={`Move ${label} down`} onClick={() => move(index, 1)}>Move down</Button>
+                  <Button variant="quiet" aria-label={`Remove ${label}`} onClick={() => restructure(levels.filter((_, at) => at !== index))}>Remove</Button>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {showErrors && problems.length > 0 && (
+        <ul className="signal-levels-editor__errors" role="alert">
+          {problems.map((problem) => <li key={problem} className="signal-field-error">{problem}</li>)}
+        </ul>
+      )}
+      <div className="signal-control-cluster">
+        <Button variant="secondary" disabled={levels.length >= RUBRIC_LEVEL_LIMITS.maxCount} onClick={add}
+          aria-label={`${LEVELS_EDITOR_COPY.addLevel}, ${criterionLabel}`}>{LEVELS_EDITOR_COPY.addLevel}</Button>
+        {canCopy && levels.length >= RUBRIC_LEVEL_LIMITS.minCount && problems.length === 0 && (
+          <Button variant="secondary" onClick={onCopyToAll}>{LEVELS_EDITOR_COPY.copyToAll}</Button>
+        )}
+        {levels.length > 0 && <Button variant="quiet" onClick={() => onChange(null)}
+          aria-label={`${LEVELS_EDITOR_COPY.removeAll}, ${criterionLabel}`}>{LEVELS_EDITOR_COPY.removeAll}</Button>}
+        <Button variant="quiet" onClick={onDone} aria-label={`${LEVELS_EDITOR_COPY.done} with levels, ${criterionLabel}`}>{LEVELS_EDITOR_COPY.done}</Button>
+      </div>
+    </section>
+  );
+}
