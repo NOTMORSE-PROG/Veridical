@@ -33,7 +33,7 @@ const ONE_ACTIVE_FAMILY = [
     id: 9,
     rubric_family_id: "fam-1",
     version: 2,
-    title: "TIP Format",
+    title: "TIP Rubric",
     is_active: true,
     created_at: "2026-01-01T00:00:00Z",
     criteria_count: 24,
@@ -75,15 +75,15 @@ describe("NewCheckModal", () => {
   });
 
   it("BUG-465: distinguishes same-name active versions by saved criteria and lets the instructor read the chosen requirements", async () => {
-    const first = { ...ONE_ACTIVE_FAMILY[0], title: "Required format.docx", criteria_count: 3, program: null };
+    const first = { ...ONE_ACTIVE_FAMILY[0], title: "Rubric.docx", criteria_count: 3, program: null };
     const second = { ...first, id: 10, rubric_family_id: "fam-2", criteria_count: 2 };
     const criteria = ["State the software architecture.", "Provide design evidence.", "Discuss limitations."];
     vi.stubGlobal("fetch", stubFetchByPath({ "/manuscripts": MANUSCRIPTS, "/rubric-families": [first, second],
       "/rubrics/9": { ...first, criteria: criteria.map((text, index) => ({ id: index + 1, type: "semantic", text, position: index, evidence: null, weight: 1 })) },
     }));
     renderWithProviders(<NewCheckModal onClose={() => {}} />, { authInstructorId: 1 });
-    const choice = await screen.findByRole("radio", { name: /Required format.docx.*3 criteria.*Format #9/ });
-    expect(screen.getByRole("radio", { name: /Required format.docx.*2 criteria.*Format #10/ })).not.toBeChecked();
+    const choice = await screen.findByRole("radio", { name: /Rubric.docx.*3 criteria.*Rubric #9/ });
+    expect(screen.getByRole("radio", { name: /Rubric.docx.*2 criteria.*Rubric #10/ })).not.toBeChecked();
     expect(choice).not.toBeChecked();
     fireEvent.click(choice);
     fireEvent.click(screen.getByRole("button", { name: "View criteria" }));
@@ -106,10 +106,10 @@ describe("NewCheckModal", () => {
     }));
     renderWithProviders(<NewCheckModal onClose={() => {}} />, { authInstructorId: 1 });
     fireEvent.change(await screen.findByRole("combobox", { name: /manuscript/i }), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("radio", { name: /Format #9/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Rubric #9/ }));
     fireEvent.click(screen.getByRole("button", { name: "View criteria" }));
     await waitFor(() => expect(finish).toBeDefined());
-    fireEvent.click(screen.getByRole("radio", { name: /Format #10/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Rubric #10/ }));
     expect(screen.queryByRole("button", { name: "Hide criteria" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "View criteria" }));
     expect(await screen.findByText("Current chosen requirement.")).toBeVisible();
@@ -129,7 +129,7 @@ describe("NewCheckModal", () => {
     vi.stubGlobal("fetch", fetcher);
     renderWithProviders(<NewCheckModal onClose={() => {}} />, { authInstructorId: 1 });
     fireEvent.change(await screen.findByRole("combobox", { name: /manuscript/i }), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("radio", { name: /Format #10/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Rubric #10/ }));
     fireEvent.click(screen.getByRole("button", { name: "View criteria" }));
     expect(await screen.findByText("Requirements could not be loaded.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Start check" }));
@@ -216,7 +216,7 @@ describe("NewCheckModal", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/manuscripts": MANUSCRIPTS, "/rubric-families": [] }));
     renderWithProviders(<NewCheckModal onClose={() => {}} />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("No required format is active yet.");
+    expect(alert).toHaveTextContent("No rubric is active yet.");
     // Same wording as a later Start-check click would show — one
     // canonical message, not two different claims for the same state.
     expect(alert).not.toHaveTextContent("Confirm one on the rubric review screen first.");
@@ -224,12 +224,12 @@ describe("NewCheckModal", () => {
     expect(screen.getByRole("button", { name: "Start check" })).not.toBeDisabled();
   });
 
-  it("BUG-298: the missing-format blocker links to the Required format screen and closes the sheet", async () => {
+  it("BUG-298: the missing-format blocker links to the Rubrics screen and closes the sheet", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/manuscripts": MANUSCRIPTS, "/rubric-families": [] }));
     const onClose = vi.fn();
     renderWithProviders(<NewCheckModal onClose={onClose} />);
     const alert = await screen.findByRole("alert");
-    const action = within(alert).getByRole("button", { name: "No required format is active yet." });
+    const action = within(alert).getByRole("button", { name: "No rubric is active yet." });
     fireEvent.click(action);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -386,8 +386,8 @@ describe("NewCheckModal", () => {
     latest_check_run_status: null,
   };
   const UNSET_PROGRAM_MANUSCRIPT = { ...CS_MANUSCRIPT, id: 2, group_label: "G-Unset", program: null };
-  const CS_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 9, title: "CS Format", program: "CS" };
-  const IT_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 10, title: "IT Format", program: "IT" };
+  const CS_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 9, title: "CS Rubric", program: "CS" };
+  const IT_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 10, title: "IT Rubric", program: "IT" };
 
   it("V-064 AC2: auto-selects the single ELIGIBLE rubric once a program-matching manuscript is chosen, not just the single active one overall", async () => {
     vi.stubGlobal(
@@ -400,8 +400,8 @@ describe("NewCheckModal", () => {
     renderWithProviders(<NewCheckModal onClose={() => {}} initialManuscriptId={1} />);
     const select = await screen.findByRole("combobox", { name: /manuscript/i });
     await waitFor(() => expect(select).toHaveValue("1"));
-    expect(await screen.findByText(/CS Format/)).toBeInTheDocument();
-    expect(screen.queryByText(/IT Format/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/CS Rubric/)).toBeInTheDocument();
+    expect(screen.queryByText(/IT Rubric/)).not.toBeInTheDocument();
   });
 
   it("V-064 AC4 (UX review finding): a PARTIAL exclusion (1 of 2 active rubrics eligible) is disclosed too, not just the zero-eligible case", async () => {
@@ -435,7 +435,7 @@ describe("NewCheckModal", () => {
     const select = await screen.findByRole("combobox", { name: /manuscript/i });
     await waitFor(() => expect(select).toHaveValue("1"));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("No active required format is set up for this manuscript's program (CS)");
+    expect(alert).toHaveTextContent("No active rubric is set up for this manuscript's program (CS)");
   });
 
   it("V-064 AC3: a manuscript with no program set is offered every active rubric, with a non-blocking hint", async () => {
@@ -450,10 +450,10 @@ describe("NewCheckModal", () => {
     const select = await screen.findByRole("combobox", { name: /manuscript/i });
     await waitFor(() => expect(select).toHaveValue("2"));
     expect(
-      await screen.findByText("This manuscript's program is not set, so every active required format is offered."),
+      await screen.findByText("This manuscript's program is not set, so every active rubric is offered."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /CS Format/ })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /IT Format/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /CS Rubric/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /IT Rubric/ })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

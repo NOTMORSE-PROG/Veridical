@@ -1444,7 +1444,7 @@
     place-items: center;
     border-radius: var(--signal-radius-pill);
     background: var(--color-signal-foundation);
-    color: var(--color-signal-brand);
+    color: var(--color-signal-surface);
     font-family: var(--font-signal-display);
     font-size: var(--signal-type-meta);
   }
@@ -1505,7 +1505,7 @@
     padding: var(--signal-space-3) var(--signal-space-4);
   }
 
-  .signal-dialog.signal-dialog--start h2 {
+  .signal-dialog.signal-dialog--start > header h2 {
     font-size: var(--signal-type-body-lg);
   }
 
@@ -1792,7 +1792,7 @@
     inset-block-start: 44%;
     inset-inline-start: calc(var(--signal-border-emphasis) * -1);
     width: 100%;
-    border-block-start: var(--signal-border-emphasis) solid var(--color-signal-brand-active);
+    border-block-start: var(--signal-border-emphasis) solid var(--color-signal-border-strong);
   }
 
   .signal-active-format__facts,
@@ -2203,32 +2203,27 @@
     display: grid;
     grid-template-columns: var(--signal-report-hero-grid);
     gap: var(--signal-space-10);
-    overflow: hidden;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
     border-radius: var(--signal-radius-panel);
-    background: var(--color-signal-foundation);
-    color: var(--color-signal-surface);
-    padding: var(--signal-space-8);
-    box-shadow: var(--signal-shadow-raised);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    padding: var(--signal-space-6);
   }
 
   .signal-report-hero h2 {
-    max-width: var(--signal-prose-width);
-    margin: var(--signal-space-2) 0;
-    color: var(--color-signal-brand);
-    font-family: var(--font-signal-display);
-    font-size: var(--signal-type-page);
-    letter-spacing: var(--signal-tracking-display);
-    line-height: var(--signal-line-page);
+    margin: var(--signal-space-2) 0 var(--signal-space-3);
+    font-size: var(--signal-type-body-lg);
+    line-height: var(--signal-line-section);
   }
 
   .signal-report-hero p:not(.signal-section-kicker) {
     max-width: var(--signal-prose-width);
     margin: 0;
-    color: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
   }
 
   .signal-report-hero .signal-section-kicker {
-    color: var(--color-signal-brand);
+    color: var(--color-signal-ink-secondary);
   }
 
   .signal-report-hero dl {
@@ -2239,12 +2234,12 @@
   }
 
   .signal-report-hero dl > div {
-    border-inline-start: var(--signal-border-emphasis) solid var(--color-signal-track-on-dark);
+    border-inline-start: var(--signal-border-emphasis) solid var(--color-signal-border);
     padding-inline-start: var(--signal-space-4);
   }
 
   .signal-report-hero dt {
-    color: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink-secondary);
     font-size: var(--signal-type-meta);
     text-transform: uppercase;
   }
@@ -2263,44 +2258,20 @@
     align-items: center;
     gap: var(--signal-space-1);
     min-height: var(--signal-control-height);
-    color: var(--color-signal-brand);
+    color: var(--color-signal-link);
     text-decoration: underline;
     text-underline-offset: var(--signal-link-underline-offset);
   }
 
   .signal-report-hero__kpi-link:hover {
-    color: var(--color-signal-brand-hover);
-  }
-
-  .signal-report-hero__branch {
-    position: absolute;
-    inset-block-start: var(--signal-report-branch-offset);
-    inset-inline-end: var(--signal-report-branch-offset);
-    display: grid;
-    width: var(--signal-report-branch-width);
-    gap: var(--signal-space-2);
-    opacity: var(--signal-rail-opacity);
-  }
-
-  .signal-report-hero__branch i {
-    height: var(--signal-stage-rail-width);
-    background: var(--color-signal-brand);
-  }
-
-  .signal-report-hero__branch i:nth-child(2) {
-    width: var(--signal-empty-illustration-size);
-  }
-
-  .signal-report-hero__branch i:nth-child(3) {
-    width: var(--signal-mark-size);
+    color: var(--color-signal-link-hover);
   }
 
   .signal-report-hero__summary { min-inline-size: 0; }
   .signal-report-hero .signal-rule-scope { margin-block-start: var(--signal-space-3); }
-  .signal-report-hero .signal-rule-scope :is(p, summary) { color: var(--color-signal-surface-muted); }
   .signal-report-hero .signal-report-task-actions { margin-block-start: var(--signal-space-4); }
-  .signal-report-hero .signal-report-task-actions a:not(.signal-button) { color: var(--color-signal-brand); }
-  .signal-report-hero .signal-report-task-actions a:not(.signal-button):hover { color: var(--color-signal-brand-hover); }
+  .signal-report-hero .signal-report-task-actions a:not(.signal-button) { color: var(--color-signal-link); text-decoration: underline; text-underline-offset: var(--signal-link-underline-offset); }
+  .signal-report-hero .signal-report-task-actions a:not(.signal-button):hover { color: var(--color-signal-link-hover); }
   .signal-review-workflow__status {
     display: flex;
     flex-wrap: wrap;
@@ -2337,7 +2308,7 @@
     flex-wrap: wrap;
     gap: var(--signal-space-3);
     align-items: center;
-    border-inline-start: var(--signal-border-brand) solid var(--color-signal-brand);
+    border-inline-start: var(--signal-border-brand) solid var(--color-signal-border-strong);
     border-radius: var(--signal-radius-control);
     background: var(--color-signal-surface);
     padding: var(--signal-space-4);
@@ -2946,7 +2917,7 @@
     place-items: center;
     border-radius: var(--signal-radius-pill);
     background: var(--color-signal-foundation);
-    color: var(--color-signal-brand);
+    color: var(--color-signal-surface);
     font-family: var(--font-signal-display);
     font-size: var(--signal-type-label);
   }
@@ -3926,7 +3897,7 @@
     width: var(--signal-space-2);
     height: var(--signal-space-2);
     flex: 0 0 auto;
-    background: var(--color-signal-brand);
+    background: var(--color-signal-surface-muted);
     content: "";
   }
 
@@ -4935,7 +4906,7 @@
     display: grid;
     gap: var(--signal-space-1);
     margin-block-end: var(--signal-space-5);
-    border-inline-start: var(--signal-border-brand) solid var(--color-signal-brand);
+    border-inline-start: var(--signal-border-brand) solid var(--color-signal-border-strong);
     padding: var(--signal-space-3) var(--signal-space-4);
     background: var(--color-signal-surface-muted);
     color: var(--color-signal-ink);
@@ -5110,7 +5081,7 @@
   .signal-library-disclosure {
     display: grid;
     gap: var(--signal-space-2);
-    border-inline-start: var(--signal-border-brand) solid var(--color-signal-brand);
+    border-inline-start: var(--signal-border-brand) solid var(--color-signal-border-strong);
     padding: var(--signal-space-3) var(--signal-space-4);
     background: var(--color-signal-surface-muted);
   }
@@ -5237,7 +5208,7 @@
     display: grid;
     min-height: var(--signal-control-height);
     align-content: center;
-    border-inline-start: var(--signal-border-emphasis) solid var(--color-signal-brand);
+    border-inline-start: var(--signal-border-emphasis) solid var(--color-signal-border-strong);
     padding-inline-start: var(--signal-space-4);
   }
 
@@ -5885,7 +5856,7 @@
     justify-content: space-between;
     gap: var(--signal-space-5);
     margin-block-end: var(--signal-space-5);
-    border-inline-start: var(--signal-border-brand) solid var(--color-signal-brand);
+    border-inline-start: var(--signal-border-brand) solid var(--color-signal-border-strong);
     padding: var(--signal-space-4) var(--signal-space-5);
     background: var(--color-signal-review-bg);
     color: var(--color-signal-review-text);
@@ -6149,7 +6120,7 @@
     place-items: center;
     border: var(--signal-border-emphasis) solid var(--color-signal-foundation);
     border-radius: var(--signal-radius-pill);
-    background: var(--color-signal-brand);
+    background: var(--color-signal-surface-muted);
     color: var(--color-signal-foundation-deep);
     font-family: var(--font-signal-display);
     font-weight: var(--signal-weight-bold);
@@ -6752,6 +6723,10 @@
   .signal-segmented { display: flex; flex-wrap: wrap; gap: var(--signal-space-2); }
   .signal-segmented button {
     min-block-size: var(--signal-control-height);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    white-space: nowrap;
     border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
     border-radius: var(--signal-radius-pill);
     background: var(--color-signal-surface);
@@ -7580,11 +7555,6 @@
   }
 }
 
-@layer utilities {
-  .signal-model-local-status > span {
-    white-space: normal;
-  }
-}
 
 @layer components {
   /* F8/4h/4w: a desktop review list opens one criterion beside its source. */
@@ -7593,16 +7563,17 @@
     min-inline-size: 0;
   }
   .signal-criterion-list__row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--signal-space-4);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-3) var(--signal-space-4);
     align-items: center;
     padding: var(--signal-space-4);
     border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
   }
   .signal-criterion-list__row > div {
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    flex: 1 1 var(--signal-fact-row-label-min);
+    overflow-wrap: break-word;
   }
   .signal-criterion-list__row h3 {
     margin: 0;
@@ -8032,7 +8003,7 @@
   .signal-flag-row > .signal-flag-row__actions { display: grid; gap: var(--signal-space-2); }
   .signal-flag-row > .signal-flag-row__actions > .signal-button,
   .signal-flag-row > .signal-button { inline-size: 100%; }
-  .signal-stored-files .signal-stored-file__actions > .signal-button--danger { margin-inline-start: auto; }
+  .signal-stored-files .signal-stored-file__actions > .signal-button--danger-outline { margin-inline-start: auto; }
   .signal-figure-reading-grid { grid-template-columns: repeat(auto-fit, minmax(var(--signal-evidence-card-min-width), 1fr)); }
   /* Both bars pin to the pane top; the reading bar sits under the steps. */
   .signal-comparison-reading-bar { inset-block-start: var(--signal-workspace-steps-height); }
@@ -8076,8 +8047,7 @@
      over the words it marks. */
   .signal-document-marker { transform: translate(calc(-100% - var(--signal-space-1)), 0); }
   /* BUG-514: on dark surfaces the focus ring uses the brand tone (3:1+). */
-  .signal-document-toolbar :focus-visible,
-  .signal-report-hero :focus-visible { outline-color: var(--color-signal-brand); }
+  .signal-document-toolbar :focus-visible { outline-color: var(--color-signal-brand); }
   /* Review Desk queue cards: content starts at the top so counts line up. */
   .signal-queue-tabs button { align-content: start; align-items: start; }
   /* Readiness report: criterion records in two even columns. The cards in
@@ -8114,7 +8084,6 @@
   .signal-dialog-backdrop:has(.signal-criterion-details-dialog) { place-items: start center; }
   /* An open dialog hides the page scrollbar; keep its space so nothing
      behind the dialog shifts sideways. */
-  html:has(.signal-dialog-backdrop) { scrollbar-gutter: stable; }
   /* BUG-643 review item system: one header, one section rhythm and one
      evidence layout for criterion and finding items on every review screen. */
   .signal-item-head { display: grid; gap: var(--signal-item-head-gap); min-inline-size: 0; }
@@ -8630,7 +8599,8 @@
     padding-block-start: var(--signal-space-4);
   }
 
-  .signal-sidenav__heading {
+  .signal-sidenav__heading,
+  .signal-dialog .signal-sidenav__heading {
     margin: 0;
     padding: var(--signal-space-5) var(--signal-space-3) var(--signal-space-2);
     color: var(--color-signal-surface-muted);
@@ -9002,6 +8972,11 @@
     margin-block-end: calc(var(--signal-rhythm-related) - var(--signal-rhythm-section));
   }
 
+  /* A workbench sits directly under its compact header. */
+  .signal-page-flow > .signal-page-header--compact {
+    margin-block-end: 0;
+  }
+
   .signal-page-header__identity {
     min-inline-size: 0;
     flex: 1 1 var(--signal-form-width);
@@ -9079,34 +9054,37 @@
     justify-content: flex-end;
   }
 
+  /* Compact header of a workbench: back, title and actions on the first row,
+     the process stepper on a row of its own. The page under it does not
+     scroll (its panes do), so the header is part of the flow, not pinned. */
   .signal-page-header--compact {
-    position: sticky;
-    inset-block-start: var(--signal-workspace-header-height);
-    z-index: var(--signal-z-sticky);
-    min-block-size: var(--signal-page-header-compact-height);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "back identity actions"
+      "stepper stepper stepper";
     align-items: center;
     gap: var(--signal-space-2) var(--signal-space-4);
     border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
-    padding: var(--signal-space-1) var(--signal-space-4);
+    padding: var(--signal-space-2) var(--signal-space-4);
     background: var(--color-signal-surface);
   }
 
   .signal-page-header--compact .signal-page-header__identity {
+    grid-area: identity;
     display: flex;
-    flex: 1 1 var(--signal-fact-row-label-min);
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--signal-space-3);
+    gap: var(--signal-space-1) var(--signal-space-3);
   }
 
+  /* The whole name is shown, on two lines when it needs them. */
   .signal-page-header--compact h1 {
     min-inline-size: 0;
-    overflow: hidden;
     font-size: var(--signal-type-subhead);
     letter-spacing: normal;
     line-height: var(--signal-line-section);
-    overflow-wrap: normal;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .signal-page-header--compact .signal-page-header__meta {
@@ -9115,13 +9093,18 @@
   }
 
   .signal-page-header__back {
-    flex: none;
+    grid-area: back;
     border-inline-end: var(--signal-border-hairline) solid var(--color-signal-border);
     padding-inline-end: var(--signal-space-3);
   }
 
+  .signal-page-header--compact .signal-page-header__actions {
+    grid-area: actions;
+  }
+
   .signal-page-header__stepper {
-    flex: none;
+    grid-area: stepper;
+    min-inline-size: 0;
   }
 
   @media (max-width: 767px) {
@@ -9227,18 +9210,21 @@
 
 @layer components {
   /* ---- Tabs ---- */
+  /* A bar that does not fit wraps onto a second row. It never scrolls
+     sideways, so no tab is hidden in a narrow or zoomed window. */
   .signal-tabs {
     min-inline-size: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: stretch;
     gap: var(--signal-space-1);
-    overflow-x: auto;
     border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
   }
 
   .signal-tabs--links ul {
     display: flex;
     flex: 1 1 auto;
+    flex-wrap: wrap;
     align-items: stretch;
     gap: var(--signal-space-1);
     margin: 0;
@@ -9251,6 +9237,8 @@
   }
 
   .signal-tabs__tab {
+    /* Keeps the tab's screen-reader-only text inside the tab. */
+    position: relative;
     min-block-size: var(--signal-control-height-coarse);
     display: inline-flex;
     flex: none;
@@ -9310,7 +9298,10 @@
 
   .signal-status-chip__label {
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+  }
+
+  .signal-model-local-status .signal-status-chip {
+    white-space: nowrap;
   }
 
   .signal-status-chip--neutral {
@@ -9630,11 +9621,18 @@
     font-size: var(--signal-type-meta);
   }
 
+  .signal-process-stepper--inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-1) var(--signal-space-5);
+  }
+
   .signal-process-stepper__summary {
     display: flex;
     align-items: center;
     gap: var(--signal-space-1);
-    margin: var(--signal-space-1) 0 0;
+    margin: 0;
     color: var(--color-signal-ink-secondary);
     font-size: var(--signal-type-label);
     line-height: var(--signal-line-label);
@@ -9652,7 +9650,7 @@
   .signal-process-stepper__popover {
     position: absolute;
     inset-block-start: calc(100% + var(--signal-space-2));
-    inset-inline-end: 0;
+    inset-inline-start: 0;
     z-index: var(--signal-z-popover);
     inline-size: var(--signal-account-panel-width);
     border: var(--signal-border-hairline) solid var(--color-signal-border);
@@ -10270,29 +10268,62 @@
     max-width: none;
   }
 
-  .signal-document-viewer > .signal-alert,
-  .signal-document-viewer > .signal-review-bar {
+  .signal-document-viewer > .signal-alert {
     margin: var(--signal-space-3) var(--signal-space-4);
   }
 
-  /* The workbench fills what the compact header leaves; its panes scroll on
-     their own. */
+  /* The pager for the open criterion or finding sits in the review pane,
+     beside the item it pages. */
+  .signal-document-inspector > .signal-review-bar {
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding: var(--signal-space-2) var(--signal-space-4);
+  }
+
+  /* The page is a column as tall as the window: the header takes what it
+     needs and the workbench fills the rest, so its panes scroll on their own.
+     In a short window the workbench keeps a usable height and the whole page
+     scrolls instead, header included. */
+  .signal-document-viewer.signal-page-flow {
+    min-block-size: calc(100dvh - var(--signal-workspace-header-height));
+    display: flex;
+    flex-direction: column;
+  }
+
+  .signal-document-viewer > .signal-page-header {
+    position: relative;
+    z-index: var(--signal-z-sticky);
+    flex: none;
+  }
+
   .signal-document-viewer .signal-document-workbench {
-    block-size: max(
-      var(--signal-review-workbench-min-block-size),
-      calc(100dvh - var(--signal-workspace-header-height) - var(--signal-page-header-compact-height))
-    );
+    block-size: auto;
+    min-block-size: var(--signal-review-workbench-min-block-size);
+    flex: 1 1 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  /* Side by side only when the review pane has room for its tab bar and a
+     readable criterion list; below that the panes are tabs. */
+  .signal-document-viewer .signal-review-workspace-threshold {
+    inline-size: calc(var(--signal-review-source-min) + var(--signal-format-criteria-min) + var(--signal-space-5));
+  }
+
+  .signal-document-viewer .signal-document-workbench[data-layout="split"] .signal-document-grid {
+    grid-template-columns: minmax(var(--signal-review-source-min), 3fr) minmax(var(--signal-format-criteria-min), 2fr);
   }
 
   /* The review views are tabs, pinned to the top of their pane. */
   .signal-workspace-tabs {
     position: sticky;
     inset-block-start: 0;
-    z-index: var(--signal-z-sticky);
+    z-index: var(--signal-z-raised);
     background: var(--color-signal-surface);
+  }
+
+  .signal-workspace-tabs .signal-tabs__tab {
+    padding-inline: var(--signal-space-3);
   }
 
   .signal-workspace-tabs[data-pinned="false"] {
@@ -10414,5 +10445,61 @@
     display: grid;
     place-content: center;
     padding: var(--signal-space-6);
+  }
+}
+
+@layer components {
+  /* ---- Manuscripts ---- */
+  /* Five queues sit five across, or three and two in a narrower window:
+     never four and one left over. */
+  .signal-queue-tabs {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .signal-queue-tabs button {
+    min-inline-size: 0;
+  }
+
+  .signal-record__identity {
+    min-inline-size: 0;
+  }
+
+  /* A long file name wraps inside its own column. */
+  .signal-record__identity h3 {
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 1199px) {
+    .signal-queue-tabs {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .signal-queue-tabs > button {
+      grid-column: span 2;
+    }
+
+    .signal-queue-tabs > button:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+
+    /* The record's facts take two columns so the name keeps a readable width. */
+    .signal-record {
+      min-width: 0;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--signal-space-5);
+    }
+
+    .signal-record__state,
+    .signal-record__assessment,
+    .signal-record__actions {
+      border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+      padding-block-start: var(--signal-space-4);
+    }
+  }
+
+  /* ---- Settings: a table cell never squeezes a chip into broken words ---- */
+  .signal-model-capacity-table .signal-model-local-status {
+    display: inline-block;
+    white-space: nowrap;
   }
 }

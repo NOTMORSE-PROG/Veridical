@@ -65,7 +65,7 @@ function unchangedRefusals(errors: Partial<Record<ServerField, string>> | undefi
 
 const LEVEL_PART: Record<string, string> = { name: "name", descriptor: "description" };
 // Levels come from the uploaded format and are not edited on this screen.
-const LEVELS_HINT = "Levels come from the uploaded format, so correct it there and upload the format again.";
+const LEVELS_HINT = "Levels come from the uploaded rubric, so correct it there and upload the rubric again.";
 
 const OTHER_FIELD_LABEL: Record<string, string> = { weight: "Relative weight", type: "Type" };
 
@@ -514,9 +514,9 @@ function CriteriaEditor({ id }: { id: number }) {
       <div className="signal-route signal-page-flow">
         <CriteriaHeader headingRef={headingRef} />
         {isNotFound ? (
-          <Alert title="Format not available" tone="warning" role="alert">
-            <p>This format version does not exist or is not available to your account.</p>
-            <Link className="signal-button signal-button--secondary" to="/rubric">Back to Required format</Link>
+          <Alert title="Rubric not available" tone="warning" role="alert">
+            <p>This rubric version does not exist or is not available to your account.</p>
+            <Link className="signal-button signal-button--secondary" to="/rubric">Back to Rubrics</Link>
           </Alert>
         ) : (
           <Alert title="Could not load these criteria" tone="error" role="alert">
@@ -571,7 +571,7 @@ function CriteriaEditor({ id }: { id: number }) {
     const index = currentRows.findIndex((row) => row.id !== null && row.id === issue.criterion_id);
     const row = index >= 0 ? currentRows[index] : undefined;
     const level = issue.level === null ? undefined : row?.levels?.find((item) => item.level === issue.level);
-    if (!row) return { label: "The whole format", anchor: levelAnchorId("format", null) };
+    if (!row) return { label: "The whole rubric", anchor: levelAnchorId("format", null) };
     return { label: `${criterionName(row, index)}${level ? ` · ${level.name}` : ""}`, anchor: levelAnchorId(row.key, level ? level.level : null) };
   }
 
@@ -651,7 +651,7 @@ function CriteriaEditor({ id }: { id: number }) {
   const levelReview = (row: CriterionRow, index: number): LevelReview => ({
     name: criterionName(row, index), levels: freshLevels(row), issues: issuesFor(row), pending, nextAfter, onGo: goToIssue,
     onKeep: keepIssues, onUndoKeep: undoKeep, onSave: goToSave, noteRefused, openAgain,
-    onPageShown: (page) => announce(`Page ${page} shown in the original format.`),
+    onPageShown: (page) => announce(`Page ${page} shown in the original rubric.`),
   });
 
   // A 409 for items still to check. On an active format nothing was saved;
@@ -678,7 +678,7 @@ function CriteriaEditor({ id }: { id: number }) {
     setSavedRows(submitted);
     setRemovedStack([]);
     setBlocked({ kind: "activate", unknown: 0, reopened: [], edits: [] });
-    announce("Your changes were saved. The format was not activated.");
+    announce("Your changes were saved. The rubric was not activated.");
     if (revision !== null) setLoadedRevision(revision);
     void refetch().then((result) => {
       if (!result.isSuccess) return;
@@ -711,7 +711,7 @@ function CriteriaEditor({ id }: { id: number }) {
     const notRecorded = unrecorded
       ? ` ${unrecorded === 1 ? "One item" : `${unrecorded} items`} you checked again stayed checked as before, because nothing ${unrecorded === 1 ? "it was" : "they were"} checked against changed, so the new note was not recorded.`
       : "";
-    if (confirm) return `Format confirmed and activated.${notRecorded}`;
+    if (confirm) return `Rubric confirmed and activated.${notRecorded}`;
     // An active format's changes are live as soon as they are saved.
     if (rubric!.is_active) return `Saved. New checks use this version.${notRecorded}`;
     if (!out.parse_issue_details) return "Draft saved.";
@@ -915,7 +915,7 @@ function CriteriaEditor({ id }: { id: number }) {
   return (
     <div className="signal-route signal-page-flow signal-criteria-review">
       <CriteriaHeader headingRef={headingRef} title={rubric.title} count={currentRows.length} readOnly={readOnly} familyId={rubric.rubric_family_id} version={rubric.version}
-        instruction={readOnly ? "Inspect this version’s criteria beside its uploaded format." : "Compare the prepared criteria with your uploaded format. Correct missing or extra requirements before confirming."} />
+        instruction={readOnly ? "Inspect this version’s criteria beside its uploaded rubric." : "Compare the prepared criteria with your uploaded rubric. Correct missing or extra requirements before confirming."} />
       <FormatReviewWorkbench rubric={rubric} onUploadNewVersion={() => setUploadOpen(true)}>
       <div className="signal-section-flow signal-criteria-guidance">
         {(checked || legacy) && <RubricReviewStatus total={pageIssues.length} open={openItems.length} unsaved={unsavedKeeps}
@@ -938,14 +938,14 @@ function CriteriaEditor({ id }: { id: number }) {
         {details === null && rubric.parse_status === "needs_review" && (
           <Alert title="Needs manual completion" tone="warning" role="status">
             <p>{readOnly
-              ? "This version retains parser uncertainty. Check the original format and upload a new version if corrections are needed."
-              : rubric.is_active ? "This format was activated with parser uncertainty. Review and save any corrections." : "VERIDICAL could not confirm every criterion after several attempts. Check each one against the original format before confirming."}</p>
+              ? "This version retains parser uncertainty. Check the original rubric and upload a new version if corrections are needed."
+              : rubric.is_active ? "This rubric was activated with parser uncertainty. Review and save any corrections." : "VERIDICAL could not confirm every criterion after several attempts. Check each one against the original rubric before confirming."}</p>
             {rubric.parse_issues?.length ? <ul>{rubric.parse_issues.map((issue) => <li key={issue}>{issue}</li>)}</ul> : null}
           </Alert>
         )}
         {blocked && openItems.length + blocked.unknown + blocked.reopened.length > 0 && (
           <div ref={blockedRef} tabIndex={-1} role="alert" className="signal-error-summary signal-criteria-errors">
-            <h2>{blocked.kind === "save" ? "Check these items before saving changes to this active format" : "Check these items before activating"}</h2>
+            <h2>{blocked.kind === "save" ? "Check these items before saving changes to this active rubric" : "Check these items before activating"}</h2>
             {blocked.kind === "save" && <p>Nothing was saved. Your edits are still on this page.</p>}
             {blocked.kind === "save" && openedAgain.length > 0 && <p>
               Your change would open {openedAgain.length === 1 ? "an item" : `${openedAgain.length} items`} you checked before
@@ -980,11 +980,11 @@ function CriteriaEditor({ id }: { id: number }) {
           </div>
         )}
         {formatIssues.length > 0 && <section className="signal-format-issues" aria-labelledby="format-issues-heading">
-          <h3 id="format-issues-heading">Items about the whole format</h3>
-          <CriterionLevels criterionKey="format" criterionName="The whole format" levels={[]} issues={formatIssues} pending={pending}
-            readOnly={readOnly} onKeep={keepIssues} onUndoKeep={undoKeep} onPageShown={(page) => announce(`Page ${page} shown in the original format.`)}
+          <h3 id="format-issues-heading">Items about the whole rubric</h3>
+          <CriterionLevels criterionKey="format" criterionName="The whole rubric" levels={[]} issues={formatIssues} pending={pending}
+            readOnly={readOnly} onKeep={keepIssues} onUndoKeep={undoKeep} onPageShown={(page) => announce(`Page ${page} shown in the original rubric.`)}
             nextAfter={nextAfter} onGo={goToIssue} onSave={goToSave} noteRefused={noteRefused} openAgain={openAgain}
-            rowHeading="From reading the format" wholeFormat formatPage={rubric.source_summary?.copy_pages[0] ?? null} />
+            rowHeading="From reading the rubric" wholeFormat formatPage={rubric.source_summary?.copy_pages[0] ?? null} />
         </section>}
         {problems.length > 0 && (
           <div ref={summaryRef} tabIndex={-1} role="alert" className="signal-error-summary signal-criteria-errors">
@@ -1031,7 +1031,7 @@ function CriteriaEditor({ id }: { id: number }) {
               <p>Weights are relative. VERIDICAL shows importance as Low, Medium, or High.</p>
               <p>Saving or confirming requires text and a relative weight greater than zero for every criterion. Evidence expected is optional.</p>
               {details !== null && !rubric.is_active && <p>You can save a draft at any time. Activation waits until each item is checked and kept, or no longer applies.</p>}
-              {rubric.is_active && <p>This format is active. Saved changes apply to new checks straight away.</p>}
+              {rubric.is_active && <p>This rubric is active. Saved changes apply to new checks straight away.</p>}
             </div>
             <div>
               <Button
@@ -1050,7 +1050,7 @@ function CriteriaEditor({ id }: { id: number }) {
                 data-tour="confirm-rubric-cta"
                 onClick={() => attemptSave(true)}
               >
-                Confirm and activate format
+                Confirm and activate rubric
               </Button>}
             </div>
           </div>
@@ -1058,8 +1058,8 @@ function CriteriaEditor({ id }: { id: number }) {
         {save.isPending && <p role="status">Saving criteria…</p>}
         {saveError && <div ref={saveErrorRef} tabIndex={-1}><Alert title="Could not save these criteria" tone="error" role="alert">{saveError}{refusedList}</Alert></div>}
         <div ref={conflictRef} tabIndex={-1}>
-        {conflict === "rubric_changed" && <Alert title="This format changed somewhere else" tone="error" role="alert">
-          <p>This format changed in another tab or window. Your edits are still on this page but were not saved.</p>
+        {conflict === "rubric_changed" && <Alert title="This rubric changed somewhere else" tone="error" role="alert">
+          <p>This rubric changed in another tab or window. Your edits are still on this page but were not saved.</p>
           <Button variant="secondary" onClick={() => { setDiscardReason("conflict"); setDiscardOpen(true); }}>Load the latest version</Button>
         </Alert>}
         {conflict === "rubric_locked" && <Alert title="This version is locked" tone="error" role="alert">
@@ -1068,14 +1068,14 @@ function CriteriaEditor({ id }: { id: number }) {
           <Button variant="secondary" onClick={() => setUploadOpen(true)}>Upload new version</Button>
         </Alert>}
         </div>
-        {rubric.is_active && <div ref={activeStatusRef} tabIndex={-1}><Alert title="This format is active" tone="success">New checks use this version.</Alert></div>}
+        {rubric.is_active && <div ref={activeStatusRef} tabIndex={-1}><Alert title="This rubric is active" tone="success">New checks use this version.</Alert></div>}
       </div>
       </FormatReviewWorkbench>
       {blocker.state === "blocked" && (
         <Dialog
           title="Leave without saving your changes?"
           onClose={() => resolveBlocker("keep")}
-          actions={<><Button variant="secondary" disabled={save.isPending} onClick={() => resolveBlocker("keep")}>Keep editing</Button><Button variant="danger" disabled={save.isPending} onClick={() => resolveBlocker("leave")}>Leave without saving</Button><Button variant="brand" busy={save.isPending} onClick={saveAndLeave}>{rubric.is_active ? "Save changes and leave" : "Save draft and leave"}</Button></>}
+          actions={<><Button variant="secondary" disabled={save.isPending} onClick={() => resolveBlocker("keep")}>Keep editing</Button><Button variant="danger" disabled={save.isPending} onClick={() => resolveBlocker("leave")}>Leave without saving</Button><Button variant="primary" busy={save.isPending} onClick={saveAndLeave}>{rubric.is_active ? "Save changes and leave" : "Save draft and leave"}</Button></>}
         >
           <div className="signal-dialog-copy"><p>{onlyKeepsUnsaved
             ? "The items you kept or marked as checked on this page are not saved yet, and will be lost if you leave now."
@@ -1096,7 +1096,7 @@ function CriteriaEditor({ id }: { id: number }) {
           onClose={() => setDiscardOpen(false)}
           actions={<><Button variant="secondary" onClick={() => setDiscardOpen(false)}>Keep editing</Button><Button variant="danger" onClick={discardAndReload}>Discard changes</Button></>}
         >
-          <div className="signal-dialog-copy"><p>Your unsaved criteria changes, and any wording you kept but have not saved, will be removed. The page will show the saved version of this format.</p></div>
+          <div className="signal-dialog-copy"><p>Your unsaved criteria changes, and any wording you kept but have not saved, will be removed. The page will show the saved version of this rubric.</p></div>
         </Dialog>
       ))}
       {uploadOpen && <UploadRubricModal familyId={rubric.rubric_family_id} onClose={() => setUploadOpen(false)} />}

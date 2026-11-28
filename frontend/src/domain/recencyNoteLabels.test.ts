@@ -19,6 +19,6 @@ describe("a citation recency note", () => {
 
   it("says why a not-counted note is left out of readiness", () => {
     expect(readinessExclusionLine({ affects_readiness: false, readiness_exclusion_reason: "recency_note_not_counted" }))
-      .toBe("Not counted for readiness: this format records source age as a note, not as a readiness concern.");
+      .toBe("Not counted for readiness: this rubric records source age as a note, not as a readiness concern.");
   });
 });

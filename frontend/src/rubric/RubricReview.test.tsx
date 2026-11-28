@@ -101,7 +101,7 @@ describe("rubric review before activation (BUG-566)", () => {
     serve(() => rubric());
     renderPage();
 
-    expect(await screen.findByText("1 item to check before this format can be activated.")).toBeInTheDocument();
+    expect(await screen.findByText("1 item to check before this rubric can be activated.")).toBeInTheDocument();
     const proficient = levelRow("Proficient");
     expect(within(proficient).getByText("Check this")).toBeInTheDocument();
     expect(within(proficient).getByText("VERIDICAL could not find this wording in the document. Compare it with the original.")).toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("rubric review before activation (BUG-566)", () => {
   it("refuses activation while an item is open, without asking the server, and links to the item", async () => {
     const fetchMock = serve(() => rubric());
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm and activate rubric" }));
 
     const summary = await screen.findByRole("alert");
     expect(summary).toHaveTextContent("Check these items before activating");
@@ -214,11 +214,11 @@ describe("rubric review before activation (BUG-566)", () => {
     expect(await screen.findByText(`Kept by Ana Reyes, Oct 30, 2026: ${NOT_IN_SOURCE_REASON}`, { exact: false })).toBeInTheDocument();
     expect(screen.getByText("Levelled criterion · 2 levels · 1 kept as written")).toBeInTheDocument();
     // parse_status still says how preparation went; the label reads the open items.
-    expect(status()).toHaveTextContent("Flagged when prepared · all items checked. You can activate this format.");
+    expect(status()).toHaveTextContent("Flagged when prepared · all items checked. You can activate this rubric.");
     expect(status()).not.toHaveTextContent(/needs review/i);
 
     // The next save starts from the revision the server returned.
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate rubric" }));
     await waitFor(() => expect(puts(fetchMock)).toHaveLength(2));
     expect(puts(fetchMock)[1]).toMatchObject({ confirm: true, expected_revision: 5 });
     expect(puts(fetchMock)[1]).not.toHaveProperty("acknowledgements");
@@ -232,10 +232,10 @@ describe("rubric review before activation (BUG-566)", () => {
       return new Response(JSON.stringify(current), { status: 200 });
     });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm and activate format" }));
-    const active = await screen.findByText("This format is active");
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm and activate rubric" }));
+    const active = await screen.findByText("This rubric is active");
     await waitFor(() => expect(active.closest("[tabindex='-1']")).toHaveFocus());
-    expect(screen.queryByRole("button", { name: "Confirm and activate format" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm and activate rubric" })).not.toBeInTheDocument();
   });
 
   it("points to Save from the last item instead of a dead Next", async () => {
@@ -258,8 +258,8 @@ describe("rubric review before activation (BUG-566)", () => {
     const beginner: RubricIssueDetail = { ...ISSUE, id: 13, level: 1, code: "wrong_column", message: "Under another level." };
     serve(() => rubric({ parse_issue_details: [beginner, ISSUE] }));
     renderPage();
-    expect(await screen.findByText("2 items to check before this format can be activated.")).toBeInTheDocument();
-    expect(screen.getByText(/You cannot correct a level's wording on this page yet\..*leave this format inactive and upload a corrected copy\./)).toBeInTheDocument();
+    expect(await screen.findByText("2 items to check before this rubric can be activated.")).toBeInTheDocument();
+    expect(screen.getByText(/You cannot correct a level's wording on this page yet\..*leave this rubric inactive and upload a corrected copy\./)).toBeInTheDocument();
     expect(within(levelRow("Beginner")).getByRole("button", { name: "Next item after Purpose, Beginner" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Keep this wording, Purpose, Beginner" }));
@@ -299,16 +299,16 @@ describe("rubric review before activation (BUG-566)", () => {
       return new Response(JSON.stringify({ error: { code: "unresolved_rubric_issues", message: "Open items", details: { open_issue_ids: [11], revision: 5 } } }), { status: 409 });
     });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm and activate rubric" }));
 
     const summary = await screen.findByRole("alert");
     await waitFor(() => expect(summary).toHaveTextContent("Purpose · Proficient"));
     expect(summary).toHaveTextContent("Check these items before activating");
     expect(screen.queryByText("Could not save these criteria")).not.toBeInTheDocument();
-    expect(screen.getByText("Your changes were saved. The format was not activated.")).toBeInTheDocument();
+    expect(screen.getByText("Your changes were saved. The rubric was not activated.")).toBeInTheDocument();
 
     await keepProficient();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate rubric" }));
     await waitFor(() => expect(puts(fetchMock)).toHaveLength(2));
     // Revision 5, from the refusal: taking 6 from the later read would
     // overwrite the other tab's save.
@@ -350,7 +350,7 @@ describe("rubric review before activation (BUG-566)", () => {
     expect(puts(fetchMock)[1]).toMatchObject({ acknowledgements: [{ issue_id: 14, reason_code: "document_wording", note: NOTE }] });
   });
 
-  it("keeps the instructor's edits when the format changed elsewhere, and reloads only after they agree", async () => {
+  it("keeps the instructor's edits when the rubric changed elsewhere, and reloads only after they agree", async () => {
     let current = rubric();
     let refused = false;
     serve(() => current, (_url, init) => {
@@ -364,7 +364,7 @@ describe("rubric review before activation (BUG-566)", () => {
     fireEvent.change(text, { target: { value: "Introduction, edited" } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
-    expect(await screen.findByText("This format changed in another tab or window. Your edits are still on this page but were not saved.")).toBeInTheDocument();
+    expect(await screen.findByText("This rubric changed in another tab or window. Your edits are still on this page but were not saved.")).toBeInTheDocument();
     expect(refused).toBe(true);
     expect(screen.getByLabelText("Criterion text, criterion 1")).toHaveValue("Introduction, edited");
 
@@ -391,7 +391,7 @@ describe("rubric review before activation (BUG-566)", () => {
     expect(screen.queryByRole("button", { name: /Keep this wording/ })).not.toBeInTheDocument();
   });
 
-  it("falls back to the parser's notes for a format prepared before items were recorded", async () => {
+  it("falls back to the parser's notes for a rubric prepared before items were recorded", async () => {
     const legacy = rubric({ parse_issue_details: null, source_summary: null, revision: undefined, parse_status: "needs_review", parse_issues: ["Purpose levels may be shifted."] });
     legacy.criteria[1].levels = legacy.criteria[1].levels!.map(({ source: _source, ...item }) => item);
     serve(() => legacy);
@@ -442,13 +442,13 @@ describe("rubric review before activation (BUG-566)", () => {
     expect(within(exemplary).getByText("Another level in this row did not match, so this one was not checked on its own.")).toBeInTheDocument();
     expect(within(exemplary).queryByText(/could not find this wording/)).not.toBeInTheDocument();
     expect(within(exemplary).queryByText("Check this")).not.toBeInTheDocument();
-    expect(screen.getByText("1 item to check before this format can be activated.")).toBeInTheDocument();
+    expect(screen.getByText("1 item to check before this rubric can be activated.")).toBeInTheDocument();
   });
 
-  it("asks the instructor to check a warning about the whole format, with a note, before activation", async () => {
+  it("asks the instructor to check a warning about the whole rubric, with a note, before activation", async () => {
     const note: RubricIssueDetail = {
       id: 12, criterion_id: null, level: null, code: "other", status: "open", resolution: null,
-      message: "the parsed criteria reflect too little of the required format's substantive source text; compare them with the original document",
+      message: "the parsed criteria reflect too little of the rubric's substantive source text; compare them with the original document",
     };
     const checked = "Read pages 1 to 3 against all nine criteria";
     let current = rubric({ parse_issue_details: [note] });
@@ -458,12 +458,12 @@ describe("rubric review before activation (BUG-566)", () => {
       return new Response(JSON.stringify(current), { status: 200 });
     });
     renderPage();
-    const section = (await screen.findByRole("heading", { name: "Items about the whole format" })).closest("section")!;
+    const section = (await screen.findByRole("heading", { name: "Items about the whole rubric" })).closest("section")!;
     // The server's clause reads as a sentence.
-    expect(within(section).getByText("The parsed criteria reflect too little of the required format's substantive source text; compare them with the original document.")).toBeInTheDocument();
+    expect(within(section).getByText("The parsed criteria reflect too little of the rubric's substantive source text; compare them with the original document.")).toBeInTheDocument();
     expect(within(section).getByText("Page 1, the table these criteria were read from")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: /Keep this wording/ })).not.toBeInTheDocument();
-    fireEvent.click(within(section).getByRole("button", { name: "Mark as checked, The whole format" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Mark as checked, The whole rubric" }));
     // There is no wording to keep, so the form does not offer the wording reasons.
     expect(within(section).getByRole("group", { name: "What did you check?" })).toBeInTheDocument();
     expect(within(section).queryByRole("radio", { name: "The document says it this way" })).not.toBeInTheDocument();
@@ -475,14 +475,14 @@ describe("rubric review before activation (BUG-566)", () => {
     fireEvent.change(within(section).getByLabelText("Note (required)"), { target: { value: checked } });
     fireEvent.click(within(section).getByRole("button", { name: /^Mark as checked,/ }));
     expect(within(section).getAllByText("Marked as checked").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate rubric" }));
     await waitFor(() => expect(puts(fetchMock)).toHaveLength(1));
     expect(puts(fetchMock)[0]).toMatchObject({ confirm: true, acknowledgements: [{ issue_id: 12, reason_code: "compared_whole_format", note: checked }] });
     expect(await within(section).findByText(/Checked by Ana Reyes/)).toBeInTheDocument();
   });
 
   it("lists the whole-format item first, as the page shows it, and words a misplaced level the same in the summary", async () => {
-    const formatNote: RubricIssueDetail = { id: 12, criterion_id: null, level: null, code: "other", message: "check the whole format", status: "open", resolution: null };
+    const formatNote: RubricIssueDetail = { id: 12, criterion_id: null, level: null, code: "other", message: "check the whole rubric", status: "open", resolution: null };
     const misplaced: RubricIssueDetail = { id: 13, criterion_id: 2, level: 1, code: "wrong_column", message: "m", status: "open", resolution: null };
     serve(() => rubric({
       parse_issue_details: [misplaced, formatNote],
@@ -501,9 +501,9 @@ describe("rubric review before activation (BUG-566)", () => {
     fireEvent.click(within(await screen.findByRole("navigation", { name: "Items to check" })).getByRole("button", { name: "Next item" }));
     await waitFor(() => expect(itemBar()).toHaveTextContent("Item 1 of 2 to check"));
     expect(document.activeElement).toBe(document.getElementById("criterion-row-issues-format"));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and activate rubric" }));
     const items = within(await screen.findByRole("alert")).getAllByRole("button");
-    expect(items[0]).toHaveTextContent("The whole format: Check the whole format.");
+    expect(items[0]).toHaveTextContent("The whole rubric: Check the whole rubric.");
     expect(items[1]).toHaveTextContent("Purpose · Beginner: This wording is in the document, but under Acceptable, not Beginner.");
   });
 
@@ -521,22 +521,22 @@ describe("rubric review before activation (BUG-566)", () => {
     expect(screen.getByRole("button", { name: "Cancel, Purpose, Beginner" })).toBeInTheDocument();
   });
 
-  it("does not save changes to an active format while an item is open", async () => {
+  it("does not save changes to an active rubric while an item is open", async () => {
     const fetchMock = serve(() => rubric({ is_active: true }));
     renderPage();
     expect(await screen.findByText("Active with items to check · correct it in a new version. 1 item to check; changes can be saved once every item is kept.")).toBeInTheDocument();
-    expect(screen.getByText(/upload a corrected copy of the format as a new version\./)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm and activate format" })).not.toBeInTheDocument();
+    expect(screen.getByText(/upload a corrected copy of the rubric as a new version\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm and activate rubric" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Criterion text, criterion 1"), { target: { value: "Introduction, edited" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     const summary = await screen.findByRole("alert");
-    expect(summary).toHaveTextContent("Check these items before saving changes to this active format");
+    expect(summary).toHaveTextContent("Check these items before saving changes to this active rubric");
     expect(summary).toHaveTextContent("Nothing was saved. Your edits are still on this page.");
     expect(puts(fetchMock)).toHaveLength(0);
   });
 
-  it("keeps the edits and the kept wording when an active format's save is refused, and counts items this page has not seen", async () => {
+  it("keeps the edits and the kept wording when an active rubric's save is refused, and counts items this page has not seen", async () => {
     const fetchMock = serve(() => rubric({ is_active: true }), (_url, init) => init?.method === "PUT"
       ? new Response(JSON.stringify({ error: { code: "unresolved_rubric_issues", message: "Open", details: { open_issue_ids: [99], revision: 4 } } }), { status: 409 })
       : undefined);
@@ -565,7 +565,7 @@ describe("rubric review before activation (BUG-566)", () => {
     renderPage();
     // Active with nothing open: flagged when prepared, never "needs review".
     expect(await screen.findByText("Flagged when prepared · all items checked.")).toBeInTheDocument();
-    expect(screen.getByText(/This format is active\. Saved changes apply to new checks straight away\./)).toBeInTheDocument();
+    expect(screen.getByText(/This rubric is active\. Saved changes apply to new checks straight away\./)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Criterion text, criterion 1"), { target: { value: "Introduction, edited" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -586,12 +586,12 @@ describe("rubric review before activation (BUG-566)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Discard your changes?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.getByLabelText("Criterion text, criterion 1")).toHaveValue("Introduction"));
-    expect(screen.queryByText("Check these items before saving changes to this active format")).not.toBeInTheDocument();
+    expect(screen.queryByText("Check these items before saving changes to this active rubric")).not.toBeInTheDocument();
   });
 
   it("lets the instructor check a reopened item again and save the change with it", async () => {
     const formatNote: RubricIssueDetail = {
-      id: 12, criterion_id: null, level: null, code: "other", message: "the criteria reflect too little of the format",
+      id: 12, criterion_id: null, level: null, code: "other", message: "the criteria reflect too little of the rubric",
       status: "acknowledged", resolution: { ...KEPT_BY, reason_code: "compared_whole_format", note: NOTE },
     };
     let current = rubric({ is_active: true, parse_issue_details: [formatNote] });
@@ -609,9 +609,9 @@ describe("rubric review before activation (BUG-566)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(puts(fetchMock)).toHaveLength(1));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your change would open an item you checked before again");
-    const section = screen.getByRole("heading", { name: "Items about the whole format" }).closest("section")!;
+    const section = screen.getByRole("heading", { name: "Items about the whole rubric" }).closest("section")!;
     expect(within(section).getByText(/You checked this before\. The change you are saving would open it again/)).toBeInTheDocument();
-    fireEvent.click(within(section).getByRole("button", { name: "Mark as checked, The whole format" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Mark as checked, The whole rubric" }));
     // The form names the change it is checking against, and so does its reason.
     expect(within(section).getByText("Check it again with your changes, which are not saved yet:")).toBeInTheDocument();
     expect(within(section).getByText("Introduction: removed")).toBeInTheDocument();
@@ -630,7 +630,7 @@ describe("rubric review before activation (BUG-566)", () => {
 
   it("undoing the change that opened a checked item keeps it checked, and says so", async () => {
     const formatNote: RubricIssueDetail = {
-      id: 12, criterion_id: null, level: null, code: "other", message: "the criteria reflect too little of the format",
+      id: 12, criterion_id: null, level: null, code: "other", message: "the criteria reflect too little of the rubric",
       status: "acknowledged", resolution: { ...KEPT_BY, reason_code: "compared_whole_format", note: NOTE },
     };
     const fetchMock = serve(() => rubric({ is_active: true, parse_issue_details: [formatNote] }), (_url, init) => init?.method === "PUT"
@@ -640,8 +640,8 @@ describe("rubric review before activation (BUG-566)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove criterion 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(puts(fetchMock)).toHaveLength(1));
-    const section = (await screen.findByRole("heading", { name: "Items about the whole format" })).closest("section")!;
-    fireEvent.click(within(section).getByRole("button", { name: "Mark as checked, The whole format" }));
+    const section = (await screen.findByRole("heading", { name: "Items about the whole rubric" })).closest("section")!;
+    fireEvent.click(within(section).getByRole("button", { name: "Mark as checked, The whole rubric" }));
     fireEvent.click(within(section).getByRole("radio", { name: /with these changes/ }));
     fireEvent.change(within(section).getByLabelText("Note (required)"), { target: { value: "Compared again without Introduction" } });
     fireEvent.click(within(section).getByRole("button", { name: /^Mark as checked,/ }));
@@ -649,7 +649,7 @@ describe("rubric review before activation (BUG-566)", () => {
     expect(await screen.findByText("Your changes are undone, so the item you checked stays checked as before.")).toBeInTheDocument();
     expect(within(section).getByText(/Checked by Ana Reyes/)).toBeInTheDocument();
     expect(within(section).queryByText(/not saved yet/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Check these items before saving changes to this active format")).not.toBeInTheDocument();
+    expect(screen.queryByText("Check these items before saving changes to this active rubric")).not.toBeInTheDocument();
   });
 
   it("discarding refused changes returns focus to the page heading and says what happened", async () => {
@@ -674,7 +674,7 @@ describe("rubric review before activation (BUG-566)", () => {
 
   it("says on a draft when a saved change opened a checked item again", async () => {
     const formatNote: RubricIssueDetail = {
-      id: 12, criterion_id: null, level: null, code: "other", message: "the criteria reflect too little of the format",
+      id: 12, criterion_id: null, level: null, code: "other", message: "the criteria reflect too little of the rubric",
       status: "acknowledged", resolution: { ...KEPT_BY, reason_code: "compared_whole_format", note: NOTE },
     };
     let current = rubric({ parse_issue_details: [formatNote] });
@@ -687,11 +687,11 @@ describe("rubric review before activation (BUG-566)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove criterion 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await screen.findByText("Draft saved. Your change opened an item you checked before again; check it again below. 1 item to check remains.")).toBeInTheDocument();
-    const section = screen.getByRole("heading", { name: "Items about the whole format" }).closest("section")!;
+    const section = screen.getByRole("heading", { name: "Items about the whole rubric" }).closest("section")!;
     expect(within(section).getByText("You checked this before. The change you saved opened it again, so check it again.")).toBeInTheDocument();
   });
 
-  it("brings the instructor back from the leave dialog to say the format changed elsewhere", async () => {
+  it("brings the instructor back from the leave dialog to say the rubric changed elsewhere", async () => {
     serve(() => rubric(), (_url, init) => init?.method === "PUT"
       ? new Response(JSON.stringify({ error: { code: "rubric_changed", message: "Changed", details: { revision: 7 } } }), { status: 409 }) : undefined);
     renderPage();
@@ -700,7 +700,7 @@ describe("rubric review before activation (BUG-566)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Leave without saving your changes?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save draft and leave" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    const alert = screen.getByText("This format changed in another tab or window. Your edits are still on this page but were not saved.");
+    const alert = screen.getByText("This rubric changed in another tab or window. Your edits are still on this page but were not saved.");
     await waitFor(() => expect(alert.closest("[tabindex='-1']")).toHaveFocus());
     expect(screen.getByLabelText("Criterion text, criterion 1")).toHaveValue("Introduction, edited");
   });

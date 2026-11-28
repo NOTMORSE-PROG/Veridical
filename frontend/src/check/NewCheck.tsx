@@ -12,6 +12,7 @@ import { useRubricFamilies } from "../rubric/useRubric";
 import { FormatRequirements } from "../rubric/FormatRequirements";
 import { formatChoiceContext, formatCriteriaCount } from "../domain/formatIdentity";
 import { useCreateCheckRun, useManuscripts } from "./useCheckRun";
+import { formatDateTime } from "../domain/localDate";
 
 function SpinnerIcon() {
   return (
@@ -26,7 +27,6 @@ function SpinnerIcon() {
 // format" destination in config/signalRoutes.ts).
 const REQUIRED_FORMAT_PATH = "/rubric";
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 interface Problem {
   id: string;
@@ -207,7 +207,7 @@ export function NewCheckModal({
       // way forward -- the Required format screen, where it is uploaded.
       problems.push({
         id: "no-rubric",
-        message: "No required format is active yet.",
+        message: "No rubric is active yet.",
         action: () => {
           onClose();
           navigate(REQUIRED_FORMAT_PATH);
@@ -219,12 +219,12 @@ export function NewCheckModal({
       // not just that nothing was.
       problems.push({
         id: "no-eligible-rubric",
-        message: `No active required format is set up for this manuscript's program (${selectedManuscript!.program}). Set a required format's program on the Required format screen, or clear this manuscript's program.`,
+        message: `No active rubric is set up for this manuscript's program (${selectedManuscript!.program}). Set a rubric's program on the Rubrics screen, or clear this manuscript's program.`,
       });
     } else if (eligibleFamilies.length > 1 && rubricId === "") {
       problems.push({
         id: "rubric",
-        message: "Choose the required format for this check.",
+        message: "Choose the rubric for this check.",
         action: () => rubricSelectRef.current?.focus(),
       });
     }
@@ -375,7 +375,7 @@ export function NewCheckModal({
                     <option key={m.id} value={m.id}>
                       {formatManuscriptOption(
                         manuscriptIdentity(m.group_label, m.original_filename),
-                        dateFormatter.format(new Date(m.created_at)),
+                        formatDateTime(m.created_at),
                       )} · Upload {m.id}
                     </option>
                   ))}
@@ -395,7 +395,7 @@ export function NewCheckModal({
                       <p className="signal-text-help signal-wrap">
                         Selected: <b className="signal-text-label">{identity.primary}</b>
                         {identity.secondary && <> ({identity.secondary})</>}, uploaded{" "}
-                        {dateFormatter.format(new Date(selectedManuscript.created_at))}. Upload {selectedManuscript.id}.
+                        {formatDateTime(selectedManuscript.created_at)}. Upload {selectedManuscript.id}.
                       </p>
                     );
                   })()}
@@ -404,7 +404,7 @@ export function NewCheckModal({
                     active rubric is still on offer. */}
                 {selectedManuscript && selectedManuscript.program == null && (
                   <p className="signal-text-help">
-                    This manuscript's program is not set, so every active required format is offered.
+                    This manuscript's program is not set, so every active rubric is offered.
                   </p>
                 )}
               </>
@@ -413,7 +413,7 @@ export function NewCheckModal({
 
           {familiesForPicker.length > 1 && (
             <fieldset className="signal-format-choices" aria-describedby={rubricInvalid ? "rubric-hint rubric-err" : "rubric-hint"}>
-              <legend id="rubric-label" className="signal-text-label">Required format</legend>
+              <legend id="rubric-label" className="signal-text-label">Rubric</legend>
               <p id="rubric-hint" className="signal-text-help">Choose the requirements for this check.</p>
               {familiesPending ? (
                 <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
@@ -431,13 +431,13 @@ export function NewCheckModal({
               ) : (
                 <>
                   {familiesForPicker.map((f, index) => <label key={f.id} className="signal-choice">
-                    <input ref={index === 0 ? rubricSelectRef : undefined} type="radio" name="required-format" value={f.id}
+                    <input ref={index === 0 ? rubricSelectRef : undefined} type="radio" name="rubric" value={f.id}
                       checked={rubricId === f.id} onChange={() => setChosenRubricId(f.id)} aria-invalid={rubricInvalid ? "true" : undefined} />
                     <span><strong>{f.title} <span>Version {f.version}</span></strong><span className="signal-format-choice-context">{formatChoiceContext(f, familiesForPicker)}</span></span>
                   </label>)}
                   {rubricInvalid && (
                     <p id="rubric-err" className="signal-text-warning">
-                      Choose the required format for this check.
+                      Choose the rubric for this check.
                     </p>
                   )}
                 </>

@@ -120,7 +120,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
   function handleContinue(confirmed = false) {
     setFieldError(null);
     if (!file) {
-      setFieldError("Choose a format document before continuing.");
+      setFieldError("Choose a rubric document before continuing.");
       return;
     }
     if (sending.current || scopeStatus !== "ready" || !isScopeCurrent()) return;
@@ -146,16 +146,16 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
     upload.error instanceof ApiError
       ? upload.error.message
       : upload.error
-        ? "VERIDICAL could not confirm this upload's result. Review your format records before starting another attempt."
+        ? "VERIDICAL could not confirm this upload's result. Review your rubric records before starting another attempt."
         : null;
   const message = fieldError ?? serverError;
   const fileError = Boolean(fieldError) || isUploadFileError(upload.error);
 
-  if (scopeStatus === "lost") return <Dialog title={familyId ? "Upload new format version" : "Upload required format"} onClose={onClose}>
+  if (scopeStatus === "lost") return <Dialog title={familyId ? "Upload new rubric version" : "Upload rubric"} onClose={onClose}>
     <UploadSessionNotice status={scopeStatus} onClose={onClose} onCheck={checkSession} />
   </Dialog>;
 
-  if (upload.data && unknownFiles.length > 0) return <Dialog title={familyId ? "Upload new format version" : "Upload required format"} onClose={onClose}>
+  if (upload.data && unknownFiles.length > 0) return <Dialog title={familyId ? "Upload new rubric version" : "Upload rubric"} onClose={onClose}>
     {scopeStatus !== "ready" && <UploadSessionNotice status={scopeStatus} onClose={onClose}
       onCheck={checkSession} />}
     <fieldset disabled={scopeStatus !== "ready"} hidden={scopeStatus !== "ready"}
@@ -175,7 +175,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
 
   return (
     <Dialog
-        title={familyId ? "Upload new format version" : "Upload required format"}
+        title={familyId ? "Upload new rubric version" : "Upload rubric"}
         onClose={upload.isPending ? undefined : onClose} actions={
           scopeStatus !== "ready" ? null : <>
             <button
@@ -207,7 +207,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
         <div className="signal-group-flow" aria-busy={upload.isPending}>
           {familyId && familyLabel && <p>New version of <strong>{familyLabel}</strong>.</p>}
           <div className="signal-attached-flow">
-            <span className="signal-text-label">Format document</span>
+            <span className="signal-text-label">Rubric document</span>
             <p id={hintId} className="signal-text-help">
               PDF or DOCX.
             </p>
@@ -300,7 +300,7 @@ export function UploadRubricModal({ onClose, familyId, familyLabel }: UploadRubr
 
           <p className="signal-note signal-note--info">
             If the file cannot be read, you will see why and can try a different one. Every
-            successfully parsed format goes to your review before anything is confirmed or used.
+            successfully parsed rubric goes to your review before anything is confirmed or used.
           </p>
         </div>
         </fieldset>

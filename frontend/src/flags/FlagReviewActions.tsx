@@ -21,6 +21,7 @@ import { useAuthOwner } from "../auth/queryOwner";
 import { fieldRefusal, formRefusal, isValidationRefusal, isServiceBusy, OUTCOME_UNKNOWN_COPY, REFUSAL_NOTHING_CHANGED, REFUSAL_TITLE, SERVICE_BUSY_COPY, useRefusalFocus } from "../api/fieldRefusal";
 import { RefusalAlert } from "../ui/RefusalAlert";
 import { isRecencyNote, notCountedLabel } from "../domain/findingSummary";
+import { formatDate } from "../domain/localDate";
 
 const authenticatedLifetimes = new WeakMap<object, number>();
 let nextAuthenticatedLifetime = 0;
@@ -116,7 +117,6 @@ function AnnotationPanel({ flag, drafts }: { flag: FlagOut; drafts: Map<string, 
   );
 }
 
-const confirmedAtFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 // Agreeing with a finding needs no justification, so the note is optional.
 function ConfirmFinding({ flag }: { flag: FlagOut }) {
@@ -132,7 +132,7 @@ function ConfirmFinding({ flag }: { flag: FlagOut }) {
   const noteRef = useRef<HTMLTextAreaElement>(null);
   useRefusalFocus(refusal, noteRef);
   if (flag.finding_confirmed) return <div className="signal-finding-confirmed" role="status">
-    <strong>Confirmed by you{flag.finding_confirmed_at ? ` on ${confirmedAtFormatter.format(new Date(flag.finding_confirmed_at))}` : ""}.</strong>
+    <strong>Confirmed by you{flag.finding_confirmed_at ? ` on ${formatDate(flag.finding_confirmed_at)}` : ""}.</strong>
     <p>{flag.finding_confirm_note ? `Your note: ${flag.finding_confirm_note}` : "No note was added."} It still counts for readiness. You can dismiss it instead if you change your mind.</p>
   </div>;
   return <div className="signal-finding-confirm">
@@ -200,7 +200,7 @@ function OverrideDialog({ flag, onClose, onAccepted, continuationIsCurrent, fall
       actions={<><Button variant="secondary" disabled={override.isPending || accepted} onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!review.canSubmit || accepted} busy={override.isPending} onClick={confirm}>Confirm dismissal</Button></>}
     >
       <div className="signal-resolution-dialog" aria-busy={override.isPending}>
-        <p>The original possible inconsistency remains in the evidence record. Your reason is recorded in Audit and the readiness band is recalculated.</p>
+        <p>The original possible inconsistency remains in the evidence record. Your reason is recorded in History and the readiness band is recalculated.</p>
         <FlagActionCurrentReview review={review} busy={override.isPending} onRebind={trigger => followAction(trigger, review.rebind)} />
         <label className="signal-evidence-field">
           <span>Reason (required)</span>

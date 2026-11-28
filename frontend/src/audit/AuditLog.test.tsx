@@ -187,7 +187,7 @@ describe("AuditLogPage", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^View details for entry #/ })[0]);
     await screen.findByRole("dialog");
     expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
     expect(screen.getByText("Page 2 of 3")).toBeVisible();
   });
 
@@ -235,11 +235,11 @@ describe("AuditLogPage", () => {
       return new Promise<Response>(resolve => { release = resolve; });
     }));
     renderWithProviders(<AuditLogPage />, { route: "/audit?detail=42" });
-    const retry = await screen.findByRole("button", { name: "Retry audit entry" });
+    const retry = await screen.findByRole("button", { name: "Retry history entry" });
     retry.focus(); fireEvent.click(retry);
-    const heading = screen.getByRole("heading", { name: "Audit entry #42" });
+    const heading = screen.getByRole("heading", { name: "History entry #42" });
     expect(heading).toHaveFocus();
-    const close = screen.getByRole("button", { name: "Close" });
+    const close = screen.getAllByRole("button", { name: "Close" })[0];
     if (intent === "newer focus") close.focus();
     else if (intent === "closed") fireEvent.click(close);
     await waitFor(() => expect(release).toBeDefined());
@@ -283,7 +283,7 @@ describe("AuditLogPage", () => {
     expect(await screen.findByText("No owned entry.")).toBeVisible();
   });
 
-  it("lists audit events with their labels", async () => {
+  it("lists history entries with their labels", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": PAGE }));
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     expect((await screen.findAllByText("AI call")).length).toBe(1);
@@ -300,7 +300,7 @@ describe("AuditLogPage", () => {
     expect((await screen.findAllByText("Stored file deleted")).length).toBe(1);
     fireEvent.click(screen.getAllByRole("button", { name: /^View details for entry #/ })[0]);
     expect(await screen.findByText(/An instructor deleted the uploaded file and its extracted text/))
-      .toHaveTextContent("Saved reports, decisions, comparison evidence and audit history are kept.");
+      .toHaveTextContent("Saved reports, decisions, comparison evidence and history are kept.");
     expect(screen.getByText(/cannot be used as a source in future originality checks/)).toBeInTheDocument();
     expect(screen.getByText("manuscript_purged", { selector: "code" })).toBeInTheDocument();
     expect(screen.getByText(/"manuscript_id": 9/)).toBeInTheDocument();
@@ -403,7 +403,7 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     await screen.findAllByText("AI call");
     fireEvent.click(screen.getAllByRole("button", { name: /^View details for entry #/ })[0]);
-    expect(await screen.findByText(`Audit entry #42`)).toBeInTheDocument();
+    expect(await screen.findByText(`History entry #42`)).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "What this records" })).toBeInTheDocument();
     expect(screen.getByText(/completed an automated review step/)).toBeInTheDocument();
     const technical = screen.getByText("Technical record for reproducibility").closest("details");
@@ -555,7 +555,7 @@ describe("AuditLogPage", () => {
       stubFetchByPath({
         "/audit": PAGE,
         "/audit/42": new Response(
-          JSON.stringify({ error: { code: "not_found", message: "No audit entry 42." } }),
+          JSON.stringify({ error: { code: "not_found", message: "No history entry 42." } }),
           { status: 404 },
         ),
       }),
@@ -563,9 +563,9 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     await screen.findAllByText("AI call");
     fireEvent.click(screen.getAllByRole("button", { name: /^View details for entry #/ })[0]);
-    expect(await screen.findByRole("alert")).toHaveTextContent("No audit entry 42.");
-    expect(screen.queryByText("Loading audit entry.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry audit entry" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No history entry 42.");
+    expect(screen.queryByText("Loading history entry.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry history entry" })).toBeInTheDocument();
   });
 
   it("BUG (UX review finding): Previous/Next disabling itself no longer strands focus on <body> — it lands on the page indicator", async () => {
@@ -749,7 +749,7 @@ describe("AuditLogPage", () => {
       // Only a confirmed real-model record affirmatively claims "AI-assisted" --
       // the ticket's own wording for what that phrase must be reserved for.
       expect(text.includes("AI-assisted")).toBe(mode === "real");
-      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
     }
   });
 
@@ -774,7 +774,7 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     await screen.findAllByText("AI call");
     expect(
-      screen.getByText("Trace system activity and instructor actions. VERIDICAL does not allow an audit entry to be edited or deleted."),
+      screen.getByText("Trace system activity and instructor actions. VERIDICAL does not allow a history entry to be edited or deleted."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Audit entries cannot be edited or deleted\.?$/)).not.toBeInTheDocument();
 
@@ -785,7 +785,7 @@ describe("AuditLogPage", () => {
     expect(screen.queryByText(/^This entry is immutable/)).not.toBeInTheDocument();
   });
 
-  it("BUG-304: states plainly when no audit events exist under All instead of blaming a filter", async () => {
+  it("BUG-304: states plainly when no history entries exist under All instead of blaming a filter", async () => {
     const emptyPage = { items: [], total: 0, page: 1, page_size: 25 };
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": emptyPage }));
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
@@ -793,10 +793,10 @@ describe("AuditLogPage", () => {
     expect(
       (await screen.findAllByText("No system activity or instructor actions have been recorded yet.")).length,
     ).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText("No audit events match this filter.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No history entries match this filter.")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "AI calls" }));
-    expect((await screen.findAllByText("No audit events match this filter.")).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText("No history entries match this filter.")).length).toBeGreaterThanOrEqual(1);
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { equalWeights, readableWeights } from "./weights";
 
 describe("readable criterion weights (BUG-580)", () => {
-  it("keeps weights the format states plainly", () => {
+  it("keeps weights the rubric states plainly", () => {
     expect(readableWeights([20, 30, 50])).toEqual([20, 30, 50]);
     expect(readableWeights([1, 1, 2])).toEqual([1, 1, 2]);
     expect(readableWeights([0.25, 0.75])).toEqual([0.25, 0.75]);

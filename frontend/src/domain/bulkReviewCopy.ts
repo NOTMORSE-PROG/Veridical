@@ -33,7 +33,7 @@ export const BULK_REVIEW_COPY = {
     ? "None of these count for readiness, so dismissing them does not change readiness."
     : counted === total ? "Dismissed findings no longer count for readiness."
       : `${counted} of these ${counted === 1 ? "counts" : "count"} for readiness and will no longer count; the other ${total - counted} already ${total - counted === 1 ? "does" : "do"} not.`)
-    + " Each one keeps your reason in its record and in Audit.",
+    + " Each one keeps your reason in its record and in History.",
   unopened: (count: number) => count === 0 ? "You have opened every selected finding." : `${plural(count, "selected finding has", "selected findings have")} not been fully opened here.`,
   reopens: (count: number) => `${plural(count, "selected finding was", "selected findings were")} dismissed; confirming reopens ${count === 1 ? "it" : "them"} as a real issue.`,
   sourceConfirmed: (count: number) => `${plural(count, "finding is", "findings are")} left out: a confirmed citation source cannot also be confirmed as a real issue.`,

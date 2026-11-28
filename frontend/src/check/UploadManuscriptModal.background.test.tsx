@@ -9,8 +9,8 @@ import { UploadManuscriptModal } from "./UploadManuscriptModal";
 import { ingestReceipt } from "../test/uploadReceipts";
 
 const FORMAT = { rubric_family_id: "fam-1", version: 1, is_active: true, created_at: "2026-10-01T08:00:00Z", criteria_count: 9, report_count: 0, program: null };
-const CS = { ...FORMAT, id: 9, title: "CS capstone format" };
-const IT = { ...FORMAT, id: 10, rubric_family_id: "fam-2", title: "IT capstone format" };
+const CS = { ...FORMAT, id: 9, title: "CS capstone rubric" };
+const IT = { ...FORMAT, id: 10, rubric_family_id: "fam-2", title: "IT capstone rubric" };
 
 function serve(families: unknown[]) {
   const begins: unknown[] = [];
@@ -53,8 +53,8 @@ function UploadPage() {
 function Workspace() {
   const location = useLocation();
   return <BackgroundUploadsProvider>
-    <Link to="/formats">Required formats</Link>
-    {location.pathname === "/formats" ? <h1>Required formats</h1> : <UploadPage />}
+    <Link to="/formats">Rubrics</Link>
+    {location.pathname === "/formats" ? <h1>Rubrics</h1> : <UploadPage />}
   </BackgroundUploadsProvider>;
 }
 
@@ -125,8 +125,8 @@ describe("background manuscript upload dialog", () => {
     window.dispatchEvent(sendingLeave);
     expect(sendingLeave.defaultPrevented).toBe(true);
 
-    fireEvent.click(screen.getByRole("link", { name: "Required formats" }));
-    expect(screen.getByRole("heading", { name: "Required formats" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Rubrics" }));
+    expect(screen.getByRole("heading", { name: "Rubrics" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add manuscript" })).not.toBeInTheDocument();
     await act(async () => releaseFile(Response.json({ attempt_id: attempt, status: "queued", ...polling })));
     expect(await screen.findByText(/Preparing: reading the pages/)).toBeInTheDocument();
@@ -139,19 +139,19 @@ describe("background manuscript upload dialog", () => {
     expect(screen.getByRole("link", { name: "Start a check" })).toHaveAttribute("href", "/dashboard?check=42");
   });
 
-  it("says the file uploads in the background and can start the check with a chosen format", async () => {
+  it("says the file uploads in the background and can start the check with a chosen rubric", async () => {
     const begins = serve([CS, IT]);
     const onClose = await open();
     chooseLargeFile();
     expect(await screen.findByRole("heading", { name: "This file uploads in the background" })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("checkbox", { name: "Start a check when it's ready" }));
     fireEvent.click(screen.getByRole("button", { name: "Upload manuscript" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Choose the required format for the check");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose the rubric for the check");
     expect(onClose).not.toHaveBeenCalled();
-    const format = screen.getByLabelText(/^Required format for the check/);
+    const format = screen.getByLabelText(/^Rubric for the check/);
     expect(format).toBeRequired();
     expect(format).toHaveAttribute("aria-invalid", "true");
-    expect(format).toHaveAccessibleDescription(/The check grades the manuscript against this format/);
+    expect(format).toHaveAccessibleDescription(/The check grades the manuscript against this rubric/);
     fireEvent.change(format, { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Upload manuscript" }));
     expect(onClose).toHaveBeenCalled();
@@ -159,13 +159,13 @@ describe("background manuscript upload dialog", () => {
     expect(begins[0]).toMatchObject({ filename: "big-thesis.pdf", start_check: { rubric_id: 10 } });
   });
 
-  it("uses the only active format without asking, and starts no check unless ticked", async () => {
+  it("uses the only active rubric without asking, and starts no check unless ticked", async () => {
     // Left unticked, the dialog says where the manuscript waits.
     const begins = serve([CS]);
     await open();
     chooseLargeFile();
     fireEvent.click(await screen.findByRole("checkbox", { name: "Start a check when it's ready" }));
-    expect(screen.getByText(/The check uses CS capstone format \(v1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/The check uses CS capstone rubric \(v1\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Start a check when it's ready" }));
     expect(screen.getByText(/waits under Not checked under Manuscripts/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Upload manuscript" }));
@@ -173,11 +173,11 @@ describe("background manuscript upload dialog", () => {
     expect(begins[0]).not.toHaveProperty("start_check");
   });
 
-  it("explains that the check is started later when no format is active", async () => {
+  it("explains that the check is started later when no rubric is active", async () => {
     serve([{ ...CS, is_active: false }]);
     await open();
     chooseLargeFile();
-    expect(await screen.findByText(/No required format is active yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No rubric is active yet/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Start a check when it's ready" })).not.toBeInTheDocument();
   });
 });

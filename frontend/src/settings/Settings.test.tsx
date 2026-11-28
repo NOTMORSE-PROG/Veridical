@@ -453,7 +453,9 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Ready composite cutoff").closest("div")).toHaveTextContent("85");
     expect(screen.getByText("Not Ready composite cutoff").closest("div")).toHaveTextContent("60");
     expect(screen.getByText("Escalation agreement cutoff").closest("div")).toHaveTextContent("1.00");
-    expect(screen.getByText(/semantic_grading/)).toBeInTheDocument();
+    // The step is named in plain words; the internal id stays out of the page.
+    expect(screen.getByText("Semantic criterion review")).toBeInTheDocument();
+    expect(screen.queryByText(/semantic_grading/)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Models and prompts recorded for your manuscripts" })).toBeInTheDocument();
     expect(screen.getByText(/Activity without a manuscript ownership link/)).toBeInTheDocument();
   });

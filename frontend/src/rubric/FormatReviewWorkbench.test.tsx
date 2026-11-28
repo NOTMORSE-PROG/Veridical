@@ -15,7 +15,7 @@ class ResizeStub {
 
 const version = { id: 5, version: 2, rubric_family_id: "exact-family" };
 
-describe("format comparison workbench", () => {
+describe("rubric comparison workbench", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   function setup(startWidth: number) {
@@ -29,7 +29,7 @@ describe("format comparison workbench", () => {
       available: true, source_format: "docx", source_sha256: "a".repeat(64), unavailable_reason: null, reconstruction: "fresh_local_source" },
       "/rubrics/5/document/paragraphs": { rubric_id: 5, rubric_family_id: "exact-family", version: 2,
         available: true, source_format: "docx", source_sha256: "a".repeat(64), unavailable_reason: null, reconstruction: "fresh_local_source",
-        content: { paragraphs: [{ paragraph: 0, text: "Actual required format", heading_level: null }], tables: [], images: [], native_math: { state: "complete", occurrence_count: 0, containers: [] } } } }));
+        content: { paragraphs: [{ paragraph: 0, text: "Actual rubric", heading_level: null }], tables: [], images: [], native_math: { state: "complete", occurrence_count: 0, containers: [] } } } }));
     renderWithProviders(<FormatReviewWorkbench rubric={version} onUploadNewVersion={vi.fn()}>
       <label>Unfinished criterion<textarea defaultValue="Old wording" /></label>
     </FormatReviewWorkbench>, { authInstructorId: 1 });
@@ -41,15 +41,15 @@ describe("format comparison workbench", () => {
 
   it("keeps source position and exact unsaved criterion text when a desktop split becomes tabs", async () => {
     const resize = setup(1100);
-    const source = await screen.findByRole("region", { name: "Original format, scrollable" });
+    const source = await screen.findByRole("region", { name: "Original rubric, scrollable" });
     source.scrollTop = 211;
     const field = screen.getByRole("textbox");
     fireEvent.change(field, { target: { value: "  Corrected requirement\n\nwith retained spacing  " } });
     resize(700);
-    const tabs = screen.getByRole("tablist", { name: "Format review views" });
+    const tabs = screen.getByRole("tablist", { name: "Rubric review views" });
     expect(within(tabs).getByRole("tab", { name: "Criteria" })).toHaveAttribute("aria-selected", "true");
     expect(source).not.toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Read original format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read original rubric" }));
     expect(source).toBeVisible();
     expect(source.scrollTop).toBe(211);
     expect(field).not.toBeVisible();
@@ -67,30 +67,30 @@ describe("format comparison workbench", () => {
     const criteria = screen.getByRole("tab", { name: "Criteria" });
     criteria.focus();
     fireEvent.keyDown(criteria, { key: "ArrowRight" });
-    const source = screen.getByRole("tab", { name: "Original format" });
+    const source = screen.getByRole("tab", { name: "Original rubric" });
     expect(source).toHaveFocus();
     expect(source).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("textbox")).toBeVisible();
     fireEvent.click(source);
-    await waitFor(() => expect(screen.getByText("Actual required format")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Actual rubric")).toBeVisible());
     expect(source).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Back to criteria" })).toBeInTheDocument();
   });
 
   it("keeps the focused source pane visible when a wide desktop becomes compact", async () => {
     const resize = setup(1100);
-    const source = await screen.findByRole("region", { name: "Original format, scrollable" });
+    const source = await screen.findByRole("region", { name: "Original rubric, scrollable" });
     act(() => source.focus());
     resize(700);
     expect(source).toHaveFocus();
     expect(source).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Original format" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Original rubric" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("keeps a focused criterion visible even when the earlier compact selection was the source", async () => {
     const resize = setup(700);
-    fireEvent.click(screen.getByRole("tab", { name: "Original format" }));
-    await screen.findByText("Actual required format");
+    fireEvent.click(screen.getByRole("tab", { name: "Original rubric" }));
+    await screen.findByText("Actual rubric");
     resize(1100);
     const field = screen.getByRole("textbox");
     act(() => field.focus());
@@ -105,7 +105,7 @@ describe("format comparison workbench", () => {
     const criteria = screen.getByRole("tab", { name: "Criteria" });
     act(() => criteria.focus());
     fireEvent.keyDown(criteria, { key: "ArrowRight" });
-    const source = screen.getByRole("tab", { name: "Original format" });
+    const source = screen.getByRole("tab", { name: "Original rubric" });
     expect(source).toHaveFocus();
     act(() => screen.getByRole("textbox").focus());
     expect(criteria).toHaveAttribute("tabindex", "0");
@@ -115,12 +115,12 @@ describe("format comparison workbench", () => {
 
   it("reuses the verified immutable source instead of competing native reads on ordinary tab return", async () => {
     setup(700);
-    fireEvent.click(screen.getByRole("tab", { name: "Original format" }));
-    await screen.findByText("Actual required format");
+    fireEvent.click(screen.getByRole("tab", { name: "Original rubric" }));
+    await screen.findByText("Actual rubric");
     const calls = vi.mocked(fetch).mock.calls.length;
     fireEvent.click(screen.getByRole("tab", { name: "Criteria" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Original format" }));
-    expect(screen.getByText("Actual required format")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Original rubric" }));
+    expect(screen.getByText("Actual rubric")).toBeVisible();
     await act(async () => { await Promise.resolve(); });
     expect(vi.mocked(fetch).mock.calls).toHaveLength(calls);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -128,13 +128,13 @@ describe("format comparison workbench", () => {
 
   it("hands focus to the original-format panel when its source command hides the initiating control", async () => {
     setup(700);
-    const trigger = screen.getByRole("button", { name: "Read original format" });
+    const trigger = screen.getByRole("button", { name: "Read original rubric" });
     act(() => trigger.focus());
     fireEvent.click(trigger);
-    const panel = screen.getByRole("tabpanel", { name: "Original format" });
+    const panel = screen.getByRole("tabpanel", { name: "Original rubric" });
     expect(panel).toHaveFocus();
     expect(panel).toBeVisible();
     expect(trigger).not.toBeVisible();
-    await screen.findByText("Actual required format");
+    await screen.findByText("Actual rubric");
   });
 });

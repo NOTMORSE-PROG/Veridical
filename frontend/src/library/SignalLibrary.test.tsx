@@ -467,7 +467,7 @@ describe("Library record (4x)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove from Library" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/check report, instructor decision, and audit history are not affected/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/check report, instructor decision, and history are not affected/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Remove from Library" })).toBeInTheDocument();
   });
 

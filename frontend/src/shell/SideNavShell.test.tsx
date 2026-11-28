@@ -346,17 +346,17 @@ describe("SideNavShell account", () => {
       "/quota": { calls_used: 3, calls_remaining: 17, daily_limit: 20 },
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderWithProviders(<SideNavShell><p>Route content</p><button type="button" data-tour="upload-format-cta">Upload required format</button></SideNavShell>, { route: "/settings" });
+    renderWithProviders(<SideNavShell><p>Route content</p><button type="button" data-tour="upload-format-cta">Upload rubric</button></SideNavShell>, { route: "/settings" });
     const trigger = await screen.findByRole("button", { name: /Account/ });
     trigger.getBoundingClientRect = () => ({ top: 100, left: 100, width: 120, height: 44, bottom: 144, right: 220 }) as DOMRect;
-    screen.getByRole("button", { name: "Upload required format" }).getBoundingClientRect = trigger.getBoundingClientRect;
+    screen.getByRole("button", { name: "Upload rubric" }).getBoundingClientRect = trigger.getBoundingClientRect;
     fireEvent.click(trigger);
     const replay = screen.getByRole("button", { name: "Replay introduction" });
     replay.getBoundingClientRect = trigger.getBoundingClientRect;
     fireEvent.click(replay);
     // BUG-303: replay starts the introduction now, at step 1, on the first
     // screen (this harness renders the shell on every path).
-    expect(await screen.findByRole("dialog", { name: "Format comes first" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Rubric comes first" })).toBeInTheDocument();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([input]) =>
       new URL(input.toString(), "http://localhost").pathname)).toEqual(["/auth/onboarding/replay"]);

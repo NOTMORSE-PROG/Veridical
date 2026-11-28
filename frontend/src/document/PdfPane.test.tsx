@@ -371,8 +371,8 @@ describe("PdfPane page visibility", () => {
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Page 2 of 2")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Original format, scrollable" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Rendered page 1 of the required format" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Original rubric, scrollable" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Rendered page 1 of the rubric" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

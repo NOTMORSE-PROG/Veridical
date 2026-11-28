@@ -15,16 +15,16 @@ export function UploadAttemptNotice({ kind, filenames, selectedFilename, familyI
       <a className="signal-link-button" href="/dashboard?queue=not_checked&sort=newest&page=1" target="_blank" rel="noopener noreferrer">Review uploads (opens in new tab)</a>
       <p>Check Not checked and Needs you in Manuscripts. A record may not appear yet. A missing record does not confirm that an attempt created nothing.</p>
     </> : <>
-      <a className="signal-link-button" href="/rubric" target="_blank" rel="noopener noreferrer">Review format records (opens in new tab)</a>
-      <p>This opens all your format records. Check the intended format and its version history. A different selected format does not confirm this upload's result. A missing draft does not confirm that an attempt created nothing.</p>
-      {familyId && <details><summary>Original format context</summary><p>Submitted format family: {familyId}</p></details>}
+      <a className="signal-link-button" href="/rubric" target="_blank" rel="noopener noreferrer">Review rubric records (opens in new tab)</a>
+      <p>This opens all your rubric records. Check the intended rubric and its version history. A different selected rubric does not confirm this upload's result. A missing draft does not confirm that an attempt created nothing.</p>
+      {familyId && <details><summary>Original rubric context</summary><p>Submitted rubric family: {familyId}</p></details>}
     </>}
     {confirming && <div className="signal-group-flow">
       <h4 ref={confirmationHeading} tabIndex={-1} className="signal-text-strong">Confirm a new upload request</h4>
       <p>New request: {selectedFilename ?? "no file selected"}. {kind === "format"
-        ? familyId ? `New version of format family ${familyId}.` : "New format family."
+        ? familyId ? `New version of rubric family ${familyId}.` : "New rubric family."
         : "New manuscript copy."}</p>
-      <p>{kind === "manuscript" ? "Another copy may be saved." : "Another draft or version may be saved, and format parsing may use AI capacity."} This starts one new request. Earlier results remain unconfirmed.</p>
+      <p>{kind === "manuscript" ? "Another copy may be saved." : "Another draft or version may be saved, and rubric parsing may use AI capacity."} This starts one new request. Earlier results remain unconfirmed.</p>
       <div className="signal-inline-row">
         <button type="button" onClick={onCancel} className="signal-link-button">Keep reviewing</button>
         <button type="button" onClick={onConfirm} className="signal-link-button">{kind === "manuscript" ? "Upload a new copy" : "Upload a new draft"}</button>

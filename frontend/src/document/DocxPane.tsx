@@ -92,7 +92,7 @@ export function DocxPane({
   loadImage?: (path: string) => Promise<Blob>;
 }) {
   const formatDocument = documentKind === "required_format";
-  const documentLabel = formatDocument ? "Original format" : "Full manuscript";
+  const documentLabel = formatDocument ? "Original rubric" : "Full manuscript";
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const comparisonMarkers = regions.some((region) => flags.some((flag) => flag.id === region.flag_id && isOptionalComparisonLead(flag)));
@@ -212,7 +212,7 @@ export function DocxPane({
         <SourceViewDetails id={detailsId} open={detailsOpen} format="docx" comparisonMarkers={comparisonMarkers} freshFormatView={formatDocument}>
           {formatDocument && !paragraphsError && paragraphs && <p>{paragraphs.length} paragraphs · {tables.length} tables · {images.length} drawing occurrences. {nativeMathInventoryLabel(nativeMath)} · Main document body.</p>}
         </SourceViewDetails>
-        <article ref={paperRef} className="signal-document-docx-paper" aria-label={formatDocument ? "Required format reading view" : "Reconstructed manuscript document"}>
+        <article ref={paperRef} className="signal-document-docx-paper" aria-label={formatDocument ? "Rubric reading view" : "Reconstructed manuscript document"}>
           {!formatDocument && <header className="signal-document-docx-paper__header">
             <span>Reconstructed manuscript</span>
             <span>{paragraphsError ? "Reading view unavailable" : paragraphs ? `${paragraphs.length} paragraphs · ${tables.length} tables · ${images.length} drawing occurrences` : "Loading reading view"}</span>
@@ -221,7 +221,7 @@ export function DocxPane({
           <div className="signal-document-docx-paper__body">
         {paragraphsError && (
           <p role="alert" className="signal-text-warning">
-            {formatDocument ? "The format reading view could not be opened." : "This manuscript's text couldn't be loaded."}{" "}
+            {formatDocument ? "The rubric reading view could not be opened." : "This manuscript's text couldn't be loaded."}{" "}
             <button type="button" onClick={onRetry} className="signal-link-button">
               Try again
             </button>
@@ -230,7 +230,7 @@ export function DocxPane({
         )}
         {paragraphsPending && !paragraphsError && (
           <p role="status" aria-live="polite" aria-busy="true" className="signal-text-help">
-            <SpinnerIcon /> {formatDocument ? "Loading original format." : "Loading manuscript text."}
+            <SpinnerIcon /> {formatDocument ? "Loading original rubric." : "Loading manuscript text."}
           </p>
         )}
         {!paragraphsPending && !paragraphsError && paragraphs && bodyPositions.length === 0 && (

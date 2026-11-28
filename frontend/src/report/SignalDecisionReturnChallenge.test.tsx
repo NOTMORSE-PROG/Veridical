@@ -17,7 +17,7 @@ const BASE_REPORT: ReportOut = {
   manuscript_id: 10,
   manuscript_group_label: "Group Adversarial Challenge",
   manuscript_original_filename: "challenge_manuscript.pdf",
-  rubric_title: "Defense Format",
+  rubric_title: "Defense Rubric",
   status: "needs_review",
   composite_score: null,
   thresholds: { ready_min_score: 85, not_ready_max_score: 60 },
@@ -292,7 +292,7 @@ describe("Adversarial Challenge: Return for Revision & Unresolved Criteria Prese
     expect(dialog).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        /The current decision stays in Audit\. Reopening permits further instructor review\./i,
+        /The current decision stays in History\. Reopening permits further instructor review\./i,
       ),
     ).toBeInTheDocument();
 

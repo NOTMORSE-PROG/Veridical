@@ -226,10 +226,10 @@ export function coverageItems(report: ReportOut): CoverageStatementItem[] {
   if (report.rubric_needs_review) {
     items.push({
       key: "rubric_needs_review",
-      label: "Required format review",
-      detail: "The required format was activated with unresolved parser uncertainty. Check the criterion record against the original document.",
+      label: "Rubric review",
+      detail: "The rubric was activated with unresolved parser uncertainty. Check the criterion record against the original document.",
       subIssues: report.rubric_parse_issues ?? undefined,
-      action: { to: "/rubric", label: "Review required format" },
+      action: { to: "/rubric", label: "Review rubric" },
     });
   }
   const order = Object.keys(INTEGRITY_LABEL);

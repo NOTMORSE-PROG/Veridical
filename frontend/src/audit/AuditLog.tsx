@@ -32,7 +32,9 @@ import { Button } from "../ui/Button";
 import { CHECK_KIND_SHORT_LABEL } from "../domain/checkKind";
 import { CriterionContext } from "./CriterionContext";
 import { PageHeader } from "../ui/PageHeader";
-import { HISTORY_PURPOSE, HistorySections } from "./HistorySections";
+import { HistoryHeader } from "./HistorySections";
+import { hasPromptLabel, promptLabel } from "../domain/promptLabels";
+import { formatDateTime } from "../domain/localDate";
 
 const FILTERS: ReadonlyArray<{ label: string; value?: string; eventType?: string; eventTypePrefix?: string }> = [
   { label: "All" },
@@ -58,8 +60,8 @@ const EVENT_LABELS: Record<string, string> = {
   flag_annotated: "Flag annotated",
   flag_finding_confirmed: "Finding confirmed",
   rubric_parse_attempt: "Rubric parse attempt",
-  rubric_issue_acknowledged: "Format wording kept",
-  rubric_issues_annotated: "Format items recorded",
+  rubric_issue_acknowledged: "Rubric wording kept",
+  rubric_issues_annotated: "Rubric items recorded",
   llm_model_exhausted: "Model limit reached",
   report_decided: "Decision recorded",
   report_reopened: "Decision reopened",
@@ -76,15 +78,6 @@ const EVENT_LABELS: Record<string, string> = {
   library_orphan_corpus_rows_removed: "Stray comparison data removed",
 };
 
-const PROMPT_LABELS: Record<string, string> = {
-  agreement_pairing: "Grading agreement review",
-  claim_support: "Claim and citation review",
-  image_table_extraction: "Image and table reading",
-  ping: "AI service check",
-  rubric_decomposition: "Required-format preparation",
-  semantic_grading: "Semantic criterion review",
-};
-
 const EVENT_EXPLANATIONS: Record<string, string> = {
   llm_call: "VERIDICAL completed an automated review step. Open the details to inspect the information that was saved.",
   llm_cache_hit: "VERIDICAL reused a matching stored AI response instead of spending another service call.",
@@ -97,13 +90,13 @@ const EVENT_EXPLANATIONS: Record<string, string> = {
   flag_overridden: "An instructor changed how a system finding should affect the readiness review.",
   flag_annotated: "An instructor added context to a system finding.",
   flag_finding_confirmed: "An instructor confirmed a possible issue found by VERIDICAL and marked it as reviewed. Later entries may change this.",
-  rubric_parse_attempt: "VERIDICAL recorded an attempt to prepare review criteria from the uploaded required format.",
-  rubric_issue_acknowledged: "An instructor kept a level description as written after VERIDICAL could not trace it to the uploaded format, and gave a reason.",
-  rubric_issues_annotated: "Items to check were recorded on a stored format version after its level descriptions were compared with the uploaded format. Its criteria were not changed.",
+  rubric_parse_attempt: "VERIDICAL recorded an attempt to prepare review criteria from the uploaded rubric.",
+  rubric_issue_acknowledged: "An instructor kept a level description as written after VERIDICAL could not trace it to the uploaded rubric, and gave a reason.",
+  rubric_issues_annotated: "Items to check were recorded on a stored rubric version after its level descriptions were compared with the uploaded rubric. Its criteria were not changed.",
   llm_model_exhausted: "A review attempt reached a recorded model or service limit. Check later entries and the report for what happened next.",
   report_decided: "An instructor recorded the final outcome for this readiness review.",
   report_reopened: "An instructor reopened a previously recorded outcome for further review.",
-  manuscript_purged: "An instructor deleted the uploaded file and its extracted text. The manuscript cannot be used as a source in future originality checks. Saved reports, decisions, comparison evidence and audit history are kept.",
+  manuscript_purged: "An instructor deleted the uploaded file and its extracted text. The manuscript cannot be used as a source in future originality checks. Saved reports, decisions, comparison evidence and history are kept.",
   check_run_cancel_requested: "An instructor requested that an active manuscript check stop at its next safe boundary.",
   check_run_cancelled: "VERIDICAL stopped the manuscript check and preserved its completed work and history.",
   citation_source_confirmed: "An instructor confirmed the source associated with a citation-integrity finding.",
@@ -231,7 +224,7 @@ function ExecutionModeTag({ mode }: { mode: LLMMode | null }) {
 
 function eventSummary(row: AuditLogSummary): string {
   const parts: string[] = [];
-  if (row.prompt_type) parts.push(Object.hasOwn(PROMPT_LABELS, row.prompt_type) ? PROMPT_LABELS[row.prompt_type] : humanizeIdentifier(row.prompt_type));
+  if (row.prompt_type) parts.push(hasPromptLabel(row.prompt_type) ? promptLabel(row.prompt_type) : humanizeIdentifier(row.prompt_type));
   if (row.prompt_version) parts.push(`prompt v${row.prompt_version.replace(/^v/, "")}`);
   // `agreement_score` is deliberately absent from the instructor summary.
   // The audit contract does not carry its denominator or provenance: a
@@ -303,7 +296,7 @@ function groupConsecutive(items: AuditLogSummary[]): AuditRowGroup[] {
 }
 
 function formatEventTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  return formatDateTime(iso, { seconds: true });
 }
 
 function ActorIcon({ origin }: { origin: AuditEventOrigin }) {
@@ -363,10 +356,10 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
   const details = data ? instructorEventDetails(data.event_type, data.payload, data) : undefined;
   function close() { if (isCurrent()) onClose(); }
   return (
-    <Dialog title={`Audit entry #${id}`} initialFocus="title" onClose={close} fallbackFocusRef={fallbackFocusRef} size="lg">
-      {query.isPending && !data && <p role="status" aria-busy="true">Loading audit entry.</p>}
+    <Dialog title={`History entry #${id}`} initialFocus="title" onClose={close} fallbackFocusRef={fallbackFocusRef} size="lg">
+      {query.isPending && !data && <p role="status" aria-busy="true">Loading history entry.</p>}
       {query.isError && <div role="alert" className="signal-copy-flow">
-        <p>{query.error instanceof ApiError ? query.error.message : "This audit entry could not be loaded."}</p>
+        <p>{query.error instanceof ApiError ? query.error.message : "This history entry could not be loaded."}</p>
         <button type="button" onClick={event => {
           if (!isCurrent()) return;
           // Retire the disappearing control before the read starts. Completion
@@ -375,7 +368,7 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
             event.currentTarget.closest('[role="dialog"]')?.querySelector<HTMLHeadingElement>("h2")?.focus();
           }
           void query.refetch();
-        }} className="signal-button signal-button--secondary">Retry audit entry</button>
+        }} className="signal-button signal-button--secondary">Retry history entry</button>
       </div>}
       {data && <div className="signal-group-flow">
         {query.isError && <p role="status">Last loaded entry. Its current availability could not be confirmed.</p>}
@@ -437,7 +430,7 @@ export function AuditLogPage() {
   const { owner, access } = useAuditOwner();
   if (!owner) return <div className="signal-route signal-page-flow signal-audit">
     <PageHeader title="History" />
-    {access.isError ? <div role="alert"><p>Instructor access could not be confirmed. Private audit content is hidden.</p><button type="button" onClick={() => { void access.refetch(); }}>Retry instructor access</button></div>
+    {access.isError ? <div role="alert"><p>Instructor access could not be confirmed. Private history content is hidden.</p><button type="button" onClick={() => { void access.refetch(); }}>Retry instructor access</button></div>
       : <p role="status">Checking instructor access.</p>}
   </div>;
   return <OwnedAuditLogPage key={`${owner.instructorId}:${owner.lifetime}`} owner={owner} />;
@@ -495,7 +488,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
       data.items.length === 0
         ? activeFilter.label === "All" && checkRunId === undefined
           ? "No system activity or instructor actions have been recorded yet."
-          : `No audit events match this filter${scope}.`
+          : `No history entries match this filter${scope}.`
         : `Showing ${data.items.length} of ${data.total} event${data.total === 1 ? "" : "s"}${scope}.`,
     );
   }, [data, checkRunId, activeFilter.label]);
@@ -527,14 +520,13 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
 
   return (
     <div className="signal-route signal-page-flow signal-audit">
-      <PageHeader title="History" headingRef={headingRef} headingId="audit-log-heading" purpose={<p>{HISTORY_PURPOSE}</p>} />
-      <HistorySections current="activity" />
+      <HistoryHeader current="activity" headingRef={headingRef} headingId="audit-log-heading" />
       <p className="signal-text-help">
-        Trace system activity and instructor actions. VERIDICAL does not allow an audit entry to be edited or deleted.
+        Trace system activity and instructor actions. VERIDICAL does not allow a history entry to be edited or deleted.
       </p>
 
       {checkRunId !== undefined && (
-        <aside className="signal-audit-context" aria-label="Audit scope">
+        <aside className="signal-audit-context" aria-label="History scope">
           <div>
             <strong>Showing activity for check run {checkRunId}</strong>
             <span>This filtered record follows the selected readiness review.</span>
@@ -605,7 +597,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
           aria-busy="true"
           className="signal-note signal-note--surface"
         >
-          Loading audit log.
+          Loading activity log.
         </div>
       )}
 
@@ -614,7 +606,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
           role="alert"
           className="signal-note signal-note--warning"
         >
-          Could not load the audit log.{" "}
+          Could not load the activity log.{" "}
           <button type="button" onClick={() => refetch()} className="signal-link-button">
             Try again
           </button>
@@ -717,7 +709,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
               <div role="row"><p role="cell" aria-colspan={3} className="signal-text-help">
                 {activeFilter.label === "All" && checkRunId === undefined
                   ? "No system activity or instructor actions have been recorded yet."
-                  : "No audit events match this filter."}
+                  : "No history entries match this filter."}
               </p></div>
             )}
           </div>

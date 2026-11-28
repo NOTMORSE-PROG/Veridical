@@ -188,7 +188,7 @@ export function AdviserViewPage() {
             {report.subject?.basis === "confirmed_assignment_at_check"
               ? <div><dt>Group members</dt><dd>{report.subject.member_names.join(", ") || "Not recorded"} <span className="signal-field-hint">(recorded when this check began)</span></dd></div>
               : <div><dt>{report.manuscript_group_label === UNGROUPED_LABEL && report.manuscript_original_filename ? "Manuscript" : "Group"}</dt><dd>{identity.primary}</dd></div>}
-            <div><dt>Required format</dt><dd>{report.rubric_title}</dd></div>
+            <div><dt>Rubric</dt><dd>{report.rubric_title}</dd></div>
           </dl>
         </div></header>
         {data.detail_snapshot === "stale" && <Alert title="Additional shared detail needs a new link" tone="info">The assessment changed after these details were shared. Ask the instructor to regenerate the link for the current explanations and identity.</Alert>}

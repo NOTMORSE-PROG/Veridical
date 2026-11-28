@@ -11,7 +11,7 @@ export const AUTOMATIC_GRADE_COPY = {
   scope_caution: "{reason}",
   chip_caution: "evidence not confirmed",
   chip_scope_caution: "quotes cannot confirm",
-  allRecorded: "Every criterion has a recorded outcome. Automatic grades are listed under Read saved grades, where Change grade sets a different level. Continue to the integrity signals.",
+  allRecorded: "Every criterion has a recorded outcome. Automatic grades are listed in the Grades tab, where Change grade sets a different level. Continue to the Findings tab.",
   confirmUnchanged: "Recording this decision also confirms the {count} automatic grade(s) you did not change.",
   change: "Change grade",
   changeAgain: "Change grade again",

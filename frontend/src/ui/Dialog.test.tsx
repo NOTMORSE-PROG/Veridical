@@ -29,7 +29,8 @@ function open(customReturn = true) {
 
 describe("Dialog return focus", () => {
   it("includes the native closed disclosure in the keyboard cycle without entering its hidden content", () => {
-    render(<Dialog title="Recorded event" initialFocus="title" onClose={() => {}}>
+    // A panel with no footer, so the body's own controls end the cycle.
+    render(<Dialog title="Recorded event" initialFocus="title" placement="start" onClose={() => {}}>
       <details><summary>Technical record</summary><button>Hidden until expanded</button></details>
       <button hidden>Hidden control</button>
     </Dialog>);
@@ -38,7 +39,7 @@ describe("Dialog return focus", () => {
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(screen.getByText("Technical record")).toHaveFocus();
     fireEvent.keyDown(document, { key: "Tab" });
-    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: "Close" })[0]).toHaveFocus();
     screen.getByText("Technical record").parentElement!.setAttribute("open", "");
     title.focus();
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
@@ -46,7 +47,7 @@ describe("Dialog return focus", () => {
   });
 
   it("skips disabled fieldset controls while retaining the enabled first-legend control", () => {
-    render(<Dialog title="Recorded event" initialFocus="title" onClose={() => {}}>
+    render(<Dialog title="Recorded event" initialFocus="title" placement="start" onClose={() => {}}>
       <fieldset disabled><legend><button>Available legend action</button></legend><button>Disabled by fieldset</button></fieldset>
     </Dialog>);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
@@ -55,7 +56,7 @@ describe("Dialog return focus", () => {
 
   it("preserves ordinary captured-trigger return without any caller options", () => {
     const trigger = open(false);
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" })[0]);
     expect(trigger).toHaveFocus();
     expect(document.getElementById("root")).not.toHaveAttribute("inert");
   });
@@ -68,7 +69,7 @@ describe("Dialog return focus", () => {
       else if (reason === "detached") trigger.remove();
       else if (reason === "css-hidden") trigger.style.display = "none";
       else trigger.setAttribute(reason, reason === "aria-hidden" ? "true" : "");
-      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" })[0]);
       expect(screen.getByRole("heading", { name: "Continuation" })).toHaveFocus();
       expect(document.getElementById("root")).not.toHaveAttribute("inert");
     },
@@ -79,7 +80,7 @@ describe("Dialog return focus", () => {
     const choose = within(screen.getByRole("dialog")).getByRole("button", { name: "Choose continuation" });
     choose.focus(); fireEvent.click(choose);
     expect(choose).toHaveFocus();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" })[0]);
     expect(screen.getByRole("heading", { name: "Continuation" })).toHaveFocus();
   });
 
@@ -91,7 +92,7 @@ describe("Dialog return focus", () => {
     document.body.append(outside);
     try {
       outside.focus();
-      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" })[0]);
       expect(outside).toHaveFocus();
     } finally { outside.remove(); }
   });
@@ -109,8 +110,8 @@ describe("Dialog as the one modal", () => {
 
   it("is a labelled modal dialog outside the app root, which is inert while it is open", () => {
     const root = withRoot();
-    const { unmount } = render(<Dialog title="Upload required format" />, { container: root });
-    const dialog = screen.getByRole("dialog", { name: "Upload required format" });
+    const { unmount } = render(<Dialog title="Upload rubric" />, { container: root });
+    const dialog = screen.getByRole("dialog", { name: "Upload rubric" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(root.contains(dialog)).toBe(false);
     expect(root).toHaveAttribute("inert");
@@ -141,14 +142,14 @@ describe("Dialog as the one modal", () => {
   it("closes from the close control and on Escape", () => {
     const onClose = vi.fn();
     render(<Dialog title="Closable" onClose={onClose} actions={<button type="button">Go</button>} />);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("keeps Tab and Shift+Tab inside the dialog", () => {
     render(<Dialog title="Trap" onClose={() => {}} actions={<><button type="button">Cancel</button><button type="button">Continue</button></>} />);
-    const close = screen.getByRole("button", { name: "Close" });
+    const close = screen.getAllByRole("button", { name: "Close" })[0];
     const last = screen.getByRole("button", { name: "Continue" });
     last.focus();
     fireEvent.keyDown(document, { key: "Tab" });
@@ -228,5 +229,37 @@ describe("Dialog as the one modal", () => {
     expect(taskModalActive()).toBe(true);
     unmount();
     expect(taskModalActive()).toBe(false);
+  });
+});
+
+describe("Dialog footer", () => {
+  it("gives a dialog with no actions of its own the same footer bar, with a way out", () => {
+    const onClose = vi.fn();
+    render(<Dialog title="History entry #11" onClose={onClose}><p>Recorded facts</p></Dialog>);
+    const footer = screen.getByRole("dialog").querySelector("footer")!;
+    const close = within(footer).getByRole("button", { name: "Close" });
+    expect(close).toHaveClass("signal-button--secondary");
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a dialog's own actions as its footer and adds nothing to them", () => {
+    render(<Dialog title="Share this report" onClose={() => {}} actions={<><button type="button">Cancel</button><button type="button">Create read-only link</button></>} />);
+    const footer = screen.getByRole("dialog").querySelector("footer")!;
+    expect(within(footer).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cancel", "Create read-only link"]);
+  });
+
+  it("compensates for the hidden page scrollbar so the page does not shift, and restores it on close", () => {
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: window.innerWidth - 15 });
+    try {
+      const { unmount } = render(<Dialog title="Locked" onClose={() => {}} />);
+      expect(document.body.style.overflow).toBe("hidden");
+      expect(document.body.style.paddingInlineEnd).toBe("15px");
+      unmount();
+      expect(document.body.style.overflow).toBe("");
+      expect(document.body.style.paddingInlineEnd).toBe("");
+    } finally {
+      delete (document.documentElement as { clientWidth?: number }).clientWidth;
+    }
   });
 });

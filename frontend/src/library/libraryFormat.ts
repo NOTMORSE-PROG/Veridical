@@ -1,14 +1,11 @@
 // V-077: small Library display helpers shared by the collection, add, record
 // and compare screens.
 import type { LibraryItemOut } from "../api/types";
+import { formatDate } from "../domain/localDate";
 
 export function formatLibraryDate(value: string | null): string {
   if (!value) return "Not added yet";
-  return new Date(value).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatDate(value);
 }
 
 /** The name an own record is shown under; another instructor's record is

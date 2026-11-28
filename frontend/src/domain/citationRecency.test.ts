@@ -75,11 +75,11 @@ describe("the citation recency note", () => {
     expect(all({ ...ASSESSED, scope_limit_reason: "something_new" })).not.toContain("something_new");
   });
 
-  it("says why the list was not read, and whether the format turned the note off", () => {
+  it("says why the list was not read, and whether the rubric turned the note off", () => {
     expect(citationRecencyNote({ ...ASSESSED, status: "unassessed", unassessed_reason: "reference_list_not_bound" })).toEqual({
       title: "Citation recency: not assessed", summary: ["Source dates were not read because the reference list could not be told apart from the text around it."], details: [] });
-    expect(citationRecencyNote({ ...ASSESSED, status: "off", enabled_source: "format" })!.summary).toEqual(["This format turns the recency note off."]);
-    expect(citationRecencyNote({ ...ASSESSED, status: "off", enabled_source: "default" })!.summary).toEqual(["The recency note is not turned on for this format."]);
+    expect(citationRecencyNote({ ...ASSESSED, status: "off", enabled_source: "format" })!.summary).toEqual(["This rubric turns the recency note off."]);
+    expect(citationRecencyNote({ ...ASSESSED, status: "off", enabled_source: "default" })!.summary).toEqual(["The recency note is not turned on for this rubric."]);
     expect(citationRecencyNote(null)).toBeNull();
   });
 });

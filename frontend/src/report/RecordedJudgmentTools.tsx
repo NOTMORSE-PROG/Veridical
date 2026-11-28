@@ -17,6 +17,7 @@ import { judgmentLabel, judgmentVersion, originalJudgmentLabel, sameJudgmentGrad
 import type { RevisionDraft } from "./useJudgmentRevisions";
 import type { JudgmentRevisionOutput } from "../api/judgments";
 import type { ResultRowCommon } from "../api/types";
+import { formatDateTime } from "../domain/localDate";
 
 function Snapshot({ value, attributionOnly = false }: { value: JudgmentSnapshot; attributionOnly?: boolean }) {
   return <div className="signal-attached-flow">
@@ -24,7 +25,7 @@ function Snapshot({ value, attributionOnly = false }: { value: JudgmentSnapshot;
       {value.resolution_type === "needs_document" && <p>{CRITERION_EXCLUSION_COPY.noGrade}</p>}
       <p><strong>Instructor reason:</strong> {recordedInstructorComment(value.resolution_type, value.reason) ?? "No instructor reason is available in this record."}</p></>}
     <p className="signal-field-hint">{value.actor_id === null ? "Instructor attribution unavailable." : `Recorded by instructor #${value.actor_id}.`}
-      {value.recorded_at === null ? " Original save time unavailable." : <> <time dateTime={value.recorded_at}>{new Date(value.recorded_at).toLocaleString()}</time></>}</p>
+      {value.recorded_at === null ? " Original save time unavailable." : <> <time dateTime={value.recorded_at}>{formatDateTime(value.recorded_at)}</time></>}</p>
     {value.provenance === "legacy_partial" && <p className="signal-field-hint">Earlier saved judgment. Some original record details are unavailable.</p>}
   </div>;
 }
@@ -215,7 +216,7 @@ export function RecordedJudgmentTools({ checkRunId, criterionId, criterionText, 
         {confirmation.bound.current ? <Snapshot value={confirmation.bound.current} /> : <p>{originalJudgmentLabel(confirmation.bound.original_assessment)}</p>}</section>
         <section><h3>{confirmation.kind === "record" ? "Your judgment" : "Revised judgment"}</h3><p><strong>{judgmentLabel(proposal)}</strong></p><p><strong>New instructor reason:</strong> {confirmation.reason.trim()}</p>
           {proposal.resolution_type === "needs_document" && <p>{CRITERION_EXCLUSION_COPY.noGrade}</p>}</section>
-        <p>{confirmation.kind === "record" ? "This records your instructor judgment and recalculates readiness. The automated assessment is retained separately. It does not rerun the original check." : "This replaces the current instructor judgment and recalculates readiness. The previous judgment and reason remain in history. It does not rerun the original check."}</p>
+        <p>{confirmation.kind === "record" ? "This records your instructor judgment and recalculates readiness. The automated assessment is retained separately. It does not run the original check again." : "This replaces the current instructor judgment and recalculates readiness. The previous judgment and reason remain in history. It does not run the original check again."}</p>
         {record?.abandonedAttempt && <p>{record.abandonedAttempt.kind === "record" ? "An earlier initial judgment save could not be confirmed. This action does not cancel the earlier request." : "An earlier revision save could not be confirmed. This is a new revision of the current judgment shown above. It does not cancel the earlier request."}</p>}
         {!draft || !scope.canWrite(draft) ? <p>{sending ? confirmation.kind === "record" ? "Saving judgment." : "Saving revision." : "This assessment changed. Go back to editing and review the current judgment."}</p> : null}
       </div>

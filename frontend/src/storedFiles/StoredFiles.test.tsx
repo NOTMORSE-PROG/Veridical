@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaginatedStoredFiles, StoredFileOut } from "../api/types";
 import { HISTORY_SECTIONS, SIGNAL_NAVIGATION } from "../config/signalRoutes";
 import { renderWithProviders } from "../test/renderWithProviders";
+import { formatDateTime } from "../domain/localDate";
 import { StoredFilesPage } from "./StoredFiles";
 
 const KEPT: StoredFileOut = {
@@ -107,7 +108,7 @@ describe("Stored files (V-078)", () => {
     const kept = rowFor("portal.pdf");
     expect(within(kept).getByText("Not checked")).toBeInTheDocument();
     expect(within(kept).getByRole("button", { name: "Check file availability: portal.pdf" })).toBeInTheDocument();
-    expect(within(kept).getByRole("link", { name: "Open manuscript review" })).toHaveAttribute("href", "/report/41/document");
+    expect(within(kept).getByRole("link", { name: "Open review" })).toHaveAttribute("href", "/report/41/document");
     expect(within(kept).getByRole("button", { name: "Delete stored file" })).toBeInTheDocument();
     expect(within(kept).queryByText(/Ready|Not Ready|%/)).not.toBeInTheDocument();
 
@@ -149,7 +150,7 @@ describe("Stored files (V-078)", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete the stored file for “legacy.pdf”?" });
     expect(within(dialog).getByText(/deletes the uploaded file and the text VERIDICAL extracted/)).toBeInTheDocument();
     expect(within(dialog).getByText(/leaves the Library/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Kept: its reports and their findings, your decisions, and the audit history\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Kept: its reports and their findings, your decisions, and the history\./)).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete stored file" }));
     expect(await screen.findByText("The stored file for “legacy.pdf” was deleted.")).toBeInTheDocument();
@@ -182,7 +183,7 @@ describe("Stored files (V-078)", () => {
     renderWithProviders(<StoredFilesPage />);
     const row = await screen.findByRole("listitem", { name: "portal.pdf" });
     expect(within(row).getByText("Check cancelled")).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "Open manuscript review" })).toHaveAttribute("href", "/report/41/document");
+    expect(within(row).getByRole("link", { name: "Open review" })).toHaveAttribute("href", "/report/41/document");
     expect(within(row).queryByRole("link", { name: "Open check progress" })).not.toBeInTheDocument();
   });
 
@@ -234,7 +235,7 @@ describe("Stored files (V-078)", () => {
     fireEvent.click(button);
     expect(await within(row).findByText("Stored copy found")).toBeInTheDocument();
     expect(within(row).getByText(/A local copy was found. Its contents were not opened/)).toBeInTheDocument();
-    expect(within(row).getByText(`Checked ${new Date(checkedAt).toLocaleString()}`)).toBeInTheDocument();
+    expect(within(row).getByText(`Checked ${formatDateTime(checkedAt)}`)).toBeInTheDocument();
     expect(within(row).getByRole("status")).toHaveTextContent("portal.pdf: Stored copy found.");
     expect(button).toHaveFocus();
     fireEvent.focus(window);
@@ -257,7 +258,7 @@ describe("Stored files (V-078)", () => {
     const row = rowFor("portal.pdf");
     expect(await within(row).findByText(label)).toBeInTheDocument();
     expect(within(row).getByText(detail)).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "Open manuscript review" })).toHaveAttribute("href", "/report/41/document");
+    expect(within(row).getByRole("link", { name: "Open review" })).toHaveAttribute("href", "/report/41/document");
     expect(within(row).getByRole("button", { name: "Delete stored file" })).toBeEnabled();
     expect(within(row).getByRole("button", { name: "Check again: file availability for portal.pdf" })).toBeEnabled();
     expect(within(row).getByText(state === "unverified" ? /^Attempted / : /^Checked /)).toBeInTheDocument();
@@ -308,6 +309,6 @@ describe("Stored files (V-078)", () => {
     await screen.findByText(/^Deleted /);
     expect(screen.queryByRole("button", { name: /availability/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete stored file" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open manuscript review" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open review" })).toBeInTheDocument();
   });
 });

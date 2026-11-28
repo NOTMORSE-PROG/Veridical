@@ -365,6 +365,10 @@ const LEGACY_TOKEN_REFERENCE =
 // adviser view only. Inside the product, yellow marks the current place,
 // step or selection, never a card.
 const BRAND_TOP_BORDER = /border-(?:block-start|top)\s*:[^;]*var\(--color-signal-brand\)/;
+// A brand bar at the start edge marks quoted evidence or the selected item.
+// On an information callout it is decoration, so it is refused.
+const BRAND_START_BORDER = /border-inline-start\s*:[^;]*var\(--color-signal-brand\)/;
+const BRAND_START_BORDER_ALLOWED = /quote|select|shared|suggestion/;
 const BRAND_TOP_BORDER_ALLOWED = new Set([
   ".signal-auth-card",
   ".signal-shared-verdict",
@@ -416,6 +420,9 @@ function scanBrandBorders(source, target) {
     if (opens) selector = opens[1].trim();
     if (BRAND_TOP_BORDER.test(line) && !BRAND_TOP_BORDER_ALLOWED.has(selector)) {
       target.push(`ui/signal.css:${index + 1} brand top border on ${selector || "a rule"} -- yellow marks selection, not a card`);
+    }
+    if (BRAND_START_BORDER.test(line) && !BRAND_START_BORDER_ALLOWED.test(selector)) {
+      target.push(`ui/signal.css:${index + 1} brand start border on ${selector || "a rule"} -- a callout uses a neutral rule; yellow is for quoted evidence and selection`);
     }
   }
 }
@@ -577,6 +584,11 @@ const negativeControls = [
   ["brand top border on a card", () => {
     const found = [];
     scanBrandBorders(".signal-x-card {\n  border-block-start: var(--signal-border-brand) solid var(--color-signal-brand);\n}", found);
+    return found;
+  }],
+  ["brand bar on a callout", () => {
+    const found = [];
+    scanBrandBorders(".signal-x-callout {\n  border-inline-start: var(--signal-border-brand) solid var(--color-signal-brand);\n}", found);
     return found;
   }],
   ["raw CSS size", () => {

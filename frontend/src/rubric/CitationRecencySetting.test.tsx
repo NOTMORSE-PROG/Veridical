@@ -26,7 +26,7 @@ function serve(settings: CitationRecencySettingsOut, put: (body: unknown) => Res
   return bodies;
 }
 
-describe("the format's citation recency setting", () => {
+describe("the rubric's citation recency setting", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("turns the note on with a window and says where each value comes from", async () => {
@@ -63,7 +63,7 @@ describe("the format's citation recency setting", () => {
     expect(bodies).toEqual([{ window_years: 12 }]);
   });
 
-  it("clears the format's own values with Use the defaults, and warns about a saved setting that no longer validates", async () => {
+  it("clears the rubric's own values with Use the defaults, and warns about a saved setting that no longer validates", async () => {
     const bodies = serve({ ...DEFAULTS, enabled: true, saved_setting_invalid: true, setting_sources: { ...DEFAULTS.setting_sources, enabled: "format" } },
       () => new Response(JSON.stringify(DEFAULTS), { status: 200 }));
     renderWithProviders(<CitationRecencySetting familyId={FAMILY} rubricId={10} />);

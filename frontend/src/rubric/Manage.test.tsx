@@ -42,7 +42,7 @@ function CurrentLocation() {
 describe("ManageRubricPage", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("binds a contextual version upload to the selected family and clears it before a new format", async () => {
+  it("binds a contextual version upload to the selected family and clears it before a new rubric", async () => {
     const second: RubricListItem = { ...V1, id: 99, rubric_family_id: "33333333-3333-3333-3333-333333333333" };
     const posts: URL[] = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,7 +50,7 @@ describe("ManageRubricPage", () => {
       if (init?.method === "POST" && url.pathname === "/rubrics") {
         posts.push(url);
         expect(init.body).toBeInstanceOf(FormData);
-        return new Response(JSON.stringify({ error: { code: "file_malformed", message: "Controlled unreadable format." } }), { status: 422 });
+        return new Response(JSON.stringify({ error: { code: "file_malformed", message: "Controlled unreadable rubric." } }), { status: 422 });
       }
       return stubFetchByPath({
         "/auth/me": { id: 1 },
@@ -64,35 +64,35 @@ describe("ManageRubricPage", () => {
     const versionButton = await screen.findByRole("button", { name: "Upload new version" });
     versionButton.focus();
     fireEvent.click(versionButton);
-    expect(screen.getByRole("dialog", { name: "Upload new format version" })).toHaveTextContent(/New version of V1.pdf.*Format #99/);
+    expect(screen.getByRole("dialog", { name: "Upload new rubric version" })).toHaveTextContent(/New version of V1.pdf.*Rubric #99/);
     const file = new File(["source"], "required-format.docx");
     const send = async () => {
       const input = screen.getByLabelText("Choose file");
       await waitFor(() => expect(input).not.toBeDisabled());
       fireEvent.change(input, { target: { files: [file] } });
       fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
-      await screen.findByText("Controlled unreadable format.");
+      await screen.findByText("Controlled unreadable rubric.");
     };
     await send();
     expect(posts).toHaveLength(1);
     expect(posts[0].searchParams.get("family_id")).toBe(second.rubric_family_id);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Upload new version" })).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "Upload new format" }));
-    expect(screen.getByRole("dialog", { name: "Upload required format" })).not.toHaveTextContent("New version of");
+    fireEvent.click(screen.getByRole("button", { name: "Upload rubric" }));
+    expect(screen.getByRole("dialog", { name: "Upload rubric" })).not.toHaveTextContent("New version of");
     await send();
     expect(posts).toHaveLength(2);
     expect(posts[1].searchParams.has("family_id")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.change(screen.getByLabelText("Required format"), { target: { value: FAMILY_ID } });
+    fireEvent.change(screen.getByLabelText("Rubric"), { target: { value: FAMILY_ID } });
     fireEvent.click(screen.getByRole("button", { name: "Upload new version" }));
-    expect(screen.getByRole("dialog", { name: "Upload new format version" })).toHaveTextContent(/New version of V1.pdf.*Format #10/);
+    expect(screen.getByRole("dialog", { name: "Upload new rubric version" })).toHaveTextContent(/New version of V1.pdf.*Rubric #10/);
     await send();
     expect(posts).toHaveLength(3);
     expect(posts[2].searchParams.get("family_id")).toBe(FAMILY_ID);
   });
 
-  it("shows the active format and every version, newest first", async () => {
+  it("shows the active rubric and every version, newest first", async () => {
     vi.stubGlobal(
       "fetch",
       stubFetchByPath({
@@ -113,16 +113,16 @@ describe("ManageRubricPage", () => {
     expect(screen.getByText("3 pinned reports")).toBeInTheDocument();
   });
 
-  it("shows an empty state when no format has been uploaded yet", async () => {
+  it("shows an empty state when no rubric has been uploaded yet", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/rubric-families": [] }));
     renderWithProviders(<ManageRubricPage />);
-    expect(await screen.findByText("No required format yet")).toBeInTheDocument();
+    expect(await screen.findByText("No rubric yet")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Upload required format" }),
+      screen.getByRole("button", { name: "Upload rubric" }),
     ).toBeInTheDocument();
   });
 
-  it("honestly says a shown format is not active yet, instead of asserting a false 'Active' status (P1 found live)", async () => {
+  it("honestly says a shown rubric is not active yet, instead of asserting a false 'Active' status (P1 found live)", async () => {
     const draftFamily: RubricListItem = { ...V1, is_active: false };
     vi.stubGlobal(
       "fetch",
@@ -160,7 +160,7 @@ describe("ManageRubricPage", () => {
     expect(screen.queryByText(/needs review/i)).not.toBeInTheDocument();
   });
 
-  it("lets an instructor switch when more than one required format exists", async () => {
+  it("lets an instructor switch when more than one rubric exists", async () => {
     const secondFamily: RubricListItem = {
       ...V1,
       id: 99,
@@ -176,12 +176,12 @@ describe("ManageRubricPage", () => {
     );
     renderWithProviders(<ManageRubricPage />);
     expect(
-      await screen.findByText(/2 format families are available/),
+      await screen.findByText(/2 rubric families are available/),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Required format")).toBeInTheDocument();
+    expect(screen.getByLabelText("Rubric")).toBeInTheDocument();
   });
 
-  it("keeps duplicate-title formats distinguishable and selects the URL's family", async () => {
+  it("keeps duplicate-title rubrics distinguishable and selects the URL's family", async () => {
     const second: RubricListItem = { ...V1, id: 99, rubric_family_id: "33333333-3333-3333-3333-333333333333" };
     vi.stubGlobal("fetch", stubFetchByPath({
       "/rubric-families": [V1, second],
@@ -189,11 +189,11 @@ describe("ManageRubricPage", () => {
       [`/rubric-families/${second.rubric_family_id}/versions`]: [second],
     }));
     renderWithProviders(<><ManageRubricPage /><CurrentLocation /></>, { route: `/rubric?family=${second.rubric_family_id}` });
-    const select = await screen.findByLabelText("Required format");
+    const select = await screen.findByLabelText("Rubric");
     expect(select).toHaveValue(second.rubric_family_id);
-    expect(screen.getByRole("option", { name: /V1.pdf \(v1\).*4 criteria.*Format #10/ })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /V1.pdf \(v1\).*4 criteria.*Format #99/ })).toBeInTheDocument();
-    expect(select).toHaveAccessibleDescription(/Selected format: V1.pdf \(v1\).*4 criteria.*Format #99/);
+    expect(screen.getByRole("option", { name: /V1.pdf \(v1\).*4 criteria.*Rubric #10/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /V1.pdf \(v1\).*4 criteria.*Rubric #99/ })).toBeInTheDocument();
+    expect(select).toHaveAccessibleDescription(/Selected rubric: V1.pdf \(v1\).*4 criteria.*Rubric #99/);
     expect(screen.getByRole("link", { name: "View criteria" })).toHaveAttribute("href", "/rubric/99/review");
     fireEvent.change(select, { target: { value: FAMILY_ID } });
     await waitFor(() => expect(screen.getByLabelText("Current location")).toHaveTextContent(`/rubric?family=${FAMILY_ID}`));

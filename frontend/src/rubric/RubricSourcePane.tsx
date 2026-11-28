@@ -67,7 +67,7 @@ export function RubricSourcePane({ rubric, isVisible, onUploadNewVersion, reques
     enabled: owner !== null && isVisible,
     queryFn: async ({ signal }) => {
       const value = await api.get<unknown>(`/rubrics/${rubric.id}/document`, { signal });
-      if (!documentMatches(value, rubric)) throw new Error("The source response did not identify this format version.");
+      if (!documentMatches(value, rubric)) throw new Error("The source response did not identify this rubric version.");
       return value;
     },
     retry: false,
@@ -109,9 +109,9 @@ export function RubricSourcePane({ rubric, isVisible, onUploadNewVersion, reques
     // These endpoints share bounded preparation admission. Keep this pane's
     // preview, image and original-file requests from competing with each other.
     const read = sourceReads.current.then(async () => {
-      if (!stillCurrent()) throw new Error("The format reading context changed.");
+      if (!stillCurrent()) throw new Error("The rubric reading context changed.");
       const value = await operation();
-      if (!stillCurrent()) throw new Error("The format reading context changed.");
+      if (!stillCurrent()) throw new Error("The rubric reading context changed.");
       return value;
     });
     sourceReads.current = read.then(() => undefined, () => undefined);
@@ -165,11 +165,11 @@ export function RubricSourcePane({ rubric, isVisible, onUploadNewVersion, reques
     }
   }
 
-  if (document.isPending) return <p role="status" aria-busy="true">Loading original format.</p>;
+  if (document.isPending) return <p role="status" aria-busy="true">Loading original rubric.</p>;
   if (document.isError || !metadata) return <div className="signal-format-source-state" role="alert">
-    <h2>The original format could not be opened</h2>
+    <h2>The original rubric could not be opened</h2>
     <p>{document.error instanceof ApiError && document.error.status === 404
-      ? "The source for this format version could not be found. Your prepared criteria remain available."
+      ? "The source for this rubric version could not be found. Your prepared criteria remain available."
       : "The source reading view is unavailable. Your prepared criteria remain available."}</p>
     <Button variant="secondary" onClick={() => void document.refetch()}>Try again</Button>
   </div>;
@@ -192,7 +192,7 @@ export function RubricSourcePane({ rubric, isVisible, onUploadNewVersion, reques
         {requestedTarget.text && <blockquote>{requestedTarget.text}</blockquote>}
       </div>}
     {metadata.source_format === "pdf"
-      ? <Suspense fallback={<p role="status">Loading original format.</p>}><PdfPane key={`${owner}:${rubric.id}:${hash}`} documentKind="required_format"
+      ? <Suspense fallback={<p role="status">Loading original rubric.</p>}><PdfPane key={`${owner}:${rubric.id}:${hash}`} documentKind="required_format"
           fileUrl={`${BASE_URL}/rubrics/${rubric.id}/document/file?${sourceQuery}`}
           loadFile={loadPdfSource}
           regions={[]} flags={[]} selectedFlagId={null} onSelectFlag={() => {}} requestedPage={requestedPage}

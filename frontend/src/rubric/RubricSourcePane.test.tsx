@@ -18,7 +18,7 @@ function renderSource(onUploadNewVersion = vi.fn()) {
   return renderWithProviders(<RubricSourcePane rubric={version} isVisible onUploadNewVersion={onUploadNewVersion} />, { authInstructorId: 1 });
 }
 
-describe("required-format source", () => {
+describe("rubric source", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it("opens the exact owned draft reading aid without assessment or Library writes", async () => {
@@ -27,8 +27,8 @@ describe("required-format source", () => {
     vi.stubGlobal("fetch", fetch);
     renderSource();
     expect(await screen.findByText("The actual uploaded requirement")).toHaveAttribute("data-source-paragraph", "7");
-    expect(screen.getByRole("region", { name: "Original format, scrollable" })).toBeInTheDocument();
-    expect(screen.getByRole("article", { name: "Required format reading view" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Original rubric, scrollable" })).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Rubric reading view" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Source view details" }));
     expect(screen.getByText(/not a record of the text previously sent for criteria preparation/)).toBeVisible();
     expect(fetch.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
@@ -40,7 +40,7 @@ describe("required-format source", () => {
     const fetch = stubFetchByPath({ "/rubrics/5/document": { ...metadata, ...mismatch } });
     vi.stubGlobal("fetch", fetch);
     renderSource();
-    expect(await screen.findByRole("heading", { name: "The original format could not be opened" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "The original rubric could not be opened" })).toBeInTheDocument();
     expect(fetch.mock.calls).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Download original" })).not.toBeInTheDocument();
   });
@@ -49,7 +49,7 @@ describe("required-format source", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/rubrics/5/document": metadata,
       "/rubrics/5/document/paragraphs": { ...metadata, source_sha256: "b".repeat(64), content } }));
     renderSource();
-    expect(await screen.findByRole("alert")).toHaveTextContent("The format reading view could not be opened.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The rubric reading view could not be opened.");
     expect(screen.queryByText("The actual uploaded requirement")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download original" })).toBeInTheDocument();
   });

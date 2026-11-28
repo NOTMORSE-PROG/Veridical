@@ -21,8 +21,8 @@ import { RuleScopeSummary } from "./RuleScopeNotice";
 import { unconfirmedAutomaticRuleRows } from "../domain/ruleScope";
 import { WorkflowLink } from "../routing/WorkflowLink";
 import { workspaceStepPath } from "./reviewStep";
+import { formatDateTime } from "../domain/localDate";
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const DECISION_COPY: Record<Decision, { title: string; confirm: string; phrase: string }> = {
   approved: { title: "Approve for defense?", confirm: "Approve for defense", phrase: "approved for defense" },
   returned: { title: "Return for revision?", confirm: "Return for revision", phrase: "returned for revision" },
@@ -92,7 +92,7 @@ function DecisionDialog({ decision, report, manuscriptLabel, onClose, onSaved, f
         <textarea ref={reasonRef} rows={4} maxLength={INSTRUCTOR_NOTE_MAX_LENGTH} disabled={decide.isPending} value={note}
           aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : "signal-decision-note-hint"}
           onChange={event => { setNote(event.target.value); setAttempted(false); }} /></label>
-      <p id="signal-decision-note-hint" className="signal-field-hint">{pendingReturn ? "Explain what needs revision and which judgments remain incomplete. " : reasonRequired ? "This choice differs from VERIDICAL's readiness band, so explain your judgment. " : ""}Recorded in Audit and shown in the report, PDF and active share link.</p>
+      <p id="signal-decision-note-hint" className="signal-field-hint">{pendingReturn ? "Explain what needs revision and which judgments remain incomplete. " : reasonRequired ? "This choice differs from VERIDICAL's readiness band, so explain your judgment. " : ""}Recorded in History and shown in the report, PDF and active share link.</p>
       <p className="signal-field-hint">{note.length} of {INSTRUCTOR_NOTE_MAX_LENGTH} characters</p>
       {invalid && <p id={errorId} role="alert" className="signal-field-error">{note.trim() ? `Enter at least ${RESOLUTION_REASON_MIN_LENGTH} characters and explain your judgment.` : pendingReturn ? "Enter a reason for returning the manuscript with unresolved criteria." : "Enter a reason before confirming."}</p>}
       {decide.isError && <Alert title="Saving could not be confirmed" tone="error" role="alert">Your entered reason is kept. Review the current assessment before trying again.</Alert>}
@@ -126,7 +126,7 @@ function ReopenDialog({ report, onClose, onSaved, fallbackFocusRef, readFailed, 
       <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} linkToRecords={false} />
       {readFailed && <DecisionReadRecovery retrying={retrying} onRetry={onRetry} />}
       <CurrentAssessmentReview review={review} busy={reopen.isPending} onRebind={trigger => followAction(trigger, review.rebind)} />
-      <p>The current decision stays in Audit. Reopening permits further instructor review. It does not confirm or save earlier unsaved drafts; review each current criterion before using its draft.</p>
+      <p>The current decision stays in History. Reopening permits further instructor review. It does not confirm or save earlier unsaved drafts; review each current criterion before using its draft.</p>
       <label><span>Reason (required)</span><textarea ref={reasonRef} rows={4} maxLength={INSTRUCTOR_NOTE_MAX_LENGTH} disabled={reopen.isPending} value={reason}
         aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
         onChange={event => { setReason(event.target.value); setAttempted(false); }} /></label>
@@ -174,9 +174,9 @@ export function SignalDecisionPanel({ report, manuscriptLabel, readFailed, retry
     {receipt && <p role="status" className="signal-decision-gate__receipt">{receipt.decision === "returned" ? `Return for revision recorded. ${receipt.pending_review_count} criteria remain unresolved.` : receipt.decision === null ? "Decision reopened. Earlier drafts still need current review before confirmation." : `${DECISION_LABEL[receipt.decision]} recorded.`}</p>}
     {readFailed && <DecisionReadRecovery retrying={retrying} onRetry={onRetry} />}
     <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
-    {!report.rubric_is_current && <Alert title="A newer format version is active" tone="warning">This report remains pinned to the format used when the check ran. Start a new check if the newer version should govern your decision.</Alert>}
+    {!report.rubric_is_current && <Alert title="A newer rubric version is active" tone="warning">This report remains pinned to the rubric used when the check ran. Start a new check if the newer version should govern your decision.</Alert>}
     {report.decision ? <div className="signal-decision-record">
-      <p>Recorded by you{report.decided_at ? ` on ${dateFormatter.format(new Date(report.decided_at))}` : ""}. This is the instructor's decision, not an automated approval or block.</p>
+      <p>Recorded by you{report.decided_at ? ` on ${formatDateTime(report.decided_at)}` : ""}. This is the instructor's decision, not an automated approval or block.</p>
       {report.decision === "returned" && pending && <p>{report.pending_review_count} criteria remain unresolved. Their original outcomes and assessment limits are preserved. Reopen this decision before making further judgments.</p>}
       {report.decision_note && <blockquote><strong>Decision note</strong><span>{report.decision_note}</span></blockquote>}
       <div className="signal-control-cluster">
@@ -210,7 +210,7 @@ export function DecisionRecord({ report }: { report: ReportOut }) {
   return <Panel id="final-decision" title="Decision" headingId="decision-heading" headingFocusable flow="copy" className="signal-decision-gate"
     count={report.decision ? <StatusChip tone={DECISION_TONE[report.decision]}>{DECISION_LABEL[report.decision]}</StatusChip> : undefined}>
     {report.decision ? <div className="signal-decision-record">
-      <p>Recorded by you{report.decided_at ? ` on ${dateFormatter.format(new Date(report.decided_at))}` : ""}. This is the instructor's decision, not an automated approval or block.</p>
+      <p>Recorded by you{report.decided_at ? ` on ${formatDateTime(report.decided_at)}` : ""}. This is the instructor's decision, not an automated approval or block.</p>
       {report.decision === "returned" && report.pending_review_count > 0 && <p>{report.pending_review_count} criteria remain unresolved. Their original outcomes and assessment limits are preserved.</p>}
       {report.decision_note && <blockquote><strong>Decision note</strong><span>{report.decision_note}</span></blockquote>}
       <p className="signal-field-hint">To reopen this decision, open the review and go to its Decision tab.</p>

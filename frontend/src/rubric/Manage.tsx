@@ -23,15 +23,12 @@ import {
   useSetRubricFamilyProgram,
 } from "./useRubric";
 import { PageHeader } from "../ui/PageHeader";
+import { formatDate } from "../domain/localDate";
 
 interface DeleteTarget {
   id: number;
   version: number;
   title: string;
-}
-
-function formatDate(iso: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(iso));
 }
 
 function ProgramControl({ familyId, program }: { familyId: string; program: string | null }) {
@@ -148,7 +145,7 @@ export function ManageRubricPage() {
     return (
       <div className="signal-route signal-page-flow signal-rubric-studio">
         <PageHeader title="Rubrics" headingRef={headingRef} />
-        <div className="signal-desk-loading" role="status" aria-busy="true"><span>Loading required formats…</span><i /><i /></div>
+        <div className="signal-desk-loading" role="status" aria-busy="true"><span>Loading rubrics…</span><i /><i /></div>
       </div>
     );
   }
@@ -157,8 +154,8 @@ export function ManageRubricPage() {
     return (
       <div className="signal-route signal-page-flow signal-rubric-studio">
         <PageHeader title="Rubrics" headingRef={headingRef} />
-        <Alert title="Could not load required formats" tone="error" role="alert">
-          <p>Your formats have not changed.</p><Button variant="secondary" onClick={() => refetch()}>Try again</Button>
+        <Alert title="Could not load rubrics" tone="error" role="alert">
+          <p>Your rubrics have not changed.</p><Button variant="secondary" onClick={() => refetch()}>Try again</Button>
         </Alert>
       </div>
     );
@@ -169,9 +166,9 @@ export function ManageRubricPage() {
       <div className="signal-route signal-page-flow signal-rubric-studio">
         <PageHeader title="Rubrics" headingRef={headingRef} />
         <section className="signal-first-use" aria-labelledby="no-format-heading">
-          <p className="signal-eyebrow">Required format</p><h2 id="no-format-heading">No required format yet</h2>
+          <p className="signal-eyebrow">Rubric</p><h2 id="no-format-heading">No rubric yet</h2>
           <p>Upload a PDF or DOCX. VERIDICAL prepares a draft set of criteria for your review.</p>
-          <Button variant="brand" onClick={() => setUploadTarget({})}>Upload required format</Button>
+          <Button variant="brand" onClick={() => setUploadTarget({})}>Upload rubric</Button>
         </section>
         {uploadTarget && <UploadRubricModal {...uploadTarget} onClose={() => setUploadTarget(null)} />}
       </div>
@@ -188,11 +185,11 @@ export function ManageRubricPage() {
       <PageHeader
         title="Rubrics"
         headingRef={headingRef}
-        actions={<Button variant="primary" onClick={() => setUploadTarget({})}>Upload new format</Button>}
+        actions={<Button variant="primary" onClick={() => setUploadTarget({})}>Upload rubric</Button>}
       />
 
       <p className="signal-live-region" role="status" aria-live="polite">{liveMessage}</p>
-      {actionError && <Alert title="Could not update this format" tone="error" role="alert">{actionError}</Alert>}
+      {actionError && <Alert title="Could not update this rubric" tone="error" role="alert">{actionError}</Alert>}
       {blockedVersion && <Alert ref={blockedRef} tabIndex={-1} tone="warning" role="alert"
         title={`Version ${blockedVersion.version.version} has ${blockedVersion.open ? `${blockedVersion.open} ${blockedVersion.open === 1 ? "item" : "items"}` : "items"} to check`}>
         <p>Some level descriptions in this version could not be matched with the document. Check each one before activating it.</p>
@@ -201,7 +198,7 @@ export function ManageRubricPage() {
 
       {(families?.length ?? 0) > 1 && (
         <div className="signal-family-switcher">
-          <label htmlFor="required-format-family">Required format</label>
+          <label htmlFor="required-format-family">Rubric</label>
           <select
             id="required-format-family"
             value={family.rubric_family_id}
@@ -214,15 +211,15 @@ export function ManageRubricPage() {
           >
             {families?.map((item) => <option key={item.rubric_family_id} value={item.rubric_family_id}>{formatChoiceLabel(item, families)}</option>)}
           </select>
-          <p id="selected-format-identity" className="signal-family-switcher__identity">Selected format: {formatChoiceLabel(family, families ?? [])}.</p>
-          <p>{families?.length} format families are available. Reports remain pinned to the version that produced them.</p>
+          <p id="selected-format-identity" className="signal-family-switcher__identity">Selected rubric: {formatChoiceLabel(family, families ?? [])}.</p>
+          <p>{families?.length} rubric families are available. Reports remain pinned to the version that produced them.</p>
         </div>
       )}
 
       <section className="signal-active-format" aria-labelledby="active-format-heading">
         <div className="signal-active-format__rail" aria-hidden="true"><span /></div>
         <div>
-          <p className="signal-eyebrow">{activeVersion ? "Active format" : "Latest draft"}</p>
+          <p className="signal-eyebrow">{activeVersion ? "Active rubric" : "Latest draft"}</p>
           <h2 id="active-format-heading">{displayVersion.title}</h2>
           <div className="signal-active-format__facts">
             <span>Version {displayVersion.version}</span>
@@ -238,9 +235,9 @@ export function ManageRubricPage() {
           <ActionLink to={`/rubric/${displayVersion.id}/review`} variant={activeVersion ? "secondary" : "brand"}>
             {activeVersion ? "View criteria" : "Review and activate"}
           </ActionLink>
-          <ActionLink to={`/rubric/${displayVersion.id}/review?source=original`} variant="secondary">View original format</ActionLink>
+          <ActionLink to={`/rubric/${displayVersion.id}/review?source=original`} variant="secondary">View original rubric</ActionLink>
           <Button variant="secondary" onClick={() => setUploadTarget({ familyId: family.rubric_family_id, familyLabel: formatChoiceLabel(displayVersion, families ?? []) })}>Upload new version</Button>
-          {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}>Re-run manuscripts</Button>}
+          {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}>Run again</Button>}
         </div>
       </section>
 
@@ -271,7 +268,7 @@ export function ManageRubricPage() {
               </div>
               <div className="signal-version-history__actions">
                 <ActionLink variant="secondary" to={`/rubric/${version.id}/review`} aria-label={`${version.is_active ? "View" : "Review"} criteria for version ${version.version}`}>{version.is_active ? "View criteria" : "Review criteria"}</ActionLink>
-                <ActionLink variant="secondary" to={`/rubric/${version.id}/review?source=original`}>View original format</ActionLink>
+                <ActionLink variant="secondary" to={`/rubric/${version.id}/review?source=original`}>View original rubric</ActionLink>
                 {!version.is_active && <Button variant="secondary" disabled={activate.isPending} onClick={() => activateVersion(version)}>Activate</Button>}
                 {!version.is_active && (version.report_count > 0
                   ? <span>Reports pinned</span>

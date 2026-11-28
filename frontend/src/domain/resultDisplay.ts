@@ -78,14 +78,14 @@ export function resultDisplay(
         label: "Needs review",
         tone: "neutral",
         caption:
-          "VERIDICAL couldn't grade this criterion today. The instructor will resolve it manually or re-run later.",
+          "VERIDICAL couldn't grade this criterion today. The instructor will resolve it manually or run the check again later.",
       };
     case "api_down":
       return {
         label: "Needs review",
         tone: "neutral",
         caption:
-          "VERIDICAL couldn't reach its AI service to grade this criterion. The instructor will resolve it manually or re-run later.",
+          "VERIDICAL couldn't reach its AI service to grade this criterion. The instructor will resolve it manually or run the check again later.",
       };
     default:
       return { label: row.outcome, tone: "neutral" };

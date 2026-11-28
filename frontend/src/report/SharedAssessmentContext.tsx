@@ -13,7 +13,7 @@ export function SharedAssessmentContext({ report }: { report: PublicReportOut })
       {notices.map(notice => <p key={notice.id} id={notice.id}><strong>{notice.title}</strong>{". "}<span>{notice.text}</span></p>)}
       <p>Ask the instructor for manuscript access or clarification if needed.</p>
       {report.rubric_needs_review && Boolean(report.rubric_parse_issues?.length) && <>
-        <Button variant="quiet" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen(open => !open)}>{detailsOpen ? "Hide" : "Show"} required-format review details</Button>
+        <Button variant="quiet" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen(open => !open)}>{detailsOpen ? "Hide" : "Show"} rubric review details</Button>
         <div id={detailsId} hidden={!detailsOpen}><ul>{report.rubric_parse_issues!.map((issue, index) => <li key={index}>{issue}</li>)}</ul></div>
       </>}
     </div>

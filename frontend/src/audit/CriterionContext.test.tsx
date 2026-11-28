@@ -12,7 +12,7 @@ const entry: AuditLogDetail = {
   payload: { criterion_id: 11, check_result_id: 29, resolution: "mark_fail", reason: "The design explanation was missing." },
   criterion_context: { check_run_id: 7, criterion_id: 11, check_result_id: 29,
     criterion_text: "Explain the design.\nAddress the recorded constraints.", criterion_position: 2,
-    rubric_id: 3, rubric_version: 1, rubric_title: "Producing format" },
+    rubric_id: 3, rubric_version: 1, rubric_title: "Producing rubric" },
 };
 
 function openDetail(detail: AuditLogDetail = entry) {
@@ -30,9 +30,9 @@ describe("Audit criterion context", () => {
   it("identifies the producing requirement separately from the saved judgment", async () => {
     openDetail();
     const context = await screen.findByRole("region", { name: "Criterion context" });
-    expect(within(context).getByText("From the required-format version used for this review.")).toBeVisible();
+    expect(within(context).getByText("From the rubric version used for this review.")).toBeVisible();
     expect(within(context).getByText(/Explain the design/).textContent).toBe(entry.criterion_context!.criterion_text);
-    expect(within(context).getByText("Producing format")).toBeVisible();
+    expect(within(context).getByText("Producing rubric")).toBeVisible();
     const link = within(context).getByRole("link", { name: "View this criterion in current report" });
     expect(link).toHaveAttribute("href", "/report/7?criterion_record=11#criterion-record-7-11");
     const judgment = screen.getByRole("region", { name: "Criterion judgment recorded" });

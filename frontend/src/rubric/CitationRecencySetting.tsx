@@ -20,13 +20,13 @@ const RECENCY_SETTING_COPY = {
   basisCheck: "The date of the check",
   counts: "Count these notes toward readiness",
   fromDefault: "default",
-  fromFormat: "set for this format",
+  fromFormat: "set for this rubric",
   changed: "changed, not saved",
   save: "Save recency setting",
   saved: "Saved. New checks use this setting; existing reports keep the values they were checked with.",
   useDefaults: "Use the defaults",
   invalidTitle: "Recency setting needs saving",
-  invalid: "This format's saved recency setting is no longer valid, so checks report recency as not assessed. Save a setting to fix it.",
+  invalid: "This rubric's saved recency setting is no longer valid, so checks report recency as not assessed. Save a setting to fix it.",
   nothingSaved: "Nothing was saved.",
 } as const;
 
