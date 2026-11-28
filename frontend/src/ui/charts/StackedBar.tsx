@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { ChartLegend } from "./ChartLegend";
 import { SeriesBlock } from "./ChartMarks";
 import { positiveTotal, shareWidth } from "./chartMath";

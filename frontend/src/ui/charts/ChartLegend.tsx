@@ -1,4 +1,4 @@
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { LegendSwatch } from "./ChartMarks";
 import { formatPlainCount, type ChartLegendItem, type ChartValueFormatter } from "./types";
 

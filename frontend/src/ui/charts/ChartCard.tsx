@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { cx } from "../../components/cx";
+import { cx } from "../cx";
 import { ChartTableDisclosure } from "./ChartTable";
 import type { ChartTableData } from "./types";
 
