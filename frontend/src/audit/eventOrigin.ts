@@ -6,6 +6,13 @@ const INSTRUCTOR_EVENTS: ReadonlySet<string> = new Set([
   "report_decided", "report_reopened", "manuscript_purged", "check_run_cancel_requested",
   "citation_source_confirmed", "manuscript_ingestion_failure_dismissed", "library_entry_edited",
   "manuscript_group_selected", "rubric_issue_acknowledged",
+  // A corrected statistic is typed by the instructor; when the recheck
+  // reopens a finding it is still their correction that did it.
+  "flag_values_corrected", "flag_reopened_by_correction",
+  // Panel members are created, invited, revoked and deactivated only by
+  // the instructor who owns them.
+  "panelist_created", "panelist_deactivated", "panelist_reactivated",
+  "panelist_invite_issued", "panelist_invite_revoked",
 ]);
 const AUTOMATED_EVENTS: ReadonlySet<string> = new Set([
   "llm_call", "llm_cache_hit", "llm_call_failed", "llm_model_exhausted", "llm_transport_attempt",

@@ -9,6 +9,10 @@ const ORIGIN_NOT_PROVABLE = new Map([
   ["library_orphan_corpus_rows_removed", "an operator cleanup, neither an instructor nor the pipeline"],
   ["public_report_details_recorded", "written when an instructor creates a share link, but records no actor"],
   ["rubric_issues_annotated", "an operator repair of a stored rubric version, neither an instructor nor the pipeline"],
+  ["panelist_invite_accepted", "done by the invited panel member, neither an instructor nor the pipeline"],
+  ["manuscript_comment_created", "written by the instructor or by a panel member"],
+  ["manuscript_comment_edited", "written by the instructor or by a panel member"],
+  ["manuscript_comment_deleted", "by the comment's author or by the instructor who owns the check"],
 ]);
 // Helpers and filters that forward an event name they were given.
 const PASS_THROUGH = new Set(["event_type", "row.event_type"]);
