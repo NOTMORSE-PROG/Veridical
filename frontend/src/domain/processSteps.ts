@@ -1,7 +1,7 @@
 // The process one manuscript goes through, as six steps. The state of each
 // step comes from the manuscript's own data, never from the page the
 // instructor happens to be on, so every screen shows the same position.
-import type { CheckRunStatus, Decision } from "../api/types";
+import type { CheckRunStatus, Decision, PanelSummaryOut } from "../api/types";
 import { DECISION_LABEL } from "./decisionTone";
 
 export type ProcessStepId = "rubrics" | "manuscript" | "check" | "review" | "panel" | "result";
@@ -140,4 +140,13 @@ export function processPosition(steps: readonly ProcessStep[]): { index: number;
   const current = steps.findIndex((step) => step.state === "current");
   const index = current >= 0 ? current : steps.length - 1;
   return { index: index + 1, step: steps[index] };
+}
+
+/** The Panel step's facts from a report's panel summary. Without anyone on
+ * the group's panel the step does not apply ("Not needed"); otherwise it
+ * waits, then is current with "a of b sheets submitted", then is done once
+ * every assigned panelist has submitted. */
+export function panelProcessFacts(summary: PanelSummaryOut | null | undefined, checkRunId: number): ProcessFacts["panel"] {
+  if (!summary || summary.assigned <= 0) return null;
+  return { assigned: summary.assigned, submitted: summary.submitted, href: `/panel/checks/${checkRunId}` };
 }

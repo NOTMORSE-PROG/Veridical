@@ -42,7 +42,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { Tabs } from "../ui/Tabs";
 import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
-import { buildProcessSteps } from "../domain/processSteps";
+import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { RubricPointsPanel, RubricSectionList } from "./RubricSections";
 import { OutcomeRollup } from "./OutcomeRollup";
 
@@ -184,7 +184,7 @@ export function SignalReportPage() {
           check: { status: "done", href: `/checks/${id}` },
           // Open findings are counted only once their list has loaded.
           review: { pendingCriteria: report.pending_review_count, openFindings: openFindingCount, href: `/report/${id}/document` },
-          panel: null,
+          panel: panelProcessFacts(report.panel_summary, id),
           result: { decision: report.decision, href: report.decision ? `/report/${id}` : workspaceStepPath(id, "decision") },
         })} />
       </Panel>}
