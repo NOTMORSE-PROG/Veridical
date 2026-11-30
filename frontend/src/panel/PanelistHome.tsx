@@ -17,6 +17,7 @@ import { Panel } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { StatTile } from "../ui/StatTile";
 import { StatusChip } from "../ui/StatusChip";
+import { IconChip } from "../ui/SetupVisuals";
 import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
 import { latestRows, type HomeRow as Row } from "./homeRows";
@@ -58,8 +59,8 @@ function rowAction(row: Row, quiet?: "quiet") {
 
 function stateCell(check: HomeCheckOut) {
   switch (check.sheet_state) {
-    case "not_started": return <span>Not started</span>;
-    case "draft": return <span>Started, not submitted</span>;
+    case "not_started": return <IconChip icon="clock">Not started</IconChip>;
+    case "draft": return <IconChip icon="pencil" tone="info">Started, not submitted</IconChip>;
     case "reopened": return <StatusChip tone="warning" icon="clock">Reopened by the instructor</StatusChip>;
     case "submitted": return <StatusChip tone="success">Submitted</StatusChip>;
   }
@@ -115,7 +116,9 @@ export function PanelistHomePage() {
         label="Score sheets"
         idPrefix={TABS_ID}
       />
-      <p className="signal-field-hint">Each manuscript shows its latest check. That is the one the instructor compares; earlier checks are listed under it.</p>
+      <Disclosure summary="Which check is shown">
+        <p className="signal-field-hint">Each manuscript shows its latest check. That is the one the instructor compares; earlier checks are listed under it.</p>
+      </Disclosure>
       <div {...tabPanelProps(TABS_ID, tab)}>
         {shown.length === 0 ? (
           <Panel flow="none">

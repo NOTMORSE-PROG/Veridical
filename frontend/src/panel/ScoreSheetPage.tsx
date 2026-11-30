@@ -20,8 +20,9 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Disclosure } from "../ui/Disclosure";
-import { MeterBar } from "../ui/MeterBar";
 import { PageHeader } from "../ui/PageHeader";
+import { PassMarkTrack, SplitBar } from "../ui/SetupVisuals";
+import { ratingOutOf100, sheetProgressParts } from "./panelVisuals";
 import { Panel } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
@@ -263,8 +264,10 @@ export function ScoreSheetPage() {
               {activeTab === "comments" ? <CommentsRail workspace={comments} headingLevel={2} /> : <>
                 <div className="signal-score-sheet__summary">
                   {submitted && data.submitted_at && <StatusChip tone="success">Submitted {formatDateTime(data.submitted_at)}</StatusChip>}
+                  {/* The same counts as the sentence, drawn: confirmed, waiting
+                      for the panelist, and empty rows. */}
+                  <SplitBar parts={sheetProgressParts(progress)} label={`${progress.scored} of ${progress.total} criteria confirmed`} />
                   <p>{progressSentence(progress)}</p>
-                  <MeterBar value={progress.scored} max={progress.total} slim />
                   {data.editable && progress.acceptable > 0 && !confirmingAccept && (
                     <div>
                       <Button variant="secondary" disabled={busy || pending.size > 0} onClick={() => setConfirmingAccept(true)}>
@@ -398,7 +401,10 @@ function SectionPoints({ section, pending }: { section: PanelSheetOut["sections"
       {unconfirmed > 0 && (
         <p className="signal-field-hint">With the {unconfirmed === 1 ? "suggestion" : `${unconfirmed} suggestions`} you have not confirmed yet: {points(section.total_points)} of {points(section.max_points)}</p>
       )}
-      <p className="signal-field-hint">{passMarkText(section.pass_mark, section.max_points)}</p>
+      {/* The panelist's own confirmed points against the rubric's pass mark.
+          A suggestion not yet confirmed is never drawn as theirs. */}
+      <PassMarkTrack size="sm" passMark={section.pass_mark} value={ratingOutOf100(mine, section.max_points)}
+        text={<span className="signal-field-hint">{passMarkText(section.pass_mark, section.max_points)}</span>} />
     </div>
   );
 }

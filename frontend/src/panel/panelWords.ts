@@ -104,6 +104,6 @@ export const SHEET_COPY = {
   unsureLine: "The system was not sure about this level. Its suggestion is shown for reference.",
   unsureInjection: "The manuscript contains text addressed to an automated grader, so this suggestion may be affected by it.",
   unsureLevelTerm: "Level it leaned to",
-  unsureOptionTag: "For reference",
+  unsureOptionTag: "Not sure",
   useSuggestion: "Use this suggestion",
 } as const;

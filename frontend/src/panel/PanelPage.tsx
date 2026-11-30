@@ -25,7 +25,10 @@ import { tabPanelProps } from "../ui/tabIds";
 import { InviteLinkDialog, type IssuedLink } from "./InviteLinkDialog";
 import { EmailText } from "./EmailText";
 import { InviteChip } from "./InviteChip";
-import { inviteLinkForThisSite, inviteLook, plural, SHEET_STATE_WORD, sheetStateLine } from "./panelWords";
+import { inviteLinkForThisSite, inviteLook, plural, SHEET_STATE_WORD, sheetStateLine, uniqueInitials } from "./panelWords";
+import { groupSheetCounts, SHEET_STATE_LOOK, sheetCountParts } from "./panelVisuals";
+import { Disclosure } from "../ui/Disclosure";
+import { Avatar, AvatarRow, IconChip, SetupIcon, SplitBar } from "../ui/SetupVisuals";
 import {
   type CheckSheetCounts, useCreatePanelist, useGroupCheckSheets, usePanelists, usePanelOverview, useReissueInvite, useRevokeInvite, useSetGroupPanel, useSetPanelistActive,
 } from "./usePanel";
@@ -90,7 +93,7 @@ export function PanelPage() {
       title="Panel"
       headingRef={headingRef}
       purpose={<p>{PURPOSE}</p>}
-      actions={firstUse ? undefined : <Button variant="primary" onClick={() => setTask({ kind: "invite" })}>Invite panelist</Button>}
+      actions={firstUse ? undefined : <Button variant="primary" onClick={() => setTask({ kind: "invite" })}><SetupIcon name="person-plus" />Invite panelist</Button>}
     />
   );
 
@@ -219,18 +222,23 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
         ) : (
           <ul className="signal-panel-groups__items">
             {filtered.map((group) => {
-              const submitted = group.latest_check?.sheets.filter((sheet) => sheet.state === "submitted").length ?? 0;
+              const counts = groupSheetCounts(group);
               const earlierWithSheets = (checks.byGroup.get(group.group_id) ?? [])
                 .filter((check) => check.checkRunId !== group.latest_check?.check_run_id && check.sheets > 0).length;
               const current = group.group_id === selected.group_id;
+              const initials = uniqueInitials(group.panelists.map((member) => member.display_name));
               return (
                 <li key={group.group_id}>
-                  <button type="button" className="signal-panel-groups__item" aria-current={current ? "true" : undefined} onClick={() => select(group.group_id)}>
+                  <button type="button" className="signal-panel-groups__item signal-vis-group-card" aria-current={current ? "true" : undefined} onClick={() => select(group.group_id)}>
                     <span className="signal-panel-groups__name">{isNoGroup(group) ? NO_GROUP_LABEL : group.group_name}</span>
-                    <span className="signal-field-hint">
-                      {group.panelists.length === 0 ? "No panelists yet"
-                        : `${plural(group.panelists.length, "panelist", "panelists")}${group.latest_check ? ` · latest check: ${submitted} of ${group.panelists.length} sheets submitted` : ""}${earlierWithSheets > 0 ? ` · sheets on ${plural(earlierWithSheets, "earlier check", "earlier checks")}` : ""}`}
-                    </span>
+                    {group.panelists.length === 0
+                      ? <IconChip icon="person-off">No panelists yet</IconChip>
+                      : <AvatarRow people={group.panelists.map((member, index) => ({ key: member.panelist_id, initials: initials[index] }))}
+                        label={plural(group.panelists.length, "panelist", "panelists")} />}
+                    {group.latest_check && group.panelists.length > 0 && (
+                      <SplitBar parts={sheetCountParts(counts)} label={`Latest check: ${counts.submitted} of ${group.panelists.length} sheets submitted`} />
+                    )}
+                    {earlierWithSheets > 0 && <span className="signal-vis-plain">Sheets on {plural(earlierWithSheets, "earlier check", "earlier checks")}</span>}
                   </button>
                 </li>
               );
@@ -253,13 +261,8 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
 }) {
   const latest = group.latest_check;
   const states = new Map(latest?.sheets.map((sheet) => [sheet.panelist_id, sheet.state]) ?? []);
-  const counts = { submitted: 0, started: 0, notStarted: 0 };
-  for (const member of group.panelists) {
-    const state = states.get(member.panelist_id) ?? "not_started";
-    if (state === "submitted") counts.submitted += 1;
-    else if (state === "not_started") counts.notStarted += 1;
-    else counts.started += 1;
-  }
+  const counts = groupSheetCounts(group);
+  const initials = uniqueInitials(group.panelists.map((member) => member.display_name));
   const allIn = group.panelists.length > 0 && counts.submitted === group.panelists.length;
   const [editing, setEditing] = useState(false);
   return (
@@ -270,30 +273,35 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
         headingLevel={2}
         actions={isNoGroup(group) ? undefined : <>
           <GroupEditButton onClick={() => setEditing(true)} />
-          <Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>
+          <Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}><SetupIcon name="person-plus" />Assign panelist</Button>
         </>}
       >
         {editing && <GroupEditDialog groupId={group.group_id} onClose={() => setEditing(false)} />}
         {isNoGroup(group) && <p>These manuscripts have no confirmed group, so no panel can be assigned to them. Confirm each manuscript's group under Manuscripts first.</p>}
-        <p className="signal-field-hint">
-          {latest ? `Latest finished check: Check ${latest.check_run_id}${latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}` : "No finished check yet"}
+        <p className="signal-vis-chips">
+          {latest
+            ? <IconChip icon="check" tone="success">Latest finished check: Check {latest.check_run_id}{latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}</IconChip>
+            : <IconChip icon="clock">No finished check yet</IconChip>}
         </p>
         <h3 className="signal-panel-subhead">Panelists</h3>
         {group.panelists.length === 0 ? (
-          <p>No panelists are assigned to this group yet. Assign one of your panelists, or invite a new one.</p>
+          <p>No panelists are assigned to this group yet.</p>
         ) : (
           <ul className="signal-panel-members">
-            {group.panelists.map((member) => {
+            {group.panelists.map((member, index) => {
               const account = byId.get(member.panelist_id);
               const state = states.get(member.panelist_id) ?? "not_started";
+              const look = SHEET_STATE_LOOK[state];
               return (
                 <li key={member.panelist_id} className="signal-panel-members__row">
-                  <span className="signal-panel-members__name">{member.display_name}</span>
+                  <span className="signal-panel-members__name signal-vis-person"><Avatar initials={initials[index]} />{member.display_name}</span>
                   {account ? <InviteChip panelist={account} /> : <span />}
-                  <span>{latest ? sheetStateLine(state) : "Sheet: opens after the check finishes"}</span>
+                  {latest
+                    ? <IconChip icon={look.icon} tone={look.tone}>{sheetStateLine(state)}</IconChip>
+                    : <IconChip icon="clock">Sheet: opens after the check finishes</IconChip>}
                   <Button variant="quiet" aria-label={`Remove ${member.display_name} from ${group.group_name}`}
                     onClick={() => onTask({ kind: "remove", group, panelistId: member.panelist_id, name: member.display_name, state })}>
-                    Remove
+                    <SetupIcon name="person-off" />Remove
                   </Button>
                 </li>
               );
@@ -378,6 +386,7 @@ function PanelistsTab({ panelists, groups, onTask }: {
     );
   }
   const items = panelists.data.items;
+  const tableInitials = uniqueInitials(items.map((panelist) => panelist.display_name));
   if (items.length === 0) {
     return (
       <Panel flow="none">
@@ -389,6 +398,10 @@ function PanelistsTab({ panelists, groups, onTask }: {
   }
   return (
     <Panel flush title="Panelists" headingLevel={2} count={<CountBadge value={items.length} label={`, ${plural(items.length, "panelist", "panelists")}`} />}>
+      {/* Said once here instead of on every row. */}
+      <Disclosure summary="Forgotten password" className="signal-vis-table-help">
+        <p className="signal-field-hint">Issue a new link for that panelist: it is also how a forgotten password is reset.</p>
+      </Disclosure>
       <div className="signal-points-table__scroll" role="region" aria-label="Panelists table" tabIndex={0}>
         <table className="signal-points-table signal-panel-table">
           <caption className="signal-visually-hidden">Your panelists, their invite state and groups</caption>
@@ -402,12 +415,12 @@ function PanelistsTab({ panelists, groups, onTask }: {
             </tr>
           </thead>
           <tbody>
-            {items.map((panelist) => {
+            {items.map((panelist, index) => {
               const look = inviteLook(panelist);
               const memberOf = groups.filter((group) => group.panelists.some((member) => member.panelist_id === panelist.id));
               return (
                 <tr key={panelist.id}>
-                  <th scope="row">{panelist.display_name}</th>
+                  <th scope="row"><span className="signal-vis-person"><Avatar initials={tableInitials[index]} />{panelist.display_name}</span></th>
                   <td><EmailText email={panelist.email} /></td>
                   <td>
                     <InviteChip panelist={panelist} />
@@ -417,14 +430,13 @@ function PanelistsTab({ panelists, groups, onTask }: {
                   <td>
                     <div className="signal-control-cluster signal-panel-row-actions">
                       {panelist.deactivated_at ? (
-                        <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: true })}>Reactivate account</Button>
+                        <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: true })}><SetupIcon name="power" />Reactivate account</Button>
                       ) : <>
-                        <Button variant="quiet" onClick={() => onTask({ kind: "reissue", panelist })}>Issue a new link</Button>
-                        {panelist.has_password && <span className="signal-panel-table__detail">A new link is also how a forgotten password is reset.</span>}
+                        <Button variant="quiet" onClick={() => onTask({ kind: "reissue", panelist })}><SetupIcon name="link" />Issue a new link</Button>
                         {panelist.invite_state === "pending" && (
-                          <Button variant="quiet" onClick={() => onTask({ kind: "revoke", panelist })}>Revoke link</Button>
+                          <Button variant="quiet" onClick={() => onTask({ kind: "revoke", panelist })}><SetupIcon name="minus" />Revoke link</Button>
                         )}
-                        <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: false })}>Deactivate account</Button>
+                        <Button variant="quiet" onClick={() => onTask({ kind: "active", panelist, active: false })}><SetupIcon name="power" />Deactivate account</Button>
                       </>}
                     </div>
                   </td>

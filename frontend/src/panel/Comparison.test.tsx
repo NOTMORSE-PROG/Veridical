@@ -120,6 +120,27 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     expect(table).not.toHaveTextContent("%");
   });
 
+  it("draws each sheet's points and the mean against the pass mark, and keeps a draft's points out", async () => {
+    renderPage();
+    const bars = (await screen.findByRole("heading", { name: "Points against the pass mark" })).closest("section") as HTMLElement;
+    const rows = within(bars).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector(".signal-vis-track__text")?.textContent)).toEqual([
+      "7 of 8 points, pass mark met",
+      "4 of 8 points, below the pass mark",
+      "Not in yet",
+      "5.5 of 8 points, waiting for every sheet",
+    ]);
+    // Every tick sits at the rubric's pass mark; a sheet not in has no fill at all.
+    for (const row of rows) expect(row.querySelector(".signal-vis-track__tick")).toHaveAttribute("x1", "80%");
+    expect(rows[0].querySelector(".signal-vis-track__fill")).toHaveAttribute("width", "87.5%");
+    expect(rows[2].querySelector(".signal-vis-track__fill")).toBeNull();
+    expect(bars).not.toHaveTextContent("%");
+    // The reading notes are one click away, not printed under the table.
+    expect(screen.getByText(/Disagreement means the submitted points are further apart/)).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "How to read this table" }));
+    expect(screen.getByText(/Disagreement means the submitted points are further apart/)).toBeVisible();
+  });
+
   it("opens a changed level's reason from its cell", async () => {
     renderPage();
     const cell = (await screen.findAllByRole("button", { name: /changed from the suggestion/ }))[0];

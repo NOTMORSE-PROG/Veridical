@@ -11,6 +11,8 @@ import { Button } from "../ui/Button";
 import { Disclosure } from "../ui/Disclosure";
 import { SignalIcon, type SignalIconName } from "../ui/icons";
 import { StatusChip } from "../ui/StatusChip";
+import { IconChip, SetupIcon } from "../ui/SetupVisuals";
+import { rowChip } from "./panelVisuals";
 import { PANEL_REASON_MAX_CHARS } from "../config/ui";
 import { points } from "./panelWords";
 import { SHEET_COPY } from "./panelWords";
@@ -119,6 +121,7 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
     : undefined;
   const levels = [...entry.levels].sort((a, b) => b.points - a.points);
   const showReason = state === "changing" || (state === "changed" && editable);
+  const chip = rowChip(state);
 
   return (
     <article id={`sheet-row-${entry.criterion_id}`} tabIndex={-1} className="signal-sheet-row" aria-labelledby={`${ids}-title`}
@@ -128,7 +131,12 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
         <h4 id={`${ids}-title`} className="signal-sheet-row__title">
           <span className="signal-visually-hidden">Criterion {number}: </span>{entry.text}
         </h4>
-        <StatusChip tone="neutral" icon={presentation ? "panel" : "sheets"}>{presentation ? "Presentation" : "Paper"}</StatusChip>
+        <span className="signal-vis-chips">
+          <StatusChip tone="neutral" icon={presentation ? "panel" : "sheets"}>{presentation ? "Presentation" : "Paper"}</StatusChip>
+          {/* Where the row stands, readable while scrolling: only a level the
+              panelist chose or kept is ever marked confirmed. */}
+          <IconChip icon={chip.icon} tone={chip.tone}>{chip.word}</IconChip>
+        </span>
       </header>
       {presentation ? <p>Score this from the defense. No suggestion is given.</p>
         : hasSuggestion || unsure ? <AiSuggestionPanel entry={entry} onOpenEvidence={onOpenEvidence} useSuggestion={useButton} />
@@ -151,7 +159,11 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
                     }} />
                   <span className="signal-level-option__points">{points(level.points)}</span>
                   <span className="signal-level-option__name">{level.name}</span>
-                  {suggested && <span className="signal-level-option__suggested">{unsure ? SHEET_COPY.unsureOptionTag : "Suggested"}</span>}
+                  {suggested && (
+                    <span className="signal-level-option__suggested signal-vis-option-mark" data-unsure={unsure ? "true" : undefined}>
+                      <SetupIcon name={unsure ? "warning" : "target"} size={14} />{unsure ? SHEET_COPY.unsureOptionTag : "Suggested"}
+                    </span>
+                  )}
                   {checked && <SignalIcon name="check" size={16} />}
                   {level.descriptor && <span className="signal-level-option__descriptor">{level.descriptor}</span>}
                 </label>

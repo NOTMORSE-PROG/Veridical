@@ -24,7 +24,10 @@ import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
-import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, isUnsureProposal, submittedCount, totalFor, UNSURE_COLUMN_NOTE } from "./comparisonView";
+import { Disclosure } from "../ui/Disclosure";
+import { Avatar, PassMarkTrack } from "../ui/SetupVisuals";
+import { ratingOutOf100 } from "./panelVisuals";
+import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, isUnsureProposal, passBars, submittedCount, totalFor, UNSURE_COLUMN_NOTE, UNSURE_COLUMN_SHORT } from "./comparisonView";
 import { passMarkText } from "../rubric/rubricFacts";
 import { points, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
 import { usePanelComparison, useReopenSheet } from "./usePanel";
@@ -138,12 +141,16 @@ export function PanelComparisonPage() {
           <span>Show only where panelists disagree</span>
         </label>
       </div>
+      {section && <PassMarkBars section={section} columns={columns} />}
       {section && <ComparisonTable section={section} criteria={criteria} columns={columns} onReopen={setReopening} />}
-      <div className="signal-copy-flow signal-field-hint">
-        <p><SignalIcon name="pencil" size={16} /> Changed from the suggestion. Select the cell to read the reason.</p>
-        {counts && <p>The mean uses submitted sheets only ({counts.submitted} of {counts.onPanel}). A sheet of someone no longer on the panel is listed but left out of every mean.</p>}
-        <p>Disagreement means the submitted points are further apart than the review rule allows for that criterion.</p>
-      </div>
+      <Disclosure summary="How to read this table">
+        <div className="signal-copy-flow signal-field-hint">
+          {criteria.some(isUnsureProposal) && <p>{UNSURE_COLUMN_NOTE}</p>}
+          <p><SignalIcon name="pencil" size={16} /> Changed from the suggestion. Select the cell to read the reason.</p>
+          {counts && <p>The mean uses submitted sheets only ({counts.submitted} of {counts.onPanel}). A sheet of someone no longer on the panel is listed but left out of every mean.</p>}
+          <p>Disagreement means the submitted points are further apart than the review rule allows for that criterion.</p>
+        </div>
+      </Disclosure>
       {reopening && (
         <ReopenDialog checkRunId={id} panelist={reopening} onClose={() => setReopening(null)}
           onDone={() => { setStatus(`${reopening.display_name}'s score sheet was reopened.`); setReopening(null); }} />
@@ -162,7 +169,7 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
   const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
   return (
     <Panel flush title={section.title} headingLevel={2}>
-      {criteria.some(isUnsureProposal) && <p className="signal-field-hint signal-comparison-note">{UNSURE_COLUMN_NOTE}</p>}
+      {criteria.some(isUnsureProposal) && <p className="signal-field-hint signal-comparison-note">{UNSURE_COLUMN_SHORT}</p>}
       <div className="signal-points-table__scroll signal-comparison-scroll" role="region" aria-label="Panel comparison table" tabIndex={0}>
         <table className="signal-points-table signal-comparison-table">
           <caption className="signal-visually-hidden">Panel comparison for {section.title}</caption>
@@ -284,6 +291,30 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
           </tfoot>
         </table>
       </div>
+    </Panel>
+  );
+}
+
+/** Each sheet's points and the panel mean on the scale of 100, beside the
+ * rubric's pass mark, so who is above and below it is seen before the table
+ * is read. Every bar's numbers are printed beside it. */
+function PassMarkBars({ section, columns }: { section: ComparisonSectionOut; columns: ComparisonPanelistOut[] }) {
+  const bars = passBars(section, columns);
+  const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
+  return (
+    <Panel title="Points against the pass mark" headingLevel={2} count={<span className="signal-field-hint">{passMarkText(section.pass_mark, section.max_points)}</span>}>
+      <ul className="signal-vis-pass-bars signal-vis-list">
+        {bars.map((bar, index) => (
+          <li key={bar.key} className="signal-vis-pass-bars__row">
+            <span className="signal-vis-person">
+              {index < columns.length ? <Avatar initials={initials[index]} /> : <span className="signal-vis-avatar signal-vis-avatar--more" aria-hidden="true">M</span>}
+              <strong>{bar.name}</strong>
+            </span>
+            <PassMarkTrack size="sm" passMark={section.pass_mark}
+              value={bar.points === null ? undefined : ratingOutOf100(bar.points, bar.maxPoints)} text={bar.text} />
+          </li>
+        ))}
+      </ul>
     </Panel>
   );
 }

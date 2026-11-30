@@ -272,6 +272,33 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(await screen.findByRole("tab", { name: "Comments, 1 comment" })).toBeInTheDocument();
   });
 
+  it("draws the sheet's progress, each row's state and the pass mark, with the same facts in words", async () => {
+    const unsure = entry(2, { ai_level_name: "Developing", ai_points: 2, ai_confidence: "unsure", level_name: null, points: null, ai_snapshot: { reasoning: "r", evidence: [], confidence: "unsure" } });
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true }), unsure, entry(4), PRESENTATION]) });
+    // Progress: one confirmed, one suggestion waiting, two empty rows.
+    const progress = await screen.findByRole("group", { name: "1 of 4 criteria confirmed" });
+    expect(progress).toHaveTextContent(/1 confirmed.*1 to confirm.*2 empty/);
+    // A row is marked confirmed only where the panelist confirmed it.
+    const chipOf = (id: number) => (document.getElementById(`sheet-row-${id}`) as HTMLElement).querySelector(".signal-sheet-row__head")!.textContent;
+    expect(chipOf(1)).toContain("Confirmed");
+    expect(chipOf(4)).toContain("To confirm");
+    expect(chipOf(4)).not.toContain("Confirmed");
+    expect(chipOf(2)).toContain("Not scored");
+    expect(chipOf(3)).toContain("Not scored");
+    // The suggested level is marked on its option; an unsure one says so.
+    const sure = document.getElementById("sheet-row-4") as HTMLElement;
+    expect(within(within(sure).getByRole("radio", { name: /Proficient/ }).closest("label") as HTMLElement).getByText("Suggested")).toBeInTheDocument();
+    const notSure = document.getElementById("sheet-row-2") as HTMLElement;
+    expect(within(within(notSure).getByRole("radio", { name: /Developing/ }).closest("label") as HTMLElement).getByText("Not sure")).toBeInTheDocument();
+    for (const radio of within(notSure).getAllByRole("radio")) expect(radio).not.toBeChecked();
+    // The section's own confirmed points are filled against the pass mark tick: 3 of 16.
+    const points = document.querySelector(".signal-score-sheet__points") as HTMLElement;
+    expect(points.querySelector(".signal-vis-track__tick")).toHaveAttribute("x1", "75%");
+    expect(points.querySelector(".signal-vis-track__fill")).toHaveAttribute("width", "18.75%");
+    expect(within(points).getByText("Pass mark: 75 out of 100 (12 of 16 points)")).toBeInTheDocument();
+    expect(points.textContent).not.toContain("%");
+  });
+
   it("says when the sheet is not the panelist's to open", async () => {
     renderSheet({ "/panel/check-runs/5/sheet": apiError(404, "not_found", "This check could not be found, or it is not assigned to your panel.") });
     expect(await screen.findByText(/This score sheet is not part of your access/)).toBeInTheDocument();

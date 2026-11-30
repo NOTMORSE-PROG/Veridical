@@ -37,6 +37,8 @@ export function isChanged(criterion: ComparisonCriterionOut, entry: ComparisonEn
 
 export const UNSURE_PROPOSAL_NOTE = "system not sure";
 export const UNSURE_COLUMN_NOTE = "Not sure: the system left this criterion for a person. Its level is shown for reference and was not pre-filled on the score sheets.";
+/** The same note in one line, for the table's own surface. */
+export const UNSURE_COLUMN_SHORT = "Not sure: shown for reference, never pre-filled on a score sheet";
 
 /** The AI suggestion cell: the level and points, marked when the system was
  * not sure about it. `points` joins like the cell it sits in. */
@@ -65,6 +67,53 @@ export function dotStripLevels(criterion: ComparisonCriterionOut, panelists: rea
   }
   if (criterion.ai_proposal) seen.set(criterion.ai_proposal.level_name, criterion.ai_proposal.points);
   return [...seen.entries()].sort((a, b) => a[1] - b[1]).map(([name]) => name);
+}
+
+export interface PassBar {
+  key: string;
+  name: string;
+  // Null while the sheet is not submitted, or the mean waits for sheets.
+  points: number | null;
+  maxPoints: number;
+  // The server's own comparison with the pass mark; null while not known.
+  met: boolean | null;
+  // "6 of 12 points, below the pass mark": the bar in words.
+  text: string;
+}
+
+function passBarText(pointsValue: number | null, maxPoints: number, met: boolean | null, waiting: string): string {
+  if (pointsValue === null) return waiting;
+  const result = met === null ? "" : met ? ", pass mark met" : ", below the pass mark";
+  return `${points(pointsValue)} of ${points(maxPoints)} points${result}`;
+}
+
+/** One bar per panelist column and one for the panel mean, each a section's
+ * points against its pass mark. Whether a total meets the pass mark is the
+ * server's answer, never worked out again here. */
+export function passBars(section: ComparisonSectionOut, panelists: readonly ComparisonPanelistOut[]): PassBar[] {
+  const bars: PassBar[] = panelists.map((panelist, index) => {
+    const total = isIn(panelist) ? totalFor(section, panelist) : null;
+    const met = total?.meets_pass_mark ?? null;
+    return {
+      key: `column-${index}`,
+      name: panelist.on_panel ? panelist.display_name : `${panelist.display_name} (no longer on the panel)`,
+      points: total ? total.total_points : null,
+      maxPoints: total?.max_points ?? section.max_points,
+      met,
+      text: passBarText(total ? total.total_points : null, total?.max_points ?? section.max_points, met, "Not in yet"),
+    };
+  });
+  bars.push({
+    key: "mean",
+    name: "Panel mean",
+    points: section.panel_mean_total,
+    maxPoints: section.max_points,
+    met: section.meets_pass_mark_by_panel_mean,
+    // The mean is met or below only once every sheet is in.
+    text: `${passBarText(section.panel_mean_total, section.max_points, section.meets_pass_mark_by_panel_mean, "Waiting for a submitted sheet")}${
+      section.panel_mean_total !== null && section.meets_pass_mark_by_panel_mean === null ? ", waiting for every sheet" : ""}`,
+  });
+  return bars;
 }
 
 export function submittedCount(comparison: PanelComparisonOut): { submitted: number; onPanel: number } {
