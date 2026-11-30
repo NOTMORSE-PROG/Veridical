@@ -341,7 +341,10 @@ describe("DashboardPage", () => {
       : MANUSCRIPTS_PAGE);
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=checking" });
     const complete = await screen.findByRole("button", { name: /Complete27 manuscripts/ });
-    expect(complete).toHaveTextContent("Latest check finished. Instructor decision recorded.");
+    // What each queue holds is one click away, not printed on every tab.
+    expect(complete).not.toHaveTextContent("Latest check finished");
+    fireEvent.click(screen.getByRole("button", { name: "What each queue holds" }));
+    expect(screen.getByText("Latest check finished. Instructor decision recorded.")).toBeVisible();
     fireEvent.click(complete);
     expect(await screen.findByText("Page 1 of 2")).toBeVisible();
     expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Complete: Page 1 of 2. 27 manuscripts.");
@@ -761,9 +764,9 @@ describe("DashboardPage", () => {
       "/report/7/document?view=decision&pane=review",
     );
     expect(screen.getByRole("button", { name: /Needs you1 manuscript/ })).toBeInTheDocument();
-    expect(screen.getByText("2").closest(".signal-record__assessment")).toHaveTextContent(
-      "2 criterion tasks need you",
-    );
+    // The count is a chip: short words to look at, the full phrase to hear.
+    expect(screen.getByText("2 need you")).toBeVisible();
+    expect(screen.getByText("2 criterion tasks need you").closest(".signal-record__assessment")).not.toBeNull();
     // BUG-211: reads STATS.ready_to_decide_count (1) directly -- the old
     // `manuscripts_checked - needs_review_count - decided_count` formula
     // would have shown "2 manuscripts" here instead (3 - 0 - 1).
@@ -774,6 +777,47 @@ describe("DashboardPage", () => {
     // no count at all -- now reads STATS.checking_count directly.
     expect(screen.getByRole("button", { name: /In progress3 manuscripts/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Not checked4 manuscripts/ })).toBeInTheDocument();
+  });
+
+  it("draws each row's place in the six steps and the rubrics its check applied", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/auth/me": { id: 1, email: "a@b.com", display_name: "Demo Instructor" },
+      "/rubric-families": ACTIVE_FAMILY,
+      "/stats": STATS,
+      "/manuscripts": MANUSCRIPTS_PAGE,
+    }));
+    renderWithProviders(<DashboardPage />);
+    const record = (await screen.findByRole("heading", { name: "G-11" })).closest("li") as HTMLElement;
+    // Criteria still wait, so the position is known without the panel.
+    expect(within(record).getByText("Step 4 of 6: Review")).toBeVisible();
+    expect(within(within(record).getByRole("list", { name: "Rubric of the finished check" })).getByRole("listitem")).toHaveTextContent("TIP Rubric");
+  });
+
+  it("draws no stepper for a reviewed row until the panel is known, then places it by the sheets", async () => {
+    const reviewed = { ...MANUSCRIPTS_PAGE, items: [{ ...MANUSCRIPTS_PAGE.items[0], escalations_awaiting_review: 0 }] };
+    const handlers: Record<string, unknown> = {
+      "/auth/me": { id: 1, email: "a@b.com", display_name: "Demo Instructor" },
+      "/rubric-families": ACTIVE_FAMILY,
+      "/stats": STATS,
+      "/manuscripts": reviewed,
+    };
+    vi.stubGlobal("fetch", stubFetchByPath(handlers));
+    const first = renderWithProviders(<DashboardPage />);
+    const record = (await screen.findByRole("heading", { name: "G-11" })).closest("li") as HTMLElement;
+    expect(within(record).queryByText(/^Step \d of 6/)).not.toBeInTheDocument();
+    expect(within(record).getByText("Check complete")).toBeVisible();
+    first.unmount();
+
+    vi.stubGlobal("fetch", stubFetchByPath({
+      ...handlers,
+      "/panel-overview": { total: 1, page: 1, page_size: 50, items: [{
+        group_id: 4, group_name: "G-11",
+        panelists: [{ panelist_id: 1, display_name: "Dr. Lorna Reyes", deactivated_at: null }, { panelist_id: 2, display_name: "Prof. Ana Cruz", deactivated_at: null }],
+        latest_check: { check_run_id: 7, finished_at: null, sheets: [{ panelist_id: 1, state: "submitted" }] },
+      }] },
+    }));
+    renderWithProviders(<DashboardPage />);
+    expect(await screen.findByText("Step 5 of 6: Panel")).toBeVisible();
   });
 
   it("V-081: exposes the unchecked queue with an account-wide count and explicitly scoped search", async () => {
@@ -790,7 +834,7 @@ describe("DashboardPage", () => {
     expect(await screen.findByRole("heading", { name: "No matches in Not checked" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Not checked4 manuscripts/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Search group or file in this queue")).toHaveValue("missing");
-    expect(screen.getByText("Only manuscripts in Not checked are searched. Change queues to find other uploads.")).toBeInTheDocument();
+    expect(screen.getByText("Searches Not checked only")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
       const url = new URL(input.toString(), "http://localhost");
       return url.pathname === "/manuscripts" && url.searchParams.get("status") === "not_checked"

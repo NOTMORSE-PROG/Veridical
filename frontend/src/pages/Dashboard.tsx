@@ -3,7 +3,7 @@
 // still needs the instructor, and one honest next action.
 import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import type { ManuscriptListItem } from "../api/types";
+import type { ManuscriptListItem, RubricListItem } from "../api/types";
 import { GroupProposalDialog } from "../check/GroupProposalDialog";
 import { NewCheckModal } from "../check/NewCheck";
 import { UploadManuscriptModal } from "../check/UploadManuscriptModal";
@@ -28,7 +28,13 @@ import { useRubricFamilies } from "../rubric/useRubric";
 import { ActionLink, TrailingChevronIcon } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
+import { Disclosure } from "../ui/Disclosure";
 import { ProcessStatus } from "../ui/ProcessStatus";
+import { ProcessStepper } from "../ui/ProcessStepper";
+import { IconChip } from "../ui/SetupVisuals";
+import { appliedRubricNames, panelFactsForCheck, queueSteps } from "../dashboard/queueRow";
+import type { ProcessFacts } from "../domain/processSteps";
+import { usePanelOverview } from "../panel/usePanel";
 import { ReadinessBand } from "../ui/ReadinessBand";
 import { isPagePastEnd } from "../api/fieldRefusal";
 import { PAGE_PAST_END_COPY } from "../domain/pagePastEnd";
@@ -215,12 +221,19 @@ function RecordPrimaryAction({
 
 function WorkQueueRecord({
   row,
+  rubricConfirmed,
+  families,
+  panel,
   onStartCheck,
   onRerun,
   onSetGroup,
   onUploadReplacement,
 }: {
   row: ManuscriptListItem;
+  // What the row's stepper and rubric chips are drawn from.
+  rubricConfirmed: boolean;
+  families: readonly RubricListItem[] | undefined;
+  panel: ProcessFacts["panel"];
   onStartCheck: (id: number) => void;
   onRerun: (id: number) => void;
   onSetGroup: (id: number) => void;
@@ -239,8 +252,12 @@ function WorkQueueRecord({
       ? FAILURE_COPY[row.ingest_failure_reason]
       : "This file could not be prepared. A specific reason was not recorded.");
 
+  const steps = queueSteps(row, { rubricConfirmed, panel });
+  const rubricNames = appliedRubricNames(row, families);
+  const waiting = row.escalations_awaiting_review;
+
   return (
-    <li className="signal-record">
+    <li className="signal-record signal-vis-record">
       <div className="signal-record__identity">
         <h3>{identity.primary}</h3>
         {identity.secondary && <p title={identity.secondary}>{identity.secondary}</p>}
@@ -248,26 +265,37 @@ function WorkQueueRecord({
           <div><dt>Program</dt><dd>{row.program ?? "Not set"}</dd></div>
           <div><dt>Uploaded</dt><dd>{formatActivity(row.created_at)}</dd></div>
         </dl>
+        {rubricNames.length > 0 && (
+          <ul className="signal-vis-chips signal-vis-list" aria-label={rubricNames.length === 1 ? "Rubric of the finished check" : "Rubrics of the finished check"}>
+            {rubricNames.map((name) => <li key={name}><IconChip icon="rubric">{name}</IconChip></li>)}
+          </ul>
+        )}
       </div>
       <div className="signal-record__state">
         <span className="signal-record__label">Process</span>
+        {steps && <ProcessStepper steps={steps} density="compact" />}
         <ProcessStatus status={recordProcess(row)} />
         {row.ingest_status === "failed" && <p>{failureCopy}</p>}
-        {row.purged_at && <p>Stored file deleted. Upload this manuscript again to start a new check. Existing reports, decisions and history are kept.</p>}
+        {row.purged_at && (
+          <Disclosure summary="Stored file deleted" summaryLabel={`Stored file deleted: ${identity.primary}`}>
+            <p>Upload this manuscript again to start a new check. Existing reports, decisions and history are kept.</p>
+          </Disclosure>
+        )}
       </div>
       <div className="signal-record__assessment">
         <span className="signal-record__label">System readiness</span>
         {row.latest_readiness
           ? <ReadinessBand status={row.latest_readiness} />
           : <span className="signal-record__not-available">Not available yet</span>}
-        {row.escalations_awaiting_review > 0 && (
-          <p>
-            <strong>{row.escalations_awaiting_review}</strong>{" "}
-            {row.latest_decision
-              ? `${row.escalations_awaiting_review === 1 ? "criterion was" : "criteria were"} unresolved when this decision was recorded.`
-              : `${row.escalations_awaiting_review === 1 ? "criterion task needs" : "criterion tasks need"} you`}
-          </p>
-        )}
+        {waiting > 0 && (row.latest_decision ? (
+          <IconChip icon="clock" label={`${waiting} ${waiting === 1 ? "criterion was" : "criteria were"} unresolved when this decision was recorded`}>
+            {waiting} unresolved at decision
+          </IconChip>
+        ) : (
+          <IconChip icon="eye" tone="info" label={`${waiting} ${waiting === 1 ? "criterion task needs" : "criterion tasks need"} you`}>
+            {waiting} {waiting === 1 ? "needs" : "need"} you
+          </IconChip>
+        ))}
         {row.latest_decision && (
           <p>Instructor decision: <strong>{DECISION_LABEL[row.latest_decision]}</strong></p>
         )}
@@ -393,6 +421,9 @@ function ReviewDesk({
   }, [queueAction, currentPath, location.key, fetchStatus]);
   const { data: stats, isError: statsError } = useDashboardStats();
   const { data: programs } = usePrograms();
+  // Read once for the whole list: each row's stepper and rubric chips.
+  const families = useRubricFamilies();
+  const panelOverview = usePanelOverview();
 
   function update(next: Record<string, string | undefined>, replace = false, paging = false) {
     if (!paging) setQueueAction(undefined);
@@ -475,21 +506,19 @@ function ReviewDesk({
               statsError={statsError}
               matching={matching}
             />
-            <small>{item.description}</small>
           </button>
         ))}
       </nav>
-
-      {queue === "not_checked" && (
-        <Alert title="Check queue" tone="info">
-          These manuscripts are prepared and have not been checked yet.
-        </Alert>
-      )}
+      {/* The tab names carry the queues; what each one holds is one click away. */}
+      <Disclosure summary="What each queue holds" className="signal-vis-queue-help">
+        <dl className="signal-vis-definitions">
+          {QUEUES.map((item) => <div key={item.id}><dt>{item.label}</dt><dd>{item.description}</dd></div>)}
+        </dl>
+      </Disclosure>
 
       <section className="signal-desk" aria-labelledby="desk-heading">
         <div className="signal-desk__heading">
           <div>
-            <p className="signal-eyebrow">Current queue</p>
             <h2 id="desk-heading" ref={queueHeading} tabIndex={-1}>{queueTitle}</h2>
           </div>
           <p role="status" aria-live="polite" aria-atomic="true" aria-busy={loading}>
@@ -552,7 +581,7 @@ function ReviewDesk({
             </Button>
           )}
           <p id="review-desk-search-help" className="signal-filter-help">
-            Only manuscripts in {queueTitle} are searched. Change queues to find other uploads.
+            Searches {queueTitle} only
           </p>
         </div>
 
@@ -608,6 +637,9 @@ function ReviewDesk({
               <WorkQueueRecord
                 key={row.id}
                 row={row}
+                rubricConfirmed={(families.data ?? []).some((family) => family.is_active)}
+                families={families.data}
+                panel={panelFactsForCheck(panelOverview.data?.items, row.latest_done_check_run_id)}
                 onStartCheck={onStartCheck}
                 onRerun={onRerun}
                 onSetGroup={onSetGroup}
