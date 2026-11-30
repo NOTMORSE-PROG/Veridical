@@ -167,6 +167,17 @@ describe("Student Outcomes roll-up", () => {
 
   it("shows each outcome's points with the payload's labels, contributing rubrics, and every note", () => {
     renderWithProviders(<OutcomeRollup report={report({ so_tags_refreshed_note: "The Student Outcome tags of this check were refreshed on Nov 28, after the final decision was recorded." })} />);
+    // First the bars: one per outcome, hatched while the points are only suggested.
+    const bars = screen.getByRole("list", { name: "Student Outcomes, BSIT outcomes" });
+    expect(within(bars).getByText("SO1")).toBeVisible();
+    expect(within(bars).getByText("Suggested 21 of 28 points")).toBeVisible();
+    expect(within(bars).getByTestId("points-bar")).toHaveAttribute("data-basis", "suggested");
+    expect(within(bars).getByTestId("points-bar").querySelector("[data-part='fill']")).toHaveAttribute("width", "75%");
+    // An outcome carries no pass mark, so no tick is drawn.
+    expect(within(bars).getByTestId("points-bar").querySelector("[data-part='tick']")).toBeNull();
+    // The table keeps every number and is one click away.
+    expect(screen.queryByRole("table", { name: "BSIT outcomes" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View as table" }));
     const table = screen.getByRole("table", { name: "BSIT outcomes" });
     expect(within(table).getByRole("columnheader", { name: "Share of possible points" })).toBeVisible();
     expect(within(table).getByText("Suggested 21 of 28")).toBeVisible();
@@ -175,6 +186,9 @@ describe("Student Outcomes roll-up", () => {
     expect(within(table).getByText("4 criteria tagged, 3 with levels: 1 confirmed, 2 proposed")).toBeVisible();
     expect(within(table).getByText("Suggested points from automatic grades")).toBeVisible();
     expect(within(table).getByText("SO Research (reported only)")).toBeVisible();
+    // The notes that qualify the bars are counted on their toggle and open in place.
+    expect(screen.getByText(OUTCOME.reported_only_note!)).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Notes on these points (4)" }));
     expect(screen.getByText(OUTCOME.reported_only_note!)).toBeVisible();
     expect(screen.getByText(/SO1 \(BSIT outcomes\): 5 presentation points are scored by the panel/)).toBeVisible();
     expect(screen.getByText("2 criteria have no outcome tag and are not counted here.")).toBeVisible();

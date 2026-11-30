@@ -103,6 +103,12 @@ const FLAG: FlagSummaryOut = {
   problem_kind: "numeric_mismatch",
 };
 
+// The summary strip counts findings by severity too, so a severity word is
+// looked for inside the findings list itself.
+function findingsSection() {
+  return screen.getByRole("region", { name: "Integrity signals" });
+}
+
 function stubReport(report: ReportOut = BASE_REPORT, escalated: EscalatedItemOut[] = [], flags: FlagSummaryOut[] = []) {
   vi.stubGlobal("fetch", stubFetchByPath({
     "/check-runs/5/report": report,
@@ -569,7 +575,7 @@ describe("SignalReportPage", () => {
     expect(rerunLink.textContent?.trim()).toBe("Run again");
     expect(rerunLink.getAttribute("aria-label")?.toLowerCase().startsWith("run again")).toBe(true);
     fireEvent.click(screen.getByRole("tab", { name: /^Integrity findings/ }));
-    expect(screen.getByText("High severity")).toBeInTheDocument();
+    expect(within(findingsSection()).getByText("High severity")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review evidence" })).toHaveAttribute("href", "/flags/7");
   });
 
@@ -819,14 +825,14 @@ describe("SignalReportPage", () => {
     expect(screen.queryByRole("link", { name: /^Review evidence for Comparison lead/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Statistical checks/ }));
     expect(await screen.findByRole("button", { name: "High: 1 finding" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("High severity", { exact: true })).toBeVisible();
+    expect(within(findingsSection()).getByText("High severity", { exact: true })).toBeVisible();
     expect(screen.getByText(/Filters use recorded severity, including review leads/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Originality and reuse/ }));
     expect(await screen.findByRole("link", { name: /^Review evidence for Comparison lead 1 of 1\. Record #2\./ })).toBeVisible();
     expect(screen.getByText("L1")).toBeVisible();
     expect(screen.getByText("Record #2")).toBeVisible();
 expect(screen.getByText("Not scored. It does not affect readiness or the final decision.")).toBeVisible();
-    expect(screen.queryByText("High severity", { exact: true })).not.toBeInTheDocument();
+    expect(within(findingsSection()).queryByText("High severity", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open high-severity findings counted for readiness: 1\./ })).toHaveTextContent("1");
     expect(screen.queryByText(/makes a report Not Ready by itself/)).not.toBeInTheDocument();
   });
@@ -834,7 +840,7 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
   it.each([true, undefined])("retains recorded severity unless non-scoring is explicit (%s)", async (affects_readiness) => {
     stubReport({ ...BASE_REPORT, unresolved_high_flag_count: 1 }, [], [{ ...FLAG, affects_readiness }]);
     renderWithProviders(<SignalReportPage />, { route: "/report/5?review_step=findings&module=internal_agreement", path: "/report/:checkRunId" });
-    expect(await screen.findByText("High severity", { exact: true })).toBeInTheDocument();
+    expect(await within(await screen.findByRole("region", { name: "Integrity signals" })).findByText("High severity", { exact: true })).toBeInTheDocument();
     expect(screen.queryByText("Review lead: not scored")).not.toBeInTheDocument();
   });
 
@@ -1334,7 +1340,10 @@ describe("readiness report review fixes", () => {
     stubReport({ ...BASE_REPORT, pending_review_count: 1, results: [...BASE_REPORT.results,
       { ...BASE_REPORT.results[0], criterion_id: 2, text: "Waiting criterion", outcome: "escalated" as const, score: null }] }, [ESCALATED]);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    expect(await screen.findByText("No grade has been accepted yet. Grade it in the Criteria tab of the review.")).toBeInTheDocument();
+    // The card says it is waiting and its one action opens that criterion in the Criteria tab.
+    const grade = await screen.findByRole("link", { name: "Grade this criterion: Waiting criterion" });
+    expect(grade).toHaveAttribute("href", "/report/5/document?view=decision&step=criteria&pane=review&criterion=2");
+    expect(within(grade.closest("li")!).getByText("Waiting for your judgment")).toBeVisible();
     expect(screen.queryByText(/in step 1/i)).not.toBeInTheDocument();
   });
 });
@@ -1363,6 +1372,9 @@ describe("rubric sections on the report (V-108)", () => {
     stubReport(SECTIONS_REPORT);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
     const hero = (await screen.findByRole("heading", { name: "Ready" })).closest("section")!;
+    // Which rubrics the band rests on is one click away, beside the band.
+    expect(within(hero).getByText(/The readiness band is based on: T.I.P. Capstone Rubric/)).not.toBeVisible();
+    fireEvent.click(within(hero).getByRole("button", { name: "What this band is based on" }));
     expect(within(hero).getByText(/The readiness band is based on: T.I.P. Capstone Rubric/)).toBeVisible();
     expect(within(hero).queryByText(/43 of 50/)).not.toBeInTheDocument();
     const points = screen.getByRole("region", { name: "Rubric points" });
@@ -1395,6 +1407,46 @@ describe("rubric sections on the report (V-108)", () => {
     expect(await screen.findByText("SO Research: Manuscript contains an abstract")).toBeVisible();
     const records = screen.getAllByRole("heading", { name: "Manuscript contains an abstract", level: 3 });
     expect(records.map((heading) => heading.previousElementSibling?.textContent)).toEqual(["T.I.P. Capstone Rubric", "SO Research"]);
+  });
+
+  it("draws the summary strip from the report: criteria as one bar, findings by severity, sheets in and the decision", async () => {
+    stubReport({ ...SECTIONS_REPORT, status: "needs_review", pending_review_count: 1, n_criteria_confirmed: 0, n_criteria_proposed: 1,
+      panel_summary: { assigned: 3, submitted: 2, drafts: 1, sections: [] } }, [], [FLAG, { ...FLAG, id: 8, severity: "low", evidence_excerpt: "Another passage." }]);
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const summary = (await screen.findByRole("heading", { name: "Needs Review" })).closest("section")!;
+    // The band is a named band with its icon; no figure stands in for it.
+    expect(summary.querySelector(".signal-rv-band svg")).not.toBeNull();
+    const criteria = within(summary).getByText("Criteria").closest("div")!;
+    expect(within(criteria).getByText("1 criterion: 0 confirmed, 1 proposed, 0 not graded. 1 waiting for you.")).toBeInTheDocument();
+    expect(criteria.querySelectorAll(".signal-chart-segment")).toHaveLength(1);
+    expect(criteria.querySelector(".signal-chart-segment--c")).not.toBeNull();
+    expect(criteria).toHaveTextContent("1 waiting for you");
+    const findings = within(summary).getByText("Open findings").closest("div")!;
+    await waitFor(() => expect(within(findings).getByText("High severity").closest(".signal-severity-band")).toHaveTextContent("High severity1"));
+    expect(within(findings).getByText("Medium severity").closest(".signal-severity-band")).toHaveTextContent("Medium severity0");
+    expect(within(findings).getByText("Low severity").closest(".signal-severity-band")).toHaveTextContent("Low severity1");
+    const sheets = within(summary).getByText("Panel score sheets").closest("div")!;
+    expect(sheets.querySelector(".signal-chart-legend")).toHaveTextContent(/submitted.*in draft.*not started/);
+    expect(within(within(summary).getByText("Instructor decision").closest("div")!).getByText("Not recorded")).toBeVisible();
+    expect(summary).not.toHaveTextContent("%");
+  });
+
+  it("shows each rubric's points as a bar with the pass-mark tick, hatched while only suggested", async () => {
+    stubReport(SECTIONS_REPORT);
+    renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
+    const points = await screen.findByRole("region", { name: "Rubric points" });
+    const [recorded, suggested] = within(points).getAllByTestId("points-bar");
+    expect(recorded).toHaveAttribute("data-basis", "recorded");
+    expect(recorded.querySelector("[data-part='fill']")).toHaveAttribute("width", "86%");
+    expect(recorded.querySelector("[data-part='tick']")).toHaveAttribute("x1", "80%");
+    expect(suggested).toHaveAttribute("data-basis", "suggested");
+    expect(suggested.querySelector("[data-part='fill']")).toHaveAttribute("width", "58.333%");
+    // The numbers stay beside each bar, and each rubric's role is a chip.
+    expect(within(points).getByText("Pass mark: 80 out of 100 (40 of 50 points)")).toBeVisible();
+    expect(within(points).getByText("Suggested 21 of 36 points")).toBeVisible();
+    expect(within(points).getByText("Counts toward readiness")).toBeVisible();
+    expect(within(points).getByText("Reported only")).toBeVisible();
+    expect(points).not.toHaveTextContent("%");
   });
 
   it("shows no rubric panel or explanation for a report recorded before them", async () => {
