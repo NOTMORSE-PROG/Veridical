@@ -124,7 +124,7 @@ describe("ManageRubricPage", () => {
     expect(await screen.findByText("V2.pdf")).toBeInTheDocument();
     expect(screen.getByText("Version 1")).toBeInTheDocument();
     expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
-    const versionCells = screen.getAllByText(/^v[12]$/);
+    const versionCells = within(screen.getByRole("region", { name: "Version history" })).getAllByText(/^v[12]$/);
     expect(versionCells.map((el) => el.textContent)).toEqual(["v2", "v1"]);
     expect(screen.getByText("3 pinned reports")).toBeInTheDocument();
   });
@@ -495,8 +495,11 @@ describe("rubric kind and pass mark (V-108)", () => {
     stubDetail();
     renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
     const list = await screen.findByRole("region", { name: "Your rubrics" });
-    expect(await within(list).findByText("General · Pass mark: 80 out of 100 (3.2 of 4 points), the default")).toBeVisible();
-    expect(await within(list).findByText("Student outcome · Pass mark: 70 out of 100 (2.8 of 4 points)")).toBeVisible();
+    // Each card carries the kind as a chip and the pass mark in words beside its track.
+    expect(await within(list).findByText("Pass mark: 80 out of 100 (3.2 of 4 points), the default")).toBeVisible();
+    expect(await within(list).findByText("Pass mark: 70 out of 100 (2.8 of 4 points)")).toBeVisible();
+    const cards = within(list).getAllByRole("link").map((link) => link.closest("li") as HTMLElement);
+    expect(cards.map((card) => within(card).getByText(/^(General|Student outcome)$/).textContent).sort()).toEqual(["General", "Student outcome"]);
     fireEvent.click(within(list).getByRole("button", { name: /^Student outcome/ }));
     expect(within(list).getAllByRole("link")).toHaveLength(1);
     expect(within(list).getByRole("link")).toHaveAccessibleName(/SO Rubric/);
@@ -507,7 +510,9 @@ describe("rubric kind and pass mark (V-108)", () => {
     stubDetail({}, (body) => { bodies.push(body); return new Response(JSON.stringify(rubricDetail(V1, { kind: "student_outcome", pass_mark: 75 })), { status: 200 }); });
     renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
     const kind = await screen.findByRole("group", { name: "Kind" });
-    expect(screen.getByText("Criteria", { selector: "dt" }).nextSibling).toHaveTextContent("2 criteria: 1 paper, 1 presentation");
+    for (const split of screen.getAllByRole("group", { name: "2 criteria by scope" })) {
+      expect(split).toHaveTextContent(/1 paper.*1 presentation/);
+    }
     expect(screen.getByText("1 of 2 criteria tagged")).toBeVisible();
     expect(screen.getByText("Uses the default. Pass mark: 80 out of 100 (3.2 of 4 points).")).toBeVisible();
     const save = screen.getByRole("button", { name: "Save changes" });
@@ -557,13 +562,20 @@ describe("rubric kind and pass mark (V-108)", () => {
   it("warns when the rubric has no levels with points", async () => {
     stubDetail({ criteria: [{ id: 1, type: "semantic", text: "A", evidence: null, weight: 1, position: 0, scope: "paper", levels: null, student_outcomes: [] }] });
     renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
-    expect(await screen.findByText(/This rubric has no levels with points, so it will show no points or pass mark/)).toBeVisible();
+    // A chip states it on the surface; the consequence is one click away.
+    expect(await screen.findByText("No levels with points")).toBeVisible();
+    expect(screen.getAllByRole("link", { name: "Add levels on the criteria screen" }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "What this means" }));
+    expect(screen.getByText(/This rubric has no levels with points, so it will show no points or pass mark/)).toBeVisible();
   });
 
   it("shows the lock when a check already used the version, with no way to save", async () => {
     stubDetail({ can_edit_criteria: false });
     renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
-    expect(await screen.findByText(/A check already used this version, so its kind and pass mark are fixed/)).toBeVisible();
+    // The lock is a chip; its reason opens with a click instead of a paragraph.
+    fireEvent.click(await screen.findByRole("button", { name: "Why this is locked" }));
+    expect(screen.getByText(/A check already used this version, so its kind and pass mark are fixed/)).toBeVisible();
+    expect(screen.getByText("Kind and pass mark are locked")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Pass mark")).toBeDisabled();
   });

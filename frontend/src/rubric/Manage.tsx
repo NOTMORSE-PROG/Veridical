@@ -30,9 +30,10 @@ import {
 } from "./useRubric";
 import { Disclosure } from "../ui/Disclosure";
 import { Panel } from "../ui/Panel";
-import { StatusChip } from "../ui/StatusChip";
+import { IconChip, SetupIcon } from "../ui/SetupVisuals";
 import { RubricIdentityForm } from "./RubricIdentityForm";
 import { KIND_LABEL, isRubricDetail, kindLabel, passMarkLabel } from "./rubricFacts";
+import { KindChip, RubricCardVisuals, RubricSummaryTiles, VersionStateChip, type VersionStateWord } from "./RubricVisuals";
 import { RUBRIC_TITLE_MAX_CHARS } from "../config/ui";
 import { PageHeader } from "../ui/PageHeader";
 import { formatDate } from "../domain/localDate";
@@ -81,8 +82,8 @@ function ProgramControl({ familyId, program }: { familyId: string; program: stri
 }
 
 function VersionState({ version, latest }: { version: RubricListItem; latest: number }) {
-  const label = version.is_active ? "Active" : version.version === latest ? "Draft" : "Superseded";
-  return <span className={`signal-version-state signal-version-state--${label.toLowerCase()}`}>{label}</span>;
+  const label: VersionStateWord = version.is_active ? "Active" : version.version === latest ? "Draft" : "Superseded";
+  return <VersionStateChip state={label} />;
 }
 
 type KindFilter = "all" | RubricKind;
@@ -126,16 +127,20 @@ function RubricList({ families, selectedId, details }: {
             const detail = details.get(family.id);
             const current = family.rubric_family_id === selectedId;
             return (
-              <li key={family.rubric_family_id} className={current ? "signal-rubric-list__item signal-rubric-list__item--current" : "signal-rubric-list__item"}>
+              <li key={family.rubric_family_id} className={current ? "signal-rubric-list__item signal-vis-rubric-card signal-rubric-list__item--current" : "signal-rubric-list__item signal-vis-rubric-card"}>
                 <Link to={`?family=${family.rubric_family_id}`} aria-current={current ? "true" : undefined}
                   aria-label={`${formatChoiceLabel(family, families)}${detail ? `, ${kindLabel(detail.kind)}, ${passMarkLabel(detail)}` : ""}`}>
                   <span className="signal-rubric-list__title">{family.title}</span>
                 </Link>
-                <span className="signal-rubric-list__meta">{detail ? `${kindLabel(detail.kind)} · ${passMarkLabel(detail)}` : "Kind and pass mark loading"}</span>
-                <span className="signal-rubric-list__meta">
-                  {family.criteria_count} {family.criteria_count === 1 ? "criterion" : "criteria"} · v{family.version} {family.is_active ? "Active" : "Draft"}
-                  {family.program ? ` · ${family.program}` : ""}
+                <span className="signal-vis-chips">
+                  {detail && <KindChip kind={detail.kind} />}
+                  <VersionStateChip state={family.is_active ? "Active" : "Draft"} />
+                  <span className="signal-vis-plain">v{family.version}</span>
+                  {family.program && <span className="signal-vis-plain">{family.program}</span>}
                 </span>
+                {detail
+                  ? <RubricCardVisuals rubric={detail} />
+                  : <span className="signal-rubric-list__meta">{family.criteria_count} {family.criteria_count === 1 ? "criterion" : "criteria"}. Kind and pass mark loading</span>}
               </li>
             );
           })}
@@ -337,36 +342,37 @@ export function ManageRubricPage() {
       <div className="signal-rubric-library">
       <RubricList families={families ?? []} selectedId={family.rubric_family_id} details={details} />
       <div className="signal-section-flow signal-rubric-library__detail">
-      <section className="signal-active-format" aria-labelledby="active-format-heading">
+      <section className="signal-active-format signal-vis-rubric-detail" aria-labelledby="active-format-heading">
         <div className="signal-active-format__rail" aria-hidden="true"><span /></div>
-        <div>
+        <div className="signal-vis-rubric-detail__main">
           <p className="signal-eyebrow">{activeVersion ? "Active rubric" : "Latest draft"}</p>
           <div className="signal-rubric-name">
             <h2 id="active-format-heading">{displayVersion.title}</h2>
-            <Button variant="quiet" onClick={() => setRenaming(true)} aria-label={`Rename ${displayVersion.title}`}>Rename</Button>
+            <Button variant="quiet" onClick={() => setRenaming(true)} aria-label={`Rename ${displayVersion.title}`}><SetupIcon name="pencil" />Rename</Button>
           </div>
-          <div className="signal-active-format__facts">
-            <span>Version {displayVersion.version}</span>
-            <span>{displayVersion.criteria_count} {displayVersion.criteria_count === 1 ? "criterion" : "criteria"}</span>
+          <div className="signal-active-format__facts signal-vis-chips">
+            {details.get(displayVersion.id) && <KindChip kind={details.get(displayVersion.id)!.kind} />}
             <VersionState version={displayVersion} latest={latestVersion} />
+            <span className="signal-vis-plain">Version {displayVersion.version}</span>
+            <span className="signal-vis-plain">{displayVersion.criteria_count} {displayVersion.criteria_count === 1 ? "criterion" : "criteria"}</span>
             <FormatReviewStateTag rubricId={displayVersion.id} />
-            {details.get(displayVersion.id) && <StatusChip>{kindLabel(details.get(displayVersion.id)!.kind)}</StatusChip>}
           </div>
+          <div className="signal-active-format__actions signal-vis-actions">
+            <ActionLink to={`/rubric/${displayVersion.id}/review`} variant={activeVersion ? "secondary" : "brand"}>
+              <SetupIcon name="eye" />{activeVersion ? "View criteria" : "Review and activate"}
+            </ActionLink>
+            <ActionLink to={`/rubric/${displayVersion.id}/review?source=original`} variant="secondary"><SetupIcon name="file" />View original rubric</ActionLink>
+            <Button variant="secondary" onClick={() => setUploadTarget({ familyId: family.rubric_family_id, familyLabel: formatChoiceLabel(displayVersion, families ?? []), familyTitle: displayVersion.title })}><SetupIcon name="upload" />Upload new version</Button>
+            {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}><SetupIcon name="refresh" />{RERUN_FROM_RUBRIC_COPY.action}</Button>}
+          </div>
+          {!activeVersion && <Alert title="No active version" tone="warning">Review and activate a version before starting manuscript checks.</Alert>}
+          {details.get(displayVersion.id) && <RubricSummaryTiles rubric={details.get(displayVersion.id)!} />}
           <IdentitySection rubricId={displayVersion.id} />
           <ProgramControl familyId={family.rubric_family_id} program={displayVersion.program} />
           {/* Kept out of the identity block: a check setting, not what the rubric is. */}
           <Disclosure summary="Check settings for this rubric (citation recency)" variant="boxed">
             <CitationRecencySetting familyId={family.rubric_family_id} rubricId={displayVersion.id} />
           </Disclosure>
-          {!activeVersion && <Alert title="No active version" tone="warning">Review and activate a version before starting manuscript checks.</Alert>}
-        </div>
-        <div className="signal-active-format__actions">
-          <ActionLink to={`/rubric/${displayVersion.id}/review`} variant={activeVersion ? "secondary" : "brand"}>
-            {activeVersion ? "View criteria" : "Review and activate"}
-          </ActionLink>
-          <ActionLink to={`/rubric/${displayVersion.id}/review?source=original`} variant="secondary">View original rubric</ActionLink>
-          <Button variant="secondary" onClick={() => setUploadTarget({ familyId: family.rubric_family_id, familyLabel: formatChoiceLabel(displayVersion, families ?? []), familyTitle: displayVersion.title })}>Upload new version</Button>
-          {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}>{RERUN_FROM_RUBRIC_COPY.action}</Button>}
         </div>
       </section>
 
@@ -379,8 +385,8 @@ export function ManageRubricPage() {
 
       <section className="signal-version-history" aria-labelledby="version-history-heading">
         <div className="signal-section-heading">
-          <div><p className="signal-eyebrow">Traceability</p><h2 ref={historyHeadingRef} tabIndex={-1} id="version-history-heading">Version history</h2></div>
-          <p>Newest first. Used versions cannot be rewritten.</p>
+          <div><h2 ref={historyHeadingRef} tabIndex={-1} id="version-history-heading">Version history</h2></div>
+          <p className="signal-vis-plain">Newest first</p>
         </div>
         <ol>
           {orderedVersions.map((version) => (
@@ -393,7 +399,10 @@ export function ManageRubricPage() {
               <div className="signal-version-history__facts">
                 <VersionState version={version} latest={latestVersion} />
                 <span>{version.criteria_count} criteria</span>
-                <span>{version.report_count} pinned {version.report_count === 1 ? "report" : "reports"}</span>
+                {/* A version that reports depend on cannot be rewritten: the lock says so. */}
+                {version.report_count > 0
+                  ? <IconChip icon="lock" label={`${version.report_count} pinned ${version.report_count === 1 ? "report" : "reports"}, so this version cannot be rewritten`}>{version.report_count} pinned {version.report_count === 1 ? "report" : "reports"}</IconChip>
+                  : <span>0 pinned reports</span>}
               </div>
               <div className="signal-version-history__actions">
                 <ActionLink variant="secondary" to={`/rubric/${version.id}/review`} aria-label={`${version.is_active ? "View" : "Review"} criteria for version ${version.version}`}>{version.is_active ? "View criteria" : "Review criteria"}</ActionLink>

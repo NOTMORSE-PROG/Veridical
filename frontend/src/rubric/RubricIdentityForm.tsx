@@ -7,11 +7,15 @@ import { ApiError } from "../api/client";
 import type { Rubric, RubricKind } from "../api/types";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
-import { KIND_LABEL, criteriaBreakdown, formatPoints, paperPointsPossible, passMarkError, passMarkText, taggedCount } from "./rubricFacts";
+import { Disclosure } from "../ui/Disclosure";
+import { IconChip, SegmentToggle } from "../ui/SetupVisuals";
+import { KIND_LABEL, formatPoints, paperPointsPossible, passMarkError, passMarkText } from "./rubricFacts";
 import { type CriterionEdit, useSaveCriteria } from "./useRubric";
 import { readableWeights } from "./weights";
 import { hasLevelledPaperCriterion } from "./levelRules";
 import { NO_LEVELS_TITLE, NO_LEVELS_WARNING } from "./rubricCopy";
+
+const KIND_HELP = "A student outcome rubric rolls its points up by outcome in the report, and by default is reported only when a check applies several rubrics.";
 
 
 /** The whole criteria list, unchanged, so a kind or pass mark save keeps every
@@ -114,17 +118,23 @@ function IdentityFields({ rubric, onSaved, onEdit }: { rubric: Rubric; onSaved: 
 
   return (
     <div className="signal-rubric-identity signal-group-flow">
+      {locked && (
+        <div className="signal-vis-lock">
+          <IconChip icon="lock" tone="neutral" label="Kind and pass mark are locked">Locked</IconChip>
+          <Disclosure summary="Why this is locked">
+            <p className="signal-field-hint">{locked}</p>
+          </Disclosure>
+        </div>
+      )}
       <fieldset className="signal-rubric-identity__row" disabled={Boolean(locked)}>
         <legend>Kind</legend>
-        <div className="signal-scope-choice__options">
-          {(Object.keys(KIND_LABEL) as RubricKind[]).map((value) => (
-            <label key={value}>
-              <input type="radio" name={`${base}-kind`} value={value} checked={kind === value} onChange={() => setKind(value)} />
-              <span>{KIND_LABEL[value]}</span>
-            </label>
-          ))}
-        </div>
-        <p className="signal-field-hint">A student outcome rubric rolls its points up by outcome in the report, and by default is reported only when a check applies several rubrics.</p>
+        <SegmentToggle name={`${base}-kind`} value={kind} onChange={setKind} disabled={Boolean(locked)}
+          options={(Object.keys(KIND_LABEL) as RubricKind[]).map((value) => ({
+            value, label: KIND_LABEL[value], icon: value === "student_outcome" ? "target" as const : "rubric" as const,
+          }))} />
+        <Disclosure summary="What a student outcome rubric changes">
+          <p className="signal-field-hint">{KIND_HELP}</p>
+        </Disclosure>
       </fieldset>
       <div className="signal-rubric-identity__row">
         <label htmlFor={`${base}-pass`}>Pass mark</label>
@@ -140,19 +150,20 @@ function IdentityFields({ rubric, onSaved, onEdit }: { rubric: Rubric; onSaved: 
             <span className="signal-rubric-identity__pass-points" aria-hidden="true">{passMarkPointsBeside(rubric, passMark, Boolean(error))}</span>
           )}
         </div>
-        <p id={`${base}-pass-help`} className="signal-field-hint">{passMarkHelp(rubric, passMark, Boolean(error))}</p>
+        {/* A locked pass mark is already drawn above; the line stays for the
+            field's description but is not repeated on screen. */}
+        <p id={`${base}-pass-help`} className={locked ? "signal-visually-hidden" : "signal-field-hint"}>{passMarkHelp(rubric, passMark, Boolean(error))}</p>
         {attempted && error && <p id={`${base}-pass-error`} role="alert" className="signal-field__error">{error}</p>}
       </div>
       {!hasLevelledPaperCriterion(rubric.criteria) && (
-        <Alert title={NO_LEVELS_TITLE} tone="warning"><p>{NO_LEVELS_WARNING}</p></Alert>
+        <div className="signal-vis-lock">
+          <IconChip icon="warning" tone="warning">{NO_LEVELS_TITLE}</IconChip>
+          <Disclosure summary="What this means">
+            <p className="signal-field-hint">{NO_LEVELS_WARNING}</p>
+          </Disclosure>
+        </div>
       )}
-      <dl className="signal-rubric-identity__facts">
-        <div><dt>Criteria</dt><dd>{criteriaBreakdown(rubric.criteria)}</dd></div>
-        <div><dt>Outcome tags</dt><dd>{taggedCount(rubric.criteria)} of {rubric.criteria.length} criteria tagged</dd></div>
-      </dl>
-      {locked ? (
-        <p className="signal-rubric-identity__lock"><strong>Locked.</strong> {locked}</p>
-      ) : (
+      {!locked && (
         <div className="signal-control-cluster">
           <Button variant="primary" busy={save.isPending} disabled={!changed} onClick={submit}>Save changes</Button>
           {!changed && <p className="signal-field-hint">Change the kind or the pass mark to save.</p>}
