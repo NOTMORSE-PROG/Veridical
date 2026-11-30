@@ -1,6 +1,7 @@
 """Rubric HTTP surface (F2.1/F2.3/F2.4, screens 4c/4d/4m)."""
 
 import uuid
+from decimal import Decimal
 from functools import partial
 from typing import Annotated
 
@@ -15,6 +16,7 @@ from app.config import get_settings
 from app.db import DbInt, DbText, get_session
 from app.errors import FormatAIConfigurationError
 from app.llm import LLMNotConfiguredError, get_llm_client_for
+from app.models.enums import RubricKind
 from app.models.instructor import Instructor
 from app.ratelimit import enforce_action_rate_limit
 from app.rubric.documents import (
@@ -153,6 +155,10 @@ async def upload_rubric(
     instructor: Annotated[Instructor, Depends(get_upload_instructor)],
     title: DbText = "Untitled rubric",
     family_id: uuid.UUID | None = None,
+    # Optional, chosen in the upload dialog. Left out, a new rubric is general
+    # with the configured default pass mark; a new version keeps its family's.
+    kind: RubricKind | None = None,
+    pass_mark: Annotated[Decimal | None, Query(ge=0, le=100)] = None,
 ) -> RubricOut:
     async def chunks():
         while chunk := await file.read(_CHUNK_BYTES):
@@ -174,6 +180,8 @@ async def upload_rubric(
         settings,
         instructor_id=instructor.id,
         family_id=family_id,
+        kind=kind,
+        pass_mark=pass_mark,
     )
     return RubricOut.model_validate(await get_rubric(session, rubric.id, instructor.id))
 

@@ -7,6 +7,7 @@ import { ApiError } from "../api/client";
 import type { ManuscriptListItem, RubricListItem } from "../api/types";
 import { useCreateCheckRun, useManuscripts, useRerunEstimate } from "../check/useCheckRun";
 import { Dialog } from "../ui/Dialog";
+import { RERUN_FROM_RUBRIC_COPY } from "./rubricCopy";
 import { StatusChip } from "../ui/StatusChip";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { RUNNING_STATUSES, manuscriptStatus } from "../domain/manuscriptStatus";
@@ -35,9 +36,12 @@ interface RerunModalProps {
   /** Preselects these ids once each is confirmed present in the loaded
    * eligible list -- avoids a race with the picker query's own load. */
   initialManuscriptIds?: number[];
+  /** Opened from the Rubrics page: the title says what the action does and
+   * one line says what happens to the earlier reports. */
+  fromRubric?: boolean;
 }
 
-export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
+export function RerunModal({ onClose, initialManuscriptIds, fromRubric = false }: RerunModalProps) {
   const { data: manuscripts, isPending: manuscriptsPending, isError: manuscriptsError, refetch } = useManuscripts();
   const { data: families, isPending: familiesPending } = useRubricFamilies();
   const activeFamily = (families ?? []).find((f) => f.is_active);
@@ -305,8 +309,9 @@ export function RerunModal({ onClose, initialManuscriptIds }: RerunModalProps) {
   }
 
   return (
-    <Dialog title="Run again" onClose={isSubmitting ? undefined : onClose} size="lg" actions={footer}>
+    <Dialog title={fromRubric ? RERUN_FROM_RUBRIC_COPY.action : "Run again"} onClose={isSubmitting ? undefined : onClose} size="lg" actions={footer}>
         <div className="signal-group-flow">
+          {fromRubric && !hasSubmitted && <p className="signal-text-help">{RERUN_FROM_RUBRIC_COPY.explain}</p>}
           <p role="status" aria-atomic="true" className="signal-visually-hidden">
             {announcement}
           </p>

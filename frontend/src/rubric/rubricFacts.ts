@@ -85,3 +85,16 @@ export function rubricNameByCriterion(sections: readonly { title: string; criter
   if (!sections || sections.length < 2) return new Map();
   return new Map(sections.flatMap((section) => section.criteria.map((row) => [row.criterion_id, section.title] as const)));
 }
+
+/** Why a typed pass mark cannot be saved, or undefined when it can (empty
+ * means the default). The server refuses the same values. */
+const PASS_MARK_PATTERN = /^\d{1,3}(?:\.\d{1,2})?$/;
+
+export function passMarkError(raw: string): string | undefined {
+  if (raw.trim() === "") return undefined;
+  const value = Number(raw);
+  if (!PASS_MARK_PATTERN.test(raw.trim()) || !Number.isFinite(value) || value < 1 || value > 100) {
+    return "Enter a pass mark from 1 to 100, with at most two decimals.";
+  }
+  return undefined;
+}

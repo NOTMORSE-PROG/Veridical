@@ -879,3 +879,46 @@ def test_renaming_a_rubric_over_http(client, tmp_path):
     assert [item["title"] for item in resp.json()] == ["BSIT Capstone Format"]
     assert client.get(f"/rubrics/{uploaded['id']}").json()["title"] == "BSIT Capstone Format"
     assert client.put(route, json={"title": "   "}).status_code == 422
+
+
+def test_upload_can_set_kind_and_pass_mark_and_a_new_version_can_change_them(client, tmp_path):
+    path = _rubric_pdf(tmp_path)
+
+    def post(params):
+        with path.open("rb") as fh:
+            return client.post(
+                "/rubrics", params=params, files={"file": ("rubric.pdf", fh, "application/pdf")}
+            )
+
+    resp = post({"title": "SO rubric", "kind": "student_outcome", "pass_mark": "70"})
+    assert resp.status_code == 200, resp.text
+    first = resp.json()
+    assert first["kind"] == "student_outcome"
+    assert first["pass_mark"] == 70.0 and first["effective_pass_mark"] == 70.0
+
+    # Left out, a new version keeps the family's kind and pass mark.
+    family = first["rubric_family_id"]
+    kept = post({"title": "SO rubric", "family_id": family}).json()
+    assert kept["kind"] == "student_outcome" and kept["pass_mark"] == 70.0
+
+    # Sent, they win over the family's.
+    changed = post(
+        {"title": "SO rubric", "family_id": family, "kind": "general", "pass_mark": "75.5"}
+    ).json()
+    assert changed["kind"] == "general" and changed["pass_mark"] == 75.5
+
+    # A plain upload is general with the configured default.
+    plain = _upload(client, tmp_path, title="Plain")
+    assert plain["kind"] == "general" and plain["pass_mark"] is None
+
+
+@pytest.mark.parametrize("params", [{"pass_mark": "101"}, {"pass_mark": "79.995"}, {"kind": "x"}])
+def test_upload_refuses_a_bad_kind_or_pass_mark(client, tmp_path, params):
+    path = _rubric_pdf(tmp_path)
+    with path.open("rb") as fh:
+        resp = client.post(
+            "/rubrics",
+            params={"title": "Bad", **params},
+            files={"file": ("rubric.pdf", fh, "application/pdf")},
+        )
+    assert resp.status_code == 422, resp.text

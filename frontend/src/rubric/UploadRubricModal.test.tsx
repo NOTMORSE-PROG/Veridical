@@ -6,6 +6,41 @@ import { UploadRubricModal } from "./UploadRubricModal";
 describe("UploadRubricModal", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("sends the chosen kind and pass mark with the upload", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: { code: "ai_not_configured", message: "No rubric draft was created by this attempt." } }), { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await renderWithUploadProviders(<UploadRubricModal onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Choose file") as HTMLInputElement, { target: { files: [new File(["x"], "so.docx")] } });
+    expect(screen.getByRole("radio", { name: "General" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Student outcome" }));
+    fireEvent.change(screen.getByLabelText("Pass mark"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    const params = new URL(url, "http://localhost").searchParams;
+    expect(params.get("kind")).toBe("student_outcome");
+    expect(params.get("pass_mark")).toBe("70");
+  });
+
+  it("refuses a pass mark out of range before uploading, and sends none when left empty", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: { code: "ai_not_configured", message: "No rubric draft was created by this attempt." } }), { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await renderWithUploadProviders(<UploadRubricModal onClose={() => {}} familyId="existing-family" />);
+    fireEvent.change(screen.getByLabelText("Choose file") as HTMLInputElement, { target: { files: [new File(["x"], "v2.docx")] } });
+    // A new version keeps its family's kind unless one is chosen.
+    expect(screen.getByRole("radio", { name: "General" })).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText("Pass mark"), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    expect(await screen.findByText("Enter a pass mark from 1 to 100, with at most two decimals.")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Pass mark"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const params = new URL((fetchMock.mock.calls[0] as unknown as [string])[0], "http://localhost").searchParams;
+    expect(params.has("pass_mark")).toBe(false);
+    expect(params.has("kind")).toBe(false);
+  });
+
   it("retains a configuration-rejected file for explicit retry without an unknown notice", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: {
       code: "ai_not_configured",

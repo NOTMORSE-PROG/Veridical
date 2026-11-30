@@ -375,6 +375,13 @@ describe("RerunModal", () => {
     expect(posted).toEqual([{ manuscript_id: 1, rubric_ids: [9, 14], rubric_roles: { 9: "counts", 14: "reported_only" } }]);
   });
 
+  it("says what it does when opened from the Rubrics page", async () => {
+    vi.stubGlobal("fetch", stubBase());
+    renderWithProviders(<RerunModal fromRubric onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Check manuscripts again with this rubric" });
+    expect(dialog).toHaveTextContent("Each chosen manuscript gets a new check; its earlier report stays as it was.");
+  });
+
   it("keeps keyboard focus inside the dialog while the submitting footer replaces its trigger", async () => {
     let release: (value: Response) => void = () => {};
     const accepted = new Promise<Response>((resolve) => { release = resolve; });

@@ -6,12 +6,15 @@ import type { RubricLevel } from "../api/types";
 import { RUBRIC_LEVEL_LIMITS } from "../config/ui";
 import { Button } from "../ui/Button";
 import { levelProblems, renumber } from "./levelRules";
+import { readWrittenScale, type ProposedScale } from "./levelScale";
 import { LEVELS_EDITOR_COPY } from "./rubricCopy";
 
-export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, onCopyToAll, onDone, showErrors, canCopy }: {
+export function LevelsEditor({ criterionKey, criterionLabel, criterionText, levels, onChange, onCopyToAll, onDone, showErrors, canCopy }: {
   criterionKey: string;
   // "criterion 3", for the accessible names of repeated controls.
   criterionLabel: string;
+  // The criterion's own wording, which may already spell out a scale.
+  criterionText?: string;
   levels: readonly RubricLevel[];
   onChange: (next: RubricLevel[] | null) => void;
   onCopyToAll: () => void;
@@ -33,6 +36,9 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
     descriptor: level.descriptor.trim() || touched.has(`descriptor-${index}`) ? level.descriptor : "\u0000",
   })));
   // A level just added takes focus once it is on the page.
+  // A scale read from the criterion text, shown for the instructor to accept
+  // or dismiss. "none" when the text holds no scale the patterns recognise.
+  const [proposal, setProposal] = useState<ProposedScale | "none" | null>(null);
   const focusIndex = useRef<number | null>(null);
   useEffect(() => {
     if (focusIndex.current === null) return;
@@ -67,6 +73,34 @@ export function LevelsEditor({ criterionKey, criterionLabel, levels, onChange, o
       <h4 id={`${base}-heading`}>{LEVELS_EDITOR_COPY.heading}<span className="signal-visually-hidden">, {criterionLabel}</span></h4>
       <p className="signal-field-hint">{LEVELS_EDITOR_COPY.intro}</p>
       <p className="signal-field-hint">{LEVELS_EDITOR_COPY.owned}</p>
+      {criterionText?.trim() && (
+        <div className="signal-levels-editor__read">
+          <Button variant="secondary" aria-label={`${LEVELS_EDITOR_COPY.readFromText}, ${criterionLabel}`}
+            onClick={() => setProposal(readWrittenScale(criterionText) ?? "none")}>{LEVELS_EDITOR_COPY.readFromText}</Button>
+          {proposal === "none" && <p role="status" className="signal-field-hint">{LEVELS_EDITOR_COPY.notFound}</p>}
+          {proposal && proposal !== "none" && (
+            <section className="signal-levels-editor__proposal" aria-label={`${LEVELS_EDITOR_COPY.foundTitle}, ${criterionLabel}`}>
+              <p role="status" className="signal-text-strong">{LEVELS_EDITOR_COPY.foundTitle}: {proposal.levels.length}</p>
+              <ol className="signal-levels-editor__chips">
+                {proposal.levels.map((level) => (
+                  <li key={level.name} className="signal-levels-editor__chip">
+                    <span>{level.name}</span>
+                    <span className="signal-levels-editor__chip-points">{level.points} {level.points === 1 ? "point" : "points"}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="signal-field-hint">{LEVELS_EDITOR_COPY.foundHint}</p>
+              <div className="signal-control-cluster">
+                <Button variant="primary" onClick={() => { restructure(proposal.levels); setProposal(null); }}>
+                  {/* The two blank starter levels are nothing to replace. */}
+                  {levels.some((level) => level.name.trim()) ? LEVELS_EDITOR_COPY.replaceWithFound : LEVELS_EDITOR_COPY.useFound}
+                </Button>
+                <Button variant="quiet" onClick={() => setProposal(null)}>{LEVELS_EDITOR_COPY.dismissFound}</Button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
       {levels.length > 0 && (
         <ol className="signal-levels-editor__list">
           {levels.map((level, index) => {

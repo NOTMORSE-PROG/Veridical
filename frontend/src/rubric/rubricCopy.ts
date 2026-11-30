@@ -28,4 +28,17 @@ export const LEVELS_EDITOR_COPY = {
   removeAll: "Remove all levels",
   copyToAll: "Copy these levels to all criteria in this rubric",
   none: "No levels with points. The report shows no points for this criterion and panel members have nothing to score.",
+  readFromText: "Read levels from the criterion text",
+  foundTitle: "Levels found in the text",
+  notFound: "No written scale found in this criterion's text.",
+  useFound: "Use these levels",
+  replaceWithFound: "Replace with these levels",
+  dismissFound: "Dismiss",
+  foundHint: "Check them before saving. Nothing is saved until you save the criteria.",
+} as const;
+
+/** The Rubrics page's re-run action and its one-line explanation. */
+export const RERUN_FROM_RUBRIC_COPY = {
+  action: "Check manuscripts again with this rubric",
+  explain: "Each chosen manuscript gets a new check; its earlier report stays as it was.",
 } as const;

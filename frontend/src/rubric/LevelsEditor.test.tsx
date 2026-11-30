@@ -137,3 +137,45 @@ describe("levels editor on the criteria screen", () => {
       .toEqual([["Beginner", 1, "instructor"], ["Exemplary", 4, "instructor"]]);
   });
 });
+
+describe("reading levels from the criterion text", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const WRITTEN = {
+    ...RUBRIC,
+    criteria: [
+      { ...RUBRIC.criteria[0], text: "Findings are discussed. Beginner (1): not discussed. Developing (2): partly discussed. Exemplary (4): fully discussed." },
+      RUBRIC.criteria[1],
+    ],
+  };
+
+  it("proposes the written scale, fills the editor only when accepted, and saves only on save", async () => {
+    const fetcher = stub(WRITTEN);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Add levels with points, criterion 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read levels from the criterion text, criterion 1" }));
+    const proposal = screen.getByRole("region", { name: "Levels found in the text, criterion 1" });
+    expect(within(proposal).getByText("Levels found in the text: 3")).toBeInTheDocument();
+    expect(within(proposal).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Beginner1 point", "Developing2 points", "Exemplary4 points"]);
+    // Proposed, not applied: the two empty levels are still there.
+    expect(screen.getByRole("textbox", { name: "Name, level 1, criterion 1" })).toHaveValue("");
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    fireEvent.click(within(proposal).getByRole("button", { name: "Use these levels" }));
+    expect(screen.getByRole("textbox", { name: "Name, level 3, criterion 1" })).toHaveValue("Exemplary");
+    expect(screen.getByRole("textbox", { name: "Description, level 2, criterion 1" })).toHaveValue("partly discussed.");
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
+    const body = JSON.parse(String(fetcher.mock.calls.find(([, init]) => init?.method === "PUT")![1]!.body));
+    expect(body.criteria[0].levels.map((item: RubricLevel) => [item.name, item.points, item.origin]))
+      .toEqual([["Beginner", 1, "instructor"], ["Developing", 2, "instructor"], ["Exemplary", 4, "instructor"]]);
+  });
+
+  it("says when the text holds no scale, and dismissing changes nothing", async () => {
+    stub(WRITTEN);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Add levels with points, criterion 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read levels from the criterion text, criterion 2" }));
+    expect(screen.getByText("No written scale found in this criterion's text.")).toBeInTheDocument();
+  });
+});

@@ -11554,6 +11554,42 @@
   .signal-levels-editor p {
     margin: 0;
   }
+  /* A scale read from the criterion text: the levels as chips, then accept. */
+  .signal-levels-editor__read,
+  .signal-levels-editor__proposal {
+    display: grid;
+    justify-items: start;
+    gap: var(--signal-space-2);
+  }
+  .signal-levels-editor__proposal {
+    justify-self: stretch;
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface-muted);
+    padding: var(--signal-space-3);
+  }
+  .signal-levels-editor__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-levels-editor__chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-compact);
+    background: var(--color-signal-surface);
+    padding: var(--signal-space-1) var(--signal-space-2);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-levels-editor__chip-points {
+    color: var(--color-signal-ink-secondary);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--signal-weight-medium);
+  }
   .signal-levels-editor__list,
   .signal-levels-editor__errors {
     display: grid;

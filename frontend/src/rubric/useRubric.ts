@@ -40,16 +40,27 @@ export function useUploadRubric() {
       title,
       familyId,
       scope,
+      kind,
+      passMark,
     }: {
       file: File;
       title: string;
       familyId?: string;
       scope: UploadAttemptScope;
+      // Sent only when chosen: left out, a new rubric is general with the
+      // default pass mark and a new version keeps its family's.
+      kind?: RubricKind;
+      passMark?: number;
     }) => {
       await scope.verify();
       const form = new FormData();
       form.append("file", file);
-      const query = new URLSearchParams({ title, ...(familyId ? { family_id: familyId } : {}) });
+      const query = new URLSearchParams({
+        title,
+        ...(familyId ? { family_id: familyId } : {}),
+        ...(kind ? { kind } : {}),
+        ...(passMark !== undefined ? { pass_mark: String(passMark) } : {}),
+      });
       let receipt;
       try {
         const res = await fetch(`${BASE_URL}/rubrics?${query.toString()}`, {

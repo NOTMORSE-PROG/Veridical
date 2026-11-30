@@ -7,22 +7,12 @@ import { ApiError } from "../api/client";
 import type { Rubric, RubricKind } from "../api/types";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
-import { KIND_LABEL, criteriaBreakdown, formatPoints, paperPointsPossible, passMarkText, taggedCount } from "./rubricFacts";
+import { KIND_LABEL, criteriaBreakdown, formatPoints, paperPointsPossible, passMarkError, passMarkText, taggedCount } from "./rubricFacts";
 import { type CriterionEdit, useSaveCriteria } from "./useRubric";
 import { readableWeights } from "./weights";
 import { hasLevelledPaperCriterion } from "./levelRules";
 import { NO_LEVELS_TITLE, NO_LEVELS_WARNING } from "./rubricCopy";
 
-const PASS_MARK_PATTERN = /^\d{1,3}(?:\.\d{1,2})?$/;
-
-function passMarkError(raw: string): string | undefined {
-  if (raw.trim() === "") return undefined;
-  const value = Number(raw);
-  if (!PASS_MARK_PATTERN.test(raw.trim()) || !Number.isFinite(value) || value < 1 || value > 100) {
-    return "Enter a pass mark from 1 to 100, with at most two decimals.";
-  }
-  return undefined;
-}
 
 /** The whole criteria list, unchanged, so a kind or pass mark save keeps every
  * criterion as it is. Tags are left out, which keeps them. */

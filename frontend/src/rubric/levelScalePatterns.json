@@ -1,0 +1,27 @@
+{
+  "_comment": "Written rating scales the levels editor can read from a criterion's own text. Patterns are tried in order; the first that yields a valid scale is proposed, never saved. Each regex must define the named groups 'name' and 'points'. 'consecutive' requires the points to run 0..N or 1..N with no gaps, which keeps step and chapter lists out.",
+  "patterns": [
+    {
+      "id": "name_points_in_parentheses",
+      "regex": "(?<name>[A-Z][A-Za-z]*(?: [A-Za-z]+){0,2}?)\\s*\\(\\s*(?<points>\\d{1,3}(?:\\.\\d{1,2})?)\\s*(?:pts?\\.?|points?)?\\s*\\)",
+      "consecutive": false
+    },
+    {
+      "id": "name_then_points_after_colon_or_equals",
+      "regex": "(?<name>[A-Z][A-Za-z]*(?: [A-Za-z]+){0,2}?)\\s*[:=]\\s*(?<points>\\d{1,3}(?:\\.\\d{1,2})?)\\s*(?:pts?\\.?|points?)(?![A-Za-z])",
+      "consecutive": false
+    },
+    {
+      "id": "numbered_scale_with_names",
+      "regex": "(?<![\\d.])(?<points>\\d{1,2})\\s*(?:=|:|\\))\\s*(?<name>[A-Z][A-Za-z]*(?: [A-Za-z]+){0,2}?)(?=\\s*(?:[,;.:(]|$|\\s\\d))",
+      "consecutive": true
+    }
+  ],
+  "min_levels": 2,
+  "max_levels": 10,
+  "max_points": 100,
+  "max_name_words": 4,
+  "strip_leading_words": ["the", "a", "an", "and", "or", "level", "rating", "score", "is"],
+  "excluded_names": ["chapter", "figure", "table", "section", "page", "appendix", "step", "phase", "week", "day", "item", "part", "objective", "apa", "edition", "version", "font", "spacing"],
+  "excluded_preceding_words": ["chapter", "figure", "fig", "table", "section", "page", "pp", "p", "appendix", "step", "phase", "week", "day", "item", "no", "part", "objective", "edition"]
+}

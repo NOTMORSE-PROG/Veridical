@@ -15,6 +15,8 @@ import { Dialog } from "../ui/Dialog";
 import { formatFileSize } from "../domain/fileSize";
 import { useUploadRubric } from "./useRubric";
 import { RUBRIC_TITLE_MAX_CHARS } from "../config/ui";
+import type { RubricKind } from "../api/types";
+import { KIND_LABEL, passMarkError } from "./rubricFacts";
 
 interface UploadRubricModalProps {
   onClose: () => void;
@@ -73,6 +75,15 @@ export function UploadRubricModal({ onClose, familyId, familyLabel, familyTitle 
   const [name, setName] = useState(familyTitle ?? "");
   const [nameTouched, setNameTouched] = useState(false);
   const nameId = useId();
+  // V-108: a new rubric starts as General; a new version keeps its family's
+  // kind unless one is chosen here. An empty pass mark means the default
+  // (or, for a new version, the family's own).
+  const [kind, setKind] = useState<RubricKind | null>(familyId ? null : "general");
+  const [passMark, setPassMark] = useState("");
+  const [passTried, setPassTried] = useState(false);
+  const passError = passMarkError(passMark);
+  const kindId = useId();
+  const passId = useId();
   const [fieldError, setFieldError] = useState<string | null>(null);
   const upload = useUploadRubric();
   const queryClient = useQueryClient();
@@ -136,6 +147,8 @@ export function UploadRubricModal({ onClose, familyId, familyLabel, familyTitle 
       setFieldError("Choose a rubric document before continuing.");
       return;
     }
+    setPassTried(true);
+    if (passError) return;
     if (sending.current || scopeStatus !== "ready" || !isScopeCurrent()) return;
     if (unknownFiles.length > 0 && !confirmed) { setConfirming(true); return; }
     const attempt = scope.capture();
@@ -143,7 +156,11 @@ export function UploadRubricModal({ onClose, familyId, familyLabel, familyTitle 
     const hadUnknown = unknownFiles.length > 0;
     setConfirming(false);
     sending.current = true;
-    upload.mutate({ file: submittedFile, title: name.trim() || submittedFile.name, familyId, scope: attempt }, {
+    upload.mutate({
+      file: submittedFile, title: name.trim() || submittedFile.name, familyId, scope: attempt,
+      ...(kind ? { kind } : {}),
+      ...(passMark.trim() ? { passMark: Number(passMark.trim()) } : {}),
+    }, {
       onSuccess(rubric) { if (attempt.isCurrent() && !hadUnknown) navigate(`/rubric/${rubric.id}/review`); },
       onError(error) {
         if (attempt.isCurrent() && !(error instanceof StaleUploadContextError)
@@ -295,6 +312,31 @@ export function UploadRubricModal({ onClose, familyId, familyLabel, familyTitle 
             <p id={`${nameId}-help`} className="signal-field-hint">Shown in the rubric list and on reports. You can rename it later on the Rubrics page.</p>
             <input id={nameId} className="signal-input" value={name} maxLength={RUBRIC_TITLE_MAX_CHARS} disabled={upload.isPending}
               aria-describedby={`${nameId}-help`} onChange={(event) => { setName(event.target.value); setNameTouched(true); }} />
+          </div>
+
+          <fieldset className="signal-form-field" disabled={upload.isPending}>
+            <legend>Kind</legend>
+            <div className="signal-scope-choice__options">
+              {(Object.keys(KIND_LABEL) as RubricKind[]).map((value) => (
+                <label key={value}>
+                  <input type="radio" name={`${kindId}-kind`} value={value} checked={kind === value} onChange={() => setKind(value)} />
+                  <span>{KIND_LABEL[value]}</span>
+                </label>
+              ))}
+            </div>
+            {familyId && <p className="signal-field-hint">Leave unchosen to keep the current kind.</p>}
+          </fieldset>
+
+          <div className="signal-form-field">
+            <label htmlFor={passId}>Pass mark</label>
+            <div className="signal-rubric-identity__pass">
+              <input id={passId} className="signal-input signal-rubric-identity__pass-input" inputMode="decimal" value={passMark}
+                disabled={upload.isPending} placeholder="Default" aria-describedby={`${passId}-help${passTried && passError ? ` ${passId}-error` : ""}`}
+                aria-invalid={passTried && Boolean(passError) || undefined} onChange={(event) => setPassMark(event.target.value)} />
+              <span>out of 100</span>
+            </div>
+            <p id={`${passId}-help`} className="signal-field-hint">{familyId ? "Leave empty to keep the current pass mark." : "Leave empty to use the default."}</p>
+            {passTried && passError && <p id={`${passId}-error`} role="alert" className="signal-field__error">{passError}</p>}
           </div>
 
           {/* role="status" already carries an implicit aria-live="polite" --

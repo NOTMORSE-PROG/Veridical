@@ -383,7 +383,7 @@ function CriterionCard({
         </div>
         {levels}
         {levelsEditor && (levelsEditor.open ? (
-          <LevelsEditor criterionKey={row.key} criterionLabel={`criterion ${index + 1}`} levels={row.levels ?? []}
+          <LevelsEditor criterionKey={row.key} criterionLabel={`criterion ${index + 1}`} criterionText={row.text} levels={row.levels ?? []}
             showErrors={showErrors} canCopy={levelsEditor.canCopy}
             onChange={(next) => onChange({ levels: next })} onCopyToAll={levelsEditor.onCopyToAll}
             onDone={() => levelsEditor.onOpen(false)} />

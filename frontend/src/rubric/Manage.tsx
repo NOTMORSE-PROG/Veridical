@@ -14,6 +14,7 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { RerunModal } from "./RerunModal";
+import { RERUN_FROM_RUBRIC_COPY } from "./rubricCopy";
 import { FormatReviewStateTag } from "./RubricReviewParts";
 import { UploadRubricModal } from "./UploadRubricModal";
 import { CitationRecencySetting } from "./CitationRecencySetting";
@@ -365,7 +366,7 @@ export function ManageRubricPage() {
           </ActionLink>
           <ActionLink to={`/rubric/${displayVersion.id}/review?source=original`} variant="secondary">View original rubric</ActionLink>
           <Button variant="secondary" onClick={() => setUploadTarget({ familyId: family.rubric_family_id, familyLabel: formatChoiceLabel(displayVersion, families ?? []), familyTitle: displayVersion.title })}>Upload new version</Button>
-          {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}>Run again</Button>}
+          {activeVersion && <Button variant="secondary" onClick={() => setRerunOpen(true)}>{RERUN_FROM_RUBRIC_COPY.action}</Button>}
         </div>
       </section>
 
@@ -426,7 +427,7 @@ export function ManageRubricPage() {
       {uploadTarget && <UploadRubricModal {...uploadTarget} onClose={() => setUploadTarget(null)} />}
       {renaming && <RenameDialog familyId={family.rubric_family_id} current={displayVersion.title}
         onClose={() => setRenaming(false)} onRenamed={(title) => { setRenaming(false); setLiveMessage(`Renamed to ${title}.`); }} />}
-      {rerunOpen && <RerunModal onClose={() => setRerunOpen(false)} />}
+      {rerunOpen && <RerunModal fromRubric onClose={() => setRerunOpen(false)} />}
     </div>
   );
 }

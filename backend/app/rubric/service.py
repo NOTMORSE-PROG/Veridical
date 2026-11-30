@@ -79,8 +79,14 @@ async def create_rubric_from_upload(
     *,
     instructor_id: int,
     family_id: uuid.UUID | None = None,
+    kind: RubricKind | None = None,
+    pass_mark: Decimal | None = None,
 ) -> Rubric:
-    """Share upload admission before a format family/version or stored file changes."""
+    """Share upload admission before a format family/version or stored file changes.
+
+    `kind` and `pass_mark`, when sent with the upload, are the new version's
+    own; otherwise a new version keeps its family's and a new rubric starts
+    as general with the configured default pass mark."""
     settings = settings or get_settings()
     with preparation_scope(settings) as lease:
         work = asyncio.create_task(
@@ -94,6 +100,8 @@ async def create_rubric_from_upload(
                 instructor_id=instructor_id,
                 family_id=family_id,
                 preparation_lease=lease,
+                kind=kind,
+                pass_mark=pass_mark,
             )
         )
         try:
@@ -122,6 +130,8 @@ async def _create_rubric_from_upload(
     instructor_id: int,
     preparation_lease: PreparationLease,
     family_id: uuid.UUID | None = None,
+    kind: RubricKind | None = None,
+    pass_mark: Decimal | None = None,
 ) -> Rubric:
     """`family_id=None` (V-010 default) starts a brand-new family at
     version 1. `family_id` set (V-013, "Upload new format" on screen 4m)
@@ -165,6 +175,11 @@ async def _create_rubric_from_upload(
         newest = max(siblings, key=lambda r: r.version)
         inherited = {"kind": newest.kind, "pass_mark": newest.pass_mark}
         previous_version_id = newest.id
+    # Chosen in the upload dialog: these win over what the family had.
+    if kind is not None:
+        inherited["kind"] = kind
+    if pass_mark is not None:
+        inherited["pass_mark"] = _stored_pass_mark(pass_mark)
 
     # The row exists (and has its id) before the file does — same pattern
     # as manuscript ingestion: the server-owned id names the stored file,
