@@ -9,6 +9,7 @@
 @import "./tokens.css";
 @import "./ui/signal.css";
 @import "./ui/charts/charts.css";
+@import "./report/report-visual.css";
 
 @layer base {
   /* Every route renders inside `.signal-theme`; the page itself carries the
