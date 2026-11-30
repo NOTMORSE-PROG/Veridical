@@ -1,0 +1,715 @@
+/*
+ * Visuals of the readiness report and the review workspace (V-108).
+ * Instructors look before they read, so points, levels, progress and checks
+ * are drawn here beside their words. Every colour and size is an existing
+ * Signal token; no new token was needed. Drawings are decorative for
+ * assistive technology: the text next to each one says the same thing.
+ */
+@layer components {
+  /* Summary strip --------------------------------------------------------- */
+  .signal-rv-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--signal-space-6) var(--signal-space-8);
+    align-items: start;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-space-6);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+  }
+
+  .signal-rv-summary__band {
+    display: grid;
+    gap: var(--signal-space-3);
+    min-inline-size: 0;
+  }
+
+  .signal-rv-summary__band h2,
+  .signal-rv-summary__band p {
+    margin: 0;
+  }
+
+  .signal-rv-summary__reason {
+    max-inline-size: var(--signal-prose-width);
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-rv-summary__band .signal-report-task-actions:empty {
+    display: none;
+  }
+
+  .signal-rv-limit-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-block-size: var(--signal-inline-action-min-height);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-pill);
+    padding: var(--signal-space-1) var(--signal-space-3);
+    color: var(--color-signal-link);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    text-decoration: underline;
+    text-underline-offset: var(--signal-link-underline-offset);
+  }
+
+  .signal-rv-limit-link:hover {
+    color: var(--color-signal-link-hover);
+    background: var(--color-signal-surface-muted);
+  }
+
+  .signal-rv-summary__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(var(--signal-fact-row-label-min), 1fr));
+    gap: var(--signal-space-5) var(--signal-space-6);
+    margin: 0;
+    min-inline-size: 0;
+  }
+
+  .signal-rv-fact {
+    display: grid;
+    align-content: start;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+    border-inline-start: var(--signal-border-emphasis) solid var(--color-signal-border);
+    padding-inline-start: var(--signal-space-4);
+  }
+
+  .signal-rv-fact dt {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-bold);
+    letter-spacing: var(--signal-tracking-label);
+    line-height: var(--signal-line-meta);
+    text-transform: uppercase;
+  }
+
+  .signal-rv-fact dd {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    min-inline-size: 0;
+  }
+
+  .signal-rv-fact p {
+    margin: 0;
+  }
+
+  .signal-rv-fact__figure {
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-rv-fact__figure strong,
+  .signal-rv-fact__figure .signal-report-hero__kpi-link {
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-subhead);
+    font-weight: var(--signal-weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-rv-severity-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+  }
+
+  /* The band, large: its own icon, its own tint, and the word. */
+  .signal-rv-band {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-3);
+    border-radius: var(--signal-radius-pill);
+    padding: var(--signal-space-2) var(--signal-space-5) var(--signal-space-2) var(--signal-space-3);
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-section);
+    font-weight: var(--signal-weight-bold);
+    line-height: var(--signal-line-section);
+  }
+
+  .signal-rv-band .signal-band {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  /* The icon stands in for the dot here. */
+  .signal-rv-band .signal-band__mark {
+    display: none;
+  }
+
+  .signal-rv-band .signal-chart-glyph {
+    flex: none;
+    inline-size: var(--signal-space-8);
+    block-size: var(--signal-space-8);
+    color: inherit;
+  }
+
+  .signal-rv-band--ready {
+    background: var(--color-signal-ready-bg);
+    color: var(--color-signal-ready-text);
+  }
+
+  .signal-rv-band--conditionally-ready {
+    background: var(--color-signal-conditional-bg);
+    color: var(--color-signal-conditional-text);
+  }
+
+  .signal-rv-band--not-ready {
+    background: var(--color-signal-not-ready-bg);
+    color: var(--color-signal-not-ready-text);
+  }
+
+  .signal-rv-band--needs-review {
+    background: var(--color-signal-review-bg);
+    color: var(--color-signal-review-text);
+  }
+
+  /* Points bar ------------------------------------------------------------ */
+  .signal-rv-points-bar {
+    display: block;
+    inline-size: 100%;
+    block-size: var(--signal-chart-bar-size);
+    overflow: visible;
+  }
+
+  .signal-rv-points-bar--slim {
+    block-size: var(--signal-space-4);
+  }
+
+  .signal-rv-points-bar__track {
+    fill: var(--color-signal-surface-muted);
+    stroke: var(--color-signal-border-strong);
+    stroke-width: var(--signal-border-hairline);
+  }
+
+  .signal-rv-points-bar__fill {
+    fill: var(--color-signal-foundation);
+  }
+
+  .signal-rv-points-bar__tick {
+    stroke: var(--color-signal-ink);
+    stroke-width: var(--signal-border-emphasis);
+  }
+
+  .signal-rv-points-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-5);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-rv-points-key__item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  .signal-rv-points-key__item--points {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-rv-points-key__swatch {
+    flex: none;
+    inline-size: var(--signal-space-4);
+    block-size: var(--signal-space-3);
+    outline: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+  }
+
+  .signal-rv-points-key__tick {
+    flex: none;
+    inline-size: var(--signal-space-2);
+    block-size: var(--signal-space-4);
+  }
+
+  .signal-rv-points-key__tick line {
+    stroke: var(--color-signal-ink);
+    stroke-width: var(--signal-border-emphasis);
+  }
+
+  /* One rubric: its name and role, the bar, then the numbers. */
+  .signal-rv-rubric-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-rv-rubric-row {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+    padding-block: var(--signal-space-4);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+
+  .signal-rv-rubric-row:first-child {
+    padding-block-start: 0;
+  }
+
+  .signal-rv-rubric-row__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+    min-inline-size: 0;
+  }
+
+  .signal-rv-rubric-row__title {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  /* Result on its own at the end of the head row; a square chip, so it never
+     reads as a readiness band. */
+  .signal-rv-rubric-row__result {
+    margin-inline-start: auto;
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-compact);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+  }
+
+  .signal-score-summary .signal-rv-points-bar {
+    max-inline-size: var(--signal-prose-width);
+  }
+
+  .signal-rv-panel-progress {
+    display: grid;
+    gap: var(--signal-space-2);
+    max-inline-size: var(--signal-prose-width);
+  }
+
+  .signal-rv-panel-progress__count {
+    margin: 0;
+  }
+
+  /* Stacked progress bars are slimmer here than on the Overview charts. */
+  .signal-rv-progress .signal-chart-stack__bar,
+  .signal-rv-progress .signal-chart-segment {
+    block-size: var(--signal-space-4);
+  }
+
+  .signal-rv-progress .signal-chart-legend {
+    font-size: var(--signal-type-label);
+  }
+
+  /* Student Outcomes: one bar per outcome ---------------------------------- */
+  .signal-rv-outcomes {
+    display: grid;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-rv-outcomes__set {
+    margin: 0;
+    font-size: var(--signal-type-body);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-rv-outcome-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-rv-outcome {
+    display: grid;
+    grid-template-columns: minmax(var(--signal-fact-row-label-min), 2fr) minmax(0, 3fr) auto;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-5);
+    padding-block: var(--signal-space-3);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+
+  .signal-rv-outcome__name {
+    display: grid;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .signal-rv-outcome__code {
+    font-weight: var(--signal-weight-bold);
+  }
+
+  .signal-rv-outcome__bar {
+    display: grid;
+    gap: var(--signal-space-1);
+    min-inline-size: 0;
+  }
+
+  .signal-rv-outcome__share {
+    min-inline-size: var(--signal-outcome-code-width);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* Level steps ----------------------------------------------------------- */
+  .signal-rv-steps {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-rv-steps__track {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--signal-border-emphasis);
+  }
+
+  .signal-rv-steps__step {
+    display: grid;
+    gap: var(--signal-space-1);
+    justify-items: start;
+    min-inline-size: 0;
+  }
+
+  .signal-rv-steps__step i {
+    display: block;
+    inline-size: var(--signal-space-6);
+    block-size: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    background: var(--color-signal-surface);
+  }
+
+  /* Recorded: solid. */
+  .signal-rv-steps[data-basis="recorded"] .signal-rv-steps__step[data-reached="true"] i {
+    border-color: var(--color-signal-foundation);
+    background: var(--color-signal-foundation);
+  }
+
+  /* Proposed: hatched, the same texture as suggested points. */
+  .signal-rv-steps[data-basis="proposed"] .signal-rv-steps__step[data-reached="true"] i {
+    border-color: var(--color-signal-foundation);
+    background: repeating-linear-gradient(
+      45deg,
+      var(--color-signal-foundation) 0 var(--signal-border-emphasis),
+      var(--color-signal-surface) var(--signal-border-emphasis) var(--signal-space-1)
+    );
+  }
+
+  .signal-rv-steps__label {
+    font-weight: var(--signal-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The rubric's own scale: each level named under its step. */
+  .signal-rv-steps--named {
+    display: flex;
+  }
+
+  .signal-rv-steps--named .signal-rv-steps__track {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(min-content, 1fr);
+    inline-size: 100%;
+    gap: var(--signal-space-1);
+  }
+
+  .signal-rv-steps--named .signal-rv-steps__step {
+    justify-items: stretch;
+  }
+
+  .signal-rv-steps--named .signal-rv-steps__step i {
+    inline-size: auto;
+  }
+
+  /* A level name wraps between words, never inside one. */
+  .signal-rv-steps__name {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    line-height: var(--signal-line-meta);
+  }
+
+  .signal-rv-steps__step[data-current="true"] .signal-rv-steps__name {
+    color: var(--color-signal-ink);
+    font-weight: var(--signal-weight-bold);
+  }
+
+  .signal-rv-level-cell {
+    display: grid;
+    gap: var(--signal-space-1);
+    justify-items: start;
+  }
+
+  /* Small facts on a criterion ---------------------------------------------- */
+  .signal-rv-evidence-count {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-rv-evidence-count[data-empty="true"] {
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-rv-rubric-chip {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    display: inline-block;
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-compact);
+    padding: var(--signal-space-1) var(--signal-space-2);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-meta);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-result-card .signal-rv-card-rubric,
+  .signal-criterion-list__row .signal-rv-row-chips {
+    margin: 0;
+  }
+
+  .signal-rv-row-foot {
+    flex: 1 1 100%;
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  .signal-rv-card-rubric {
+    margin-block-start: var(--signal-space-2);
+  }
+
+  .signal-rv-card-facts,
+  .signal-rv-row-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-4);
+    min-inline-size: 0;
+  }
+
+  .signal-criterion-list__row > div {
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-result-card > .signal-rv-card-facts {
+    margin-block: var(--signal-space-2);
+  }
+
+  /* A chip inside a table cell keeps its icon beside its word. */
+  .signal-points-table .signal-status-chip {
+    display: inline-flex;
+    margin-block-start: var(--signal-space-1);
+  }
+
+  /* Progress strip under the review tabs. */
+  .signal-rv-workspace-progress {
+    padding: var(--signal-space-3) var(--signal-space-4) 0;
+  }
+
+  /* The key above the criterion records. */
+  .signal-rv-record-key {
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-rv-record-key__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-rv-inline-info {
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-rv-inline-info p {
+    margin: 0;
+  }
+
+  /* Under the criteria panel's opening line, on the same inset. */
+  #review-criteria > .signal-rv-inline-info {
+    padding: 0 var(--signal-space-4) var(--signal-space-3);
+  }
+
+  /* Checklist ------------------------------------------------------------- */
+  .signal-rv-checklist {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A row that wraps: in a narrow pane the action drops under the fact
+     instead of squeezing its label. */
+  .signal-rv-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-1) var(--signal-space-3);
+    min-block-size: var(--signal-control-height);
+    padding-block: var(--signal-space-1);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+
+  .signal-rv-check:last-child {
+    border-block-end: 0;
+  }
+
+  .signal-rv-check__mark {
+    display: inline-flex;
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-rv-check[data-state="done"] .signal-rv-check__mark {
+    color: var(--color-signal-ready-text);
+  }
+
+  .signal-rv-check[data-state="attention"] .signal-rv-check__mark {
+    color: var(--color-signal-warning-text);
+  }
+
+  .signal-rv-check__label {
+    flex: 1 1 var(--signal-fact-tile-min);
+    min-inline-size: 0;
+  }
+
+  .signal-rv-check[data-state="attention"] .signal-rv-check__label {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-rv-check__value {
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-body-lg);
+    font-weight: var(--signal-weight-bold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .signal-rv-check__mark,
+  .signal-rv-check__value {
+    flex: none;
+  }
+
+  .signal-rv-check__action {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  /* Decision choices: the icon sits beside the two lines of text. */
+  .signal-choice-button {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--signal-space-4);
+    align-items: center;
+  }
+
+  .signal-choice-button__icon {
+    grid-row: 1 / span 2;
+    display: inline-flex;
+  }
+
+  .signal-choice-button__title,
+  .signal-choice-button__description {
+    grid-column: 2;
+  }
+
+  /* Integrity checks: an icon for the check, a shape for how it ran. */
+  .signal-rv-module-name,
+  .signal-rv-module-state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+    text-align: start;
+  }
+
+  .signal-rv-module-name .signal-icon,
+  .signal-rv-module-state .signal-icon {
+    flex: none;
+  }
+
+  .signal-rv-finding-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+  }
+
+  /* A narrower window: the summary and each outcome stack. */
+  @media (max-width: 1199px) {
+    .signal-rv-summary {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .signal-rv-outcome {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .signal-rv-outcome__share {
+      text-align: start;
+    }
+  }
+
+  /* Forced colours: fills become text colour and tracks the page colour; the
+     hatch and the icons survive because they are shapes. */
+  @media (forced-colors: active) {
+    .signal-rv-points-bar,
+    .signal-rv-points-key__swatch,
+    .signal-rv-points-key__tick,
+    .signal-rv-steps__step i {
+      forced-color-adjust: none;
+    }
+
+    .signal-rv-points-bar__track {
+      fill: Canvas;
+      stroke: CanvasText;
+    }
+
+    .signal-rv-points-bar__fill {
+      fill: CanvasText;
+    }
+
+    .signal-rv-points-bar__tick,
+    .signal-rv-points-key__tick line {
+      stroke: CanvasText;
+    }
+
+    .signal-rv-steps__step i {
+      border-color: CanvasText;
+      background: Canvas;
+    }
+
+    .signal-rv-steps[data-basis="recorded"] .signal-rv-steps__step[data-reached="true"] i {
+      background: CanvasText;
+    }
+
+    .signal-rv-steps[data-basis="proposed"] .signal-rv-steps__step[data-reached="true"] i {
+      background: repeating-linear-gradient(
+        45deg,
+        CanvasText 0 var(--signal-border-emphasis),
+        Canvas var(--signal-border-emphasis) var(--signal-space-1)
+      );
+    }
+  }
+}

@@ -6,13 +6,14 @@
 import type { CriterionResultOut, RubricSection } from "../api/types";
 import { resultDisplay } from "../domain/resultDisplay";
 import { ActionLink } from "../ui/ActionLink";
-import { MeterBar } from "../ui/MeterBar";
 import { Panel } from "../ui/Panel";
 import { StatusChip } from "../ui/StatusChip";
 import { formatPoints, kindLabel, outOf100, passMarkText } from "../rubric/rubricFacts";
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { workspaceStepPath } from "./reviewStep";
 import { RUBRIC_POINTS_SEPARATION, rubricResult } from "./rubricResult";
+import { CriterionStateChip, LevelSteps, PointsBar, PointsBarKey } from "./ReportVisuals";
+import { criterionState, levelPointSteps, rubricPoints } from "./reportVisualData";
 
 function pointsLabel(section: RubricSection): string {
   return section.rating_basis === "automatic" ? "Suggested points" : "Points";
@@ -36,6 +37,7 @@ export function ScoreSummary({ section }: { section: RubricSection }) {
   const result = rubricResult(section);
   const hasScale = section.achieved_points !== null && section.max_points !== null;
   const presentation = presentationLine(section);
+  const points = rubricPoints(section);
   return (
     <div className="signal-score-summary">
       {hasScale ? (
@@ -53,7 +55,8 @@ export function ScoreSummary({ section }: { section: RubricSection }) {
       ) : (
         <p>{result.long}</p>
       )}
-      {hasScale && <MeterBar value={section.achieved_points!} max={section.max_points!} />}
+      {/* The same points as a bar, with a tick where the pass mark falls. */}
+      {points && <PointsBar model={points.bar} />}
       {section.rating_basis_label && <p className="signal-field-hint">{section.rating_basis_label}.</p>}
       {hasScale && section.n_levelled > section.n_decided && section.rating_basis === "recorded" && (
         <p className="signal-field-hint">Points so far: {section.n_decided} of {section.n_levelled} levelled criteria have a recorded level.</p>
@@ -79,23 +82,24 @@ export function RubricPointsPanel({ sections, headingLevel = 2 }: { sections: re
   if (sections.length === 0) return null;
   return (
     <Panel title="Rubric points" headingLevel={headingLevel} headingId="rubric-points-heading" flow="copy" className="signal-rubric-points">
-      <ul className="signal-rubric-points__list">
+      <ul className="signal-rv-rubric-list">
         {sections.map((section) => {
           const result = rubricResult(section);
           const hasScale = section.achieved_points !== null && section.max_points !== null;
+          const points = rubricPoints(section);
           return (
-            <li key={section.position} className="signal-rubric-points__row">
-              <span className="signal-rubric-points__title">
-                <strong>{section.title}</strong>
-                <span className="signal-field-hint">{roleLabel(section)}</span>
-              </span>
-              <span className="signal-rubric-points__value">
+            <li key={section.position} className="signal-rv-rubric-row">
+              <span className="signal-rv-rubric-row__head">
+                <strong className="signal-rv-rubric-row__title">{section.title}</strong>
+                <StatusChip icon={section.counts_toward_readiness ? "check" : "minus"}>{roleLabel(section)}</StatusChip>
                 {hasScale
-                  ? `${section.rating_basis === "automatic" ? "Suggested " : ""}${formatPoints(section.achieved_points!)} of ${formatPoints(section.max_points!)} points`
-                  : "No points scale"}
+                  ? <StatusChip icon={result.icon} className="signal-rv-rubric-row__result">{result.short}</StatusChip>
+                  : <StatusChip className="signal-rv-rubric-row__result">No points scale</StatusChip>}
               </span>
-              {hasScale && <span>{passMarkText(section.pass_mark, section.max_points)}</span>}
-              {hasScale && <StatusChip icon={result.icon}>{result.short}</StatusChip>}
+              {points && <>
+                <PointsBar model={points.bar} />
+                <PointsBarKey points={points.points} passMark={points.passMark} basis={points.bar.basis} />
+              </>}
             </li>
           );
         })}
@@ -138,10 +142,18 @@ function SectionCriteria({ section }: { section: RubricSection }) {
               <td>{index + 1}</td>
               <th scope="row" className="signal-points-table__criterion">
                 <span>{row.text}</span>
-                <span className="signal-field-hint">{recordedBy(row)}</span>
+                <CriterionStateChip state={criterionState(row)}>{recordedBy(row)}</CriterionStateChip>
                 <AiSuggestionDisclosure suggestion={row.ai_suggestion} skippedReason={row.ai_suggestion_skipped_reason} level={row.level} criterionText={row.text} />
               </th>
-              <td>{levelText(row)}</td>
+              <td>
+                <span className="signal-rv-level-cell">
+                  <span>{levelText(row)}</span>
+                  {/* A criterion still waiting may carry the level the system proposed. */}
+                  {row.outcome === "escalated" && row.level?.name?.trim() && <span className="signal-field-hint">Proposed: {row.level.name}</span>}
+                  {/* One step per point of the level's own scale; the points are in the next column. */}
+                  {levelPointSteps(row.level)?.steps.length ? <LevelSteps model={levelPointSteps(row.level)!} basis={row.resolution ? "recorded" : "proposed"} label="none" /> : null}
+                </span>
+              </td>
               <td>{row.level ? `${formatPoints(row.level.points)} of ${formatPoints(row.level.max_points)}` : "No points"}</td>
             </tr>
           ))}

@@ -11,8 +11,11 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
+import { Disclosure } from "../ui/Disclosure";
 import { MeterBar } from "../ui/MeterBar";
 import { Panel } from "../ui/Panel";
+import { PointsBar, PointsBarKey } from "./ReportVisuals";
+import { pointsBar, pointsText } from "./reportVisualData";
 import { formatPoints, wholeOutOf100 } from "../rubric/rubricFacts";
 import { useRefreshOutcomeTags } from "../outcomes/useOutcomes";
 
@@ -87,6 +90,38 @@ function OutcomeTable({ title, rows, showCaption }: { title: string; rows: Outco
   );
 }
 
+/** One bar per outcome: the points it gathered against the points possible.
+ * No pass mark is drawn, because an outcome carries none. */
+function OutcomeBars({ title, rows, showTitle }: { title: string; rows: OutcomeRollupRow[]; showTitle: boolean }) {
+  const shareLabel = rows.find((row) => row.rating_percent_label)?.rating_percent_label || "Share of possible points";
+  return (
+    <div className="signal-rv-outcomes">
+      {showTitle && <h3 className="signal-rv-outcomes__set">{title}</h3>}
+      <ul className="signal-rv-outcome-list" aria-label={`Student Outcomes, ${title}`}>
+        {rows.map((row) => {
+          const hasScale = row.achieved_points !== null && row.max_points !== null && row.max_points > 0;
+          const basis = row.rating_basis === "automatic" ? "suggested" : "recorded";
+          return (
+            <li key={`${row.so_set_id}-${row.code}`} className="signal-rv-outcome">
+              <span className="signal-rv-outcome__name">
+                <strong className="signal-rv-outcome__code">{row.code}</strong>
+                <span>{row.title}</span>
+              </span>
+              {hasScale ? <span className="signal-rv-outcome__bar">
+                <PointsBar model={pointsBar(row.achieved_points!, row.max_points!, null, basis)} slim />
+                <PointsBarKey basis={basis} points={pointsText(row.achieved_points!, row.max_points!, basis)} />
+              </span> : <span className="signal-rv-outcome__bar signal-field-hint">No points scale</span>}
+              <span className="signal-rv-outcome__share">
+                {row.rating_percent !== null && <><span className="signal-visually-hidden">{shareLabel}: </span>{wholeOutOf100(row.rating_percent)}</>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function RefreshTags({ report }: { report: ReportOut }) {
   const refresh = useRefreshOutcomeTags(report.check_run_id);
   const [confirming, setConfirming] = useState(false);
@@ -114,8 +149,7 @@ function RefreshTags({ report }: { report: ReportOut }) {
         <Button ref={buttonRef} variant="secondary" busy={refresh.isPending && !confirming}
           onClick={() => (decided ? setConfirming(true) : run(false))}>Refresh outcome tags</Button>
         <p className="signal-field-hint">
-          This check keeps the tags it started with.{" "}
-          {report.so_tags_refreshed_at ? `Last refreshed ${formatDateTime(report.so_tags_refreshed_at)}.` : "They have not been refreshed."}
+          {report.so_tags_refreshed_at ? `This check's tags were last refreshed ${formatDateTime(report.so_tags_refreshed_at)}.` : "This check keeps the tags it started with."}
         </p>
       </div>
       <p role="status" aria-live="polite" className={done ? undefined : "signal-visually-hidden"}>{done ?? ""}</p>
@@ -156,9 +190,10 @@ export function OutcomeRollup({ report, canRefresh = true }: { report: ReportOut
   const groups = groupBySet(rows);
   const reportedOnly = rows.flatMap((row) => row.reported_only_note ? [row.reported_only_note] : []);
   const presentation = rows.filter((row) => row.pending_presentation_points > 0);
+  const noteCount = reportedOnly.length + presentation.length + (untagged > 0 ? 1 : 0) + (report.so_rollup_note ? 1 : 0);
   return (
     <Panel title="Student Outcomes" headingLevel={2} headingId="student-outcomes-heading" flow="group" className="signal-outcome-rollup">
-      <p>Points from every applied rubric, grouped by the Student Outcome each criterion is tagged with. These are the rubrics' own points, not the readiness band.</p>
+      <p className="signal-field-hint">The applied rubrics' own points, grouped by the Student Outcome each criterion is tagged with; not the readiness band.</p>
       {report.so_tags_refreshed_note && <Alert title="Tags refreshed after the decision" tone="info">{report.so_tags_refreshed_note}</Alert>}
       {rows.length === 0 ? (
         <EmptyState title="No outcome tags in this check" action={<ActionLink to="/rubric" variant="secondary">Open Rubrics</ActionLink>}>
@@ -166,17 +201,27 @@ export function OutcomeRollup({ report, canRefresh = true }: { report: ReportOut
         </EmptyState>
       ) : (
         <>
-          {groups.map((group) => <OutcomeTable key={group.id} title={group.title} rows={group.rows} showCaption={groups.length > 1} />)}
-          <ul className="signal-outcome-rollup__notes">
-            {reportedOnly.map((note) => <li key={note}>{note}</li>)}
-            {presentation.map((row) => (
-              <li key={`presentation-${row.so_set_id}-${row.code}`}>
-                {row.code} ({row.so_set_title}): {formatPoints(row.pending_presentation_points)} presentation points are scored by the panel at the defense and are not part of this share.
-              </li>
-            ))}
-            {untagged > 0 && <li>{untagged} {untagged === 1 ? "criterion has" : "criteria have"} no outcome tag and {untagged === 1 ? "is" : "are"} not counted here.</li>}
-            {report.so_rollup_note && <li>{report.so_rollup_note}</li>}
-          </ul>
+          {groups.map((group) => <OutcomeBars key={group.id} title={group.title} rows={group.rows} showTitle={groups.length > 1} />)}
+          {/* Every number behind the bars, and what the bars leave out. */}
+          <Disclosure summary="View as table" className="signal-rv-outcome-table">
+            <div className="signal-group-flow">
+              {groups.map((group) => <OutcomeTable key={group.id} title={group.title} rows={group.rows} showCaption={groups.length > 1} />)}
+            </div>
+          </Disclosure>
+          {noteCount > 0 && (
+            <Disclosure summary={`Notes on these points (${noteCount})`}>
+              <ul className="signal-outcome-rollup__notes">
+                {reportedOnly.map((note) => <li key={note}>{note}</li>)}
+                {presentation.map((row) => (
+                  <li key={`presentation-${row.so_set_id}-${row.code}`}>
+                    {row.code} ({row.so_set_title}): {formatPoints(row.pending_presentation_points)} presentation points are scored by the panel at the defense and are not part of this share.
+                  </li>
+                ))}
+                {untagged > 0 && <li>{untagged} {untagged === 1 ? "criterion has" : "criteria have"} no outcome tag and {untagged === 1 ? "is" : "are"} not counted here.</li>}
+                {report.so_rollup_note && <li>{report.so_rollup_note}</li>}
+              </ul>
+            </Disclosure>
+          )}
         </>
       )}
       {canRefresh && <RefreshTags report={report} />}

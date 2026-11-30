@@ -91,7 +91,10 @@ import { FindingSourceComparison } from "./FindingSourceComparison";
 import type { EvidenceSourceRequest, OpenEvidenceSource } from "../report/evidenceTypes";
 import { RecordedFindingSources } from "../report/RecordedEvidencePage";
 import { WORKSPACE_STEP_PARAM, WORKSPACE_TABS_ID, workspaceStep, workspaceStepPath, type ReportStep } from "../report/reviewStep";
-import { WorkspaceStepFooter, WorkspaceStepNavigation } from "./WorkspaceSteps";
+import { WorkspaceProgress, WorkspaceStepFooter, WorkspaceStepNavigation } from "./WorkspaceSteps";
+import { Disclosure } from "../ui/Disclosure";
+import { SeverityBand, StatusChip } from "../ui/StatusChip";
+import { Checklist, ChecklistItem, ReadinessBandLarge } from "../report/ReportVisuals";
 import { InWorkspaceBar, LeadingChevronIcon, WorkspaceBarContext } from "./WorkspaceBar";
 import { OriginalityCoverageNotice } from "../report/OriginalityCoverageNotice";
 import { originalityCoverageNote } from "../report/originalityCoverage";
@@ -242,9 +245,9 @@ function ReviewQueue({ findings, legacyUndecided = 0, regions, sourceAvailabilit
                 <button id={`review-finding-${finding.representative.id}`} type="button" onClick={() => onSelect(finding.representative.id)}>
                   <span className="signal-document-finding-number">{findingName(finding)}</span>
                   <strong>{findingTitle(finding)}</strong>
-                  <span className="signal-document-finding-meta">{finding.isSourceAgeNote ? notCountedLabel(finding.representative) : severityLabel(finding.severity)} · {instructorAnchor(finding.representative.page_anchor)} · {precision.label}</span>
+                  <span className="signal-document-finding-meta signal-rv-finding-meta">{finding.isSourceAgeNote ? <span>{notCountedLabel(finding.representative)}</span> : <SeverityBand severity={finding.severity} />}<span>{instructorAnchor(finding.representative.page_anchor)} · {precision.label}</span></span>
                   {finding.flags.length > 1 && <span className="signal-document-finding-locations">{finding.flags.length} recorded locations or scopes</span>}
-                  <span className="signal-document-finding-state">{state}</span>
+                  <span className="signal-document-finding-state"><StatusChip tone={state === "Open" ? "info" : "success"} icon={state === "Open" ? "clock" : "check"}>{state}</StatusChip></span>
                 </button>
               </li>
             );
@@ -502,21 +505,32 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
           {/* A band shown from an earlier read, or saved under unconfirmed
               rules, says so above itself. */}
           {(readFailed || unconfirmedAutomaticRuleRows(report.results).length > 0) && <p className="signal-text-overline">{readFailed ? "Last loaded system readiness" : "Saved readiness band"}</p>}
-          <ReadinessBand status={report.status} />
+          <ReadinessBandLarge status={report.status} />
           <p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity findings."}</p>
-          {report.readiness_basis && <p>{report.readiness_basis}</p>}
           <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
-          <p className="signal-field-hint">{identity.primary} was checked against {appliedRubricsText((report.rubric_sections ?? []).map((section) => section.title), report.rubric_title)}.</p>
+          <Disclosure summary="What this band is based on">
+            <div className="signal-copy-flow">
+              {report.readiness_basis && <p>{report.readiness_basis}</p>}
+              <p className="signal-field-hint">{identity.primary} was checked against {appliedRubricsText((report.rubric_sections ?? []).map((section) => section.title), report.rubric_title)}.</p>
+            </div>
+          </Disclosure>
         </Panel>
         {/* Each rubric's own points: a separate panel from the band (D-038). */}
         <RubricPointsPanel sections={report.rubric_sections ?? []} />
         <PanelScoresPanel summary={report.panel_summary} checkRunId={report.check_run_id} />
         <Panel title="Before you decide" headingId="decision-summary-heading" headingLevel={2} flow="copy">
-          <dl className="signal-decision-summary-facts">
-            <div><dt>Criteria that need you</dt><dd>{report.pending_review_count}</dd><dd><Button variant="quiet" onClick={() => onSelectStep("criteria")}>Open Criteria</Button></dd></div>
-            <div><dt>Open findings marked High</dt><dd>{report.unresolved_high_flag_count}</dd><dd><Button variant="quiet" onClick={() => onSelectStep("findings")}>Open Findings</Button></dd></div>
-            <div><dt>Assessment limits</dt><dd>{coverage.length}</dd><dd><ActionLink to={`/report/${report.check_run_id}?section=limits`} variant="quiet">View limits</ActionLink></dd></div>
-          </dl>
+          {/* A tick where nothing is left, a warning where something still asks for the instructor. */}
+          <Checklist label="Before you decide">
+            <ChecklistItem state={report.pending_review_count > 0 ? "attention" : "done"} label="Criteria that need you" value={report.pending_review_count}
+              action={<Button variant="quiet" onClick={() => onSelectStep("criteria")}>Open Criteria</Button>} />
+            <ChecklistItem state={report.unresolved_high_flag_count > 0 ? "attention" : "done"} label="Open findings marked High" value={report.unresolved_high_flag_count}
+              action={<Button variant="quiet" onClick={() => onSelectStep("findings")}>Open Findings</Button>} />
+            <ChecklistItem state={coverage.length > 0 ? "note" : "done"} label="Assessment limits" value={coverage.length}
+              action={<ActionLink to={`/report/${report.check_run_id}?section=limits`} variant="quiet">View limits</ActionLink>} />
+            {report.panel_summary && <ChecklistItem state={report.panel_summary.submitted < report.panel_summary.assigned ? "note" : "done"} label="Panel score sheets"
+              value={`${report.panel_summary.submitted} of ${report.panel_summary.assigned} in`}
+              action={<ActionLink to={`/panel/checks/${report.check_run_id}`} variant="quiet">Open panel comparison</ActionLink>} />}
+          </Checklist>
         </Panel>
         <SignalDecisionPanel report={report} manuscriptLabel={identity.primary} readFailed={readFailed} retrying={retrying} onRetry={onRetry}
           onReviewCriteria={() => onSelectStep("criteria")} />
@@ -1282,6 +1296,8 @@ export function SignalDocumentViewerPage() {
                   instructorGrades: stepReport?.results.filter((row) => row.outcome !== "escalated" && row.resolution).length,
                   decision: stepReport ? stepReport.decision : undefined }}
                   comments={{ count: commentWorkspace.query.data ? commentWorkspace.comments.length : undefined, selected: commentsOpen, onSelect: openComments }} />
+                {/* Lists only: an open criterion or finding keeps the pane for itself. */}
+                {stepReport && !commentsOpen && !isExploring && !selectedFinding && !searchParams.has("criterion") && <WorkspaceProgress report={stepReport} />}
                 <div ref={setWorkspaceBar} className="signal-review-bar">
                   {(isExploring || selectedFinding) && <nav aria-label="Workspace return" className="signal-review-bar__nav">
                     {/* Opened from the report's findings, the way back is that list, where

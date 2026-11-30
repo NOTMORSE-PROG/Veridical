@@ -46,6 +46,7 @@ const SIGNAL_ROUTE_FILES = new Set([
   "document/ReuseExplorePanel.tsx",
   "document/PassagePairPanel.tsx",
   "document/WorkspaceSteps.tsx",
+  "report/ReportVisuals.tsx",
   "library/LibraryContentPane.tsx",
   "upload/UploadAttemptNotice.tsx",
   "overview/Overview.tsx",
@@ -511,7 +512,7 @@ function scanSignalTsx(name, source, target) {
   }
 }
 
-function scanSignalCss(source, target, definedTokens = DEFINED_SIGNAL_TOKENS) {
+function scanSignalCss(source, target, definedTokens = DEFINED_SIGNAL_TOKENS, name = "ui/signal.css") {
   let braceDepth = 0;
   let reducedMotionDepth = null;
 
@@ -523,7 +524,7 @@ function scanSignalCss(source, target, definedTokens = DEFINED_SIGNAL_TOKENS) {
       const tokenName = refMatch[1];
       if (!definedTokens.has(tokenName)) {
         target.push(
-          `ui/signal.css:${index + 1} undefined token reference ${tokenName} -- declare it in tokens.css`,
+          `${name}:${index + 1} undefined token reference ${tokenName} -- declare it in tokens.css`,
         );
       }
     }
@@ -534,29 +535,29 @@ function scanSignalCss(source, target, definedTokens = DEFINED_SIGNAL_TOKENS) {
     const insideReducedMotion = reducedMotionDepth !== null;
 
     if (RAW_COLOR.test(line)) {
-      target.push(`ui/signal.css:${index + 1} raw color -- declare it in tokens.css`);
+      target.push(`${name}:${index + 1} raw color -- declare it in tokens.css`);
     }
     if (RAW_CSS_SIZE.test(line) && !MEDIA_BREAKPOINT.test(code)) {
-      target.push(`ui/signal.css:${index + 1} ad hoc size -- declare a named Signal token`);
+      target.push(`${name}:${index + 1} ad hoc size -- declare a named Signal token`);
     }
     const zDeclaration = line.match(CSS_Z_DECLARATION);
     if (zDeclaration && !zDeclaration[1].trim().startsWith("var(")) {
-      target.push(`ui/signal.css:${index + 1} raw z-index -- use the Signal z-order scale`);
+      target.push(`${name}:${index + 1} raw z-index -- use the Signal z-order scale`);
     }
     if (TRANSITION_ALL.test(line)) {
-      target.push(`ui/signal.css:${index + 1} transition all -- name the changing properties`);
+      target.push(`${name}:${index + 1} transition all -- name the changing properties`);
     }
     if (
       ANIMATION_DECLARATION.test(line) &&
       (!insideReducedMotion || !TOKENIZED_ANIMATION.test(line))
     ) {
       target.push(
-        `ui/signal.css:${index + 1} animation must use a motion token inside the reduced-motion gate`,
+        `${name}:${index + 1} animation must use a motion token inside the reduced-motion gate`,
       );
     }
     const fontDeclaration = line.match(FONT_FAMILY_DECLARATION);
     if (fontDeclaration && !fontDeclaration[1].trim().startsWith("var(")) {
-      target.push(`ui/signal.css:${index + 1} raw font family -- use a Signal font token`);
+      target.push(`${name}:${index + 1} raw font family -- use a Signal font token`);
     }
 
     const opens = (line.match(/\{/g) ?? []).length;
@@ -622,6 +623,20 @@ scanSignalCss(setupVisualRules, setupVisualFailures, setupVisualTokens);
 scanBrandBorders(setupVisualRules, setupVisualFailures);
 scanLegacyTokens(SETUP_VISUAL_CSS, setupVisualCss, failures);
 failures.push(...setupVisualFailures.map((message) => message.replace("ui/signal.css", SETUP_VISUAL_CSS)));
+// The report's visual stylesheet keeps the same rules as signal.css: tokens
+// only, no ad hoc size or colour. It may also read the chart tokens.
+const REPORT_VISUAL_CSS = "report/report-visual.css";
+const reportVisualCss = readFileSync(join(SRC_DIR, REPORT_VISUAL_CSS), "utf8");
+const chartCss = readFileSync(join(SRC_DIR, "ui", "charts", "charts.css"), "utf8");
+scanSignalCss(
+  reportVisualCss,
+  failures,
+  new Set([
+    ...DEFINED_SIGNAL_TOKENS,
+    ...[...(chartCss + "\n" + reportVisualCss).matchAll(SIGNAL_TOKEN_DEF_RE)].map((match) => match[1]),
+  ]),
+  REPORT_VISUAL_CSS,
+);
 
 for (const normalized of PUBLIC_LAYOUT_PAGES) {
   const source = readFileSync(join(SRC_DIR, normalized), "utf8");

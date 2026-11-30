@@ -921,4 +921,29 @@ describe("review workspace frame", () => {
     expect(screen.getByRole("heading", { name: "System readiness" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Before you decide" })).toBeInTheDocument();
   });
+
+  it("lists what to settle before deciding as a checklist: a warning where something is open, a tick where nothing is", async () => {
+    stubViewer(VIEWER, { ...REPORT, pending_review_count: 0, unresolved_high_flag_count: 1 });
+    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
+    const list = await screen.findByRole("list", { name: "Before you decide" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveAttribute("data-state", "done");
+    expect(items[0]).toHaveTextContent("Clear: Criteria that need you0");
+    expect(items[1]).toHaveAttribute("data-state", "attention");
+    expect(items[1]).toHaveTextContent("Needs attention: Open findings marked High1");
+    // Each line still leads to where it is settled.
+    fireEvent.click(within(items[1]).getByRole("button", { name: "Open Findings" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Findings/ })).toHaveAttribute("aria-selected", "true"));
+  });
+
+  it("keeps what the band rests on one click away on the Decision tab", async () => {
+    stubViewer(VIEWER, REPORT);
+    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
+    const readiness = (await screen.findByRole("heading", { name: "System readiness" })).closest("section")!;
+    expect(within(readiness).getByText(REPORT.reason as string)).toBeVisible();
+    const basis = within(readiness).getByText(/was checked against/);
+    expect(basis).not.toBeVisible();
+    fireEvent.click(within(readiness).getByRole("button", { name: "What this band is based on" }));
+    expect(basis).toBeVisible();
+  });
 });

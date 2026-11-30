@@ -7,6 +7,8 @@ import { REPORT_STEPS, WORKSPACE_TABS_ID, type ReportStep } from "../report/revi
 import { WORKSPACE_STEPS_MAX_PINNED_SHARE } from "../config/ui";
 import { Button } from "../ui/Button";
 import { Tabs, type TabItem } from "../ui/Tabs";
+import { CriteriaProgressBar } from "../report/ReportVisuals";
+import { criteriaProgress } from "../report/reportVisualData";
 
 export interface WorkspaceStepCounts {
   pendingCriteria: number | undefined;
@@ -70,6 +72,18 @@ export function WorkspaceStepNavigation({ current, counts, onSelect, comments }:
       label="Review"
       idPrefix={WORKSPACE_TABS_ID}
     />
+  </div>;
+}
+
+/**
+ * A slim strip under the tabs: how many criteria a person stands behind, how
+ * many carry only a proposed grade and how many have none. It stays in view
+ * on every list tab, so progress is seen without opening the Decision tab.
+ */
+export function WorkspaceProgress({ report }: { report: Pick<ReportOut, "results" | "pending_review_count" | "n_criteria_confirmed" | "n_criteria_proposed"> }) {
+  if (report.results.length === 0) return null;
+  return <div className="signal-rv-workspace-progress">
+    <CriteriaProgressBar model={criteriaProgress(report)} label="Criteria" />
   </div>;
 }
 

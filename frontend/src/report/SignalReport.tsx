@@ -7,7 +7,7 @@ import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState 
 import { useLocation, useNavigate, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { groupDisplayName, manuscriptIdentity } from "../domain/manuscriptLabel";
-import { DECISION_LABEL } from "../domain/decisionTone";
+import { DECISION_LABEL, DECISION_TONE } from "../domain/decisionTone";
 import { pendingRouteReturnElement, rememberRouteReturnFocus, useRouteFocus } from "../routing/useRouteFocus";
 import { auditDestination, validAuditReviewOrigin } from "../routing/auditReturn";
 import { AUDIT_RETURN } from "../config/signalRoutes";
@@ -47,6 +47,10 @@ import { PanelScoresPanel } from "./PanelScoresPanel";
 import { RubricPointsPanel, RubricSectionList } from "./RubricSections";
 import { OutcomeRollup } from "./OutcomeRollup";
 import { appliedRubricsText, rubricNameByCriterion } from "../rubric/rubricFacts";
+import { Disclosure } from "../ui/Disclosure";
+import { SeverityBand, StatusChip } from "../ui/StatusChip";
+import { CriteriaProgressBar, PanelProgressBar, ReadinessBandLarge, ReportIcon, SummaryFact } from "./ReportVisuals";
+import { criteriaProgress, openFindingSeverity, panelProgress } from "./reportVisualData";
 
 type RecordTab = "grades" | "rubrics" | "outcomes" | "findings" | "images" | "limits";
 const RECORD_TAB_PARAM = "section";
@@ -149,6 +153,8 @@ export function SignalReportPage() {
   // which opens on the first step that still needs the instructor.
   const workRemains = Boolean(report && (report.pending_review_count > 0 || hasOpenFindings || !findingsCurrent || !report.decision));
   const reviewPath = reviewDeskDestination(`/report/${id}/document`, location);
+  const criteria = report ? criteriaProgress(report) : undefined;
+  const severity = flagsQuery.data ? openFindingSeverity(flagsQuery.data) : undefined;
   const highFindingsSearch = new URLSearchParams(location.search);
   highFindingsSearch.set("flags_view", "high");
   highFindingsSearch.delete("review_step");
@@ -207,17 +213,38 @@ export function SignalReportPage() {
         <>
           {readFailed && <ReportReadNotice retrying={fetchStatus === "fetching"} onRetry={() => { void refetch(); }} />}
           <p role="status" aria-live="polite" className={missingSourceAction ? undefined : "signal-visually-hidden"}>{missingSourceAction ? "The original source action is no longer available. Review the current report below." : ""}</p>
-          <section className="signal-report-hero" aria-labelledby="readiness-band-heading" aria-describedby={readFailed ? "report-read-failure" : undefined}>
-            <div className="signal-report-hero__summary"><p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="readiness-band-heading"><ReadinessBand status={report.status} /></h2>{needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}<p>{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p>{report.readiness_basis && <p className="signal-report-hero__basis">{report.readiness_basis}</p>}<RuleScopeSummary rows={report.results} checkRunId={id} />
+          {/* The summary: the band, then each fact that feeds a decision drawn
+              once, so the page can be read before it is read through. */}
+          <section className="signal-rv-summary" aria-labelledby="readiness-band-heading" aria-describedby={readFailed ? "report-read-failure" : undefined}>
+            <div className="signal-rv-summary__band">
+              <p className="signal-section-kicker">{readFailed ? "Last loaded readiness band" : scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p>
+              <h2 id="readiness-band-heading"><ReadinessBandLarge status={report.status} /></h2>
+              <p className="signal-rv-summary__reason">{report.reason ?? "This band is derived from the recorded criterion outcomes and integrity signals. Review the evidence below before deciding."}</p>
+              <RuleScopeSummary rows={report.results} checkRunId={id} />
               <div className="signal-control-cluster signal-report-task-actions">
-              {limits.length > 0 && <Link to={jumpTo("coverage-statement-heading")} onClick={focusReportJumpTarget}>{limits.length} assessment {limits.length === 1 ? "limit" : "limits"}</Link>}
+                {limits.length > 0 && <Link className="signal-rv-limit-link" to={jumpTo("coverage-statement-heading")} onClick={focusReportJumpTarget}>
+                  <ReportIcon name="limits" size={16} />{limits.length} assessment {limits.length === 1 ? "limit" : "limits"}</Link>}
+              </div>
+              {(needsReviewReason(report) || report.readiness_basis) && <Disclosure summary="What this band is based on">
+                <div className="signal-copy-flow">
+                  {needsReviewReason(report) && <p className="signal-report-hero__reason-line"><strong>{needsReviewReason(report)}</strong></p>}
+                  {report.readiness_basis && <p className="signal-report-hero__basis">{report.readiness_basis}</p>}
+                </div>
+              </Disclosure>}
             </div>
-            </div>
-            <dl>
-              <div><dt>Unresolved criteria</dt><dd>{report.pending_review_count}</dd></div>
-              <div>
-                <dt>Open high-severity findings counted for readiness</dt>
-                <dd>
+            <dl className="signal-rv-summary__facts">
+              <SummaryFact label="Criteria">
+                <CriteriaProgressBar model={criteria!} />
+                <p className="signal-rv-fact__figure"><strong>{report.pending_review_count}</strong> waiting for you</p>
+              </SummaryFact>
+              <SummaryFact label="Open findings">
+                {/* Counted the way the Findings filters count them, once the list has loaded. */}
+                {severity ? <span className="signal-rv-severity-row">
+                  <SeverityBand severity="high" count={severity.high} />
+                  <SeverityBand severity="med" count={severity.med} />
+                  <SeverityBand severity="low" count={severity.low} />
+                </span> : <span className="signal-field-hint">Loading findings</span>}
+                <p className="signal-rv-fact__figure">
                   {report.unresolved_high_flag_count > 0 ? (
                     <Link
                       to={{ pathname: location.pathname, search: highFindingsSearch.toString(), hash: "integrity-signals" }}
@@ -228,11 +255,18 @@ export function SignalReportPage() {
                       {report.unresolved_high_flag_count}
                       <span aria-hidden="true"> →</span>
                     </Link>
-                  ) : report.unresolved_high_flag_count}
-                </dd>
+                  ) : <strong>{report.unresolved_high_flag_count}</strong>} High counted for readiness
+                </p>
                 {uncountedHigh.length > 0 && <p className="signal-field-hint signal-report-hero__kpi-note">{uncountedHighLine(uncountedHigh)}</p>}
-              </div>
-              <div><dt>Instructor decision</dt><dd>{report.decision ? DECISION_LABEL[report.decision] : "Not recorded"}</dd></div>
+              </SummaryFact>
+              {report.panel_summary && <SummaryFact label="Panel score sheets">
+                <PanelProgressBar model={panelProgress(report.panel_summary)} />
+              </SummaryFact>}
+              <SummaryFact label="Instructor decision">
+                {report.decision
+                  ? <StatusChip tone={DECISION_TONE[report.decision]}>{DECISION_LABEL[report.decision]}</StatusChip>
+                  : <StatusChip icon="clock">Not recorded</StatusChip>}
+              </SummaryFact>
             </dl>
           </section>
           {/* A rubric's own points sit in their own panel, never in the band's (D-038). */}
@@ -260,7 +294,7 @@ export function SignalReportPage() {
             <div className="signal-review-section__heading"><div><p className="signal-section-kicker">{report.pending_review_count > 0 ? "Waiting for you" : "Criteria"}</p><h2 id="report-pending-heading">Criteria needing your judgment</h2></div><span>{report.pending_review_count} {report.pending_review_count === 1 ? "criterion" : "criteria"}</span></div>
             <div className="signal-review-section__body">
               {report.pending_review_count > 0 ? <>
-                <p className="signal-field-hint">These have no accepted grade yet. Grade them in manuscript review, beside the manuscript.</p>
+                <p className="signal-field-hint">No accepted grade yet: grade these in the review, beside the manuscript.</p>
                 {pendingReviewQuery.data && pendingReviewQuery.data.length > 0 && <ul className="signal-chip-list">{pendingReviewQuery.data.map(item => <li key={item.check_result_id}>{rubricNames.has(item.criterion_id) ? `${rubricNames.get(item.criterion_id)}: ` : ""}{item.criterion_text}</li>)}</ul>}
               </> : <EmptyState title="Nothing waiting for you"><p>Every criterion has a recorded grade or assessment limit.</p></EmptyState>}
             </div>
@@ -307,7 +341,7 @@ export function SignalReportPage() {
                 state="partial"
                 headingId="coverage-statement-heading"
                 heading="Assessment limits"
-                intro="Results cover only the checks that ran. Unchecked content is not treated as passed. Check these parts in the manuscript yourself before you decide."
+                intro="Unchecked content is not treated as passed: check these parts in the manuscript yourself before you decide."
                 items={limits}
               /> : <EmptyState title="No assessment limits recorded"><p>The checks that ran did not record a coverage limit for this report.</p></EmptyState>}
             </div>
