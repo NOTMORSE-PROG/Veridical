@@ -60,6 +60,11 @@ const SIGNAL_ROUTE_FILES = new Set([
   "panel/SheetRow.tsx",
   "panel/PanelComparisonPage.tsx",
   "panel/RoleGate.tsx",
+  "rubric/RubricVisuals.tsx",
+  "rubric/RubricIdentityForm.tsx",
+  "outcomes/StudentOutcomes.tsx",
+  "outcomes/OutcomeSetCards.tsx",
+  "outcomes/OutcomeDialogs.tsx",
   "panel/comments/CommentsRail.tsx",
   "shell/ChangePasswordDialog.tsx",
 ]);
@@ -601,6 +606,22 @@ const signalCss = readFileSync(SIGNAL_CSS_FILE, "utf8");
 scanSignalCss(signalCss, failures);
 scanLegacyTokens("ui/signal.css", signalCss, failures);
 scanBrandBorders(signalCss, failures);
+
+// The set-up pictures have their own stylesheet and follow the same rules.
+// Its few size tokens are declared in the theme block at its top, the one
+// place a raw size may be written, so only the rules after it are scanned.
+const SETUP_VISUAL_CSS = "rubric/setup-visual.css";
+const setupVisualCss = readFileSync(join(SRC_DIR, SETUP_VISUAL_CSS), "utf8");
+const setupVisualRules = setupVisualCss.slice(Math.max(0, setupVisualCss.indexOf("@layer components")));
+const setupVisualTokens = new Set([
+  ...DEFINED_SIGNAL_TOKENS,
+  ...[...setupVisualCss.matchAll(SIGNAL_TOKEN_DEF_RE)].map((match) => match[1]),
+]);
+const setupVisualFailures = [];
+scanSignalCss(setupVisualRules, setupVisualFailures, setupVisualTokens);
+scanBrandBorders(setupVisualRules, setupVisualFailures);
+scanLegacyTokens(SETUP_VISUAL_CSS, setupVisualCss, failures);
+failures.push(...setupVisualFailures.map((message) => message.replace("ui/signal.css", SETUP_VISUAL_CSS)));
 
 for (const normalized of PUBLIC_LAYOUT_PAGES) {
   const source = readFileSync(join(SRC_DIR, normalized), "utf8");

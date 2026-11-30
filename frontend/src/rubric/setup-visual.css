@@ -1,0 +1,690 @@
+/*
+ * Pictures for the set-up and list screens (rubrics, manuscripts, checks,
+ * outcomes, panel). Every colour and size is an existing Signal token; the
+ * few sizes below are new and each says why no existing token fits.
+ */
+@theme static {
+  /* The disc that holds a person's initials: two letters at label size need
+     more room than the status marker and less than a control. */
+  --signal-vis-avatar-size: var(--signal-space-6);
+  /* The tallest step of a drawn scale; the short form is for list cards. */
+  --signal-vis-step-height: var(--signal-space-8);
+  --signal-vis-step-height-sm: var(--signal-space-5);
+  /* The narrowest a card column may get before the grid drops a column. */
+  --signal-vis-card-min: var(--signal-pair-card-min);
+  /* A summary tile holds one small picture, so three fit across the detail
+     pane where a full card column would leave only two. */
+  --signal-vis-tile-min: calc(var(--signal-fact-row-label-min) + var(--signal-space-6));
+}
+
+@layer components {
+  /* Shared bits ---------------------------------------------------------- */
+  .signal-vis-chip .signal-icon {
+    flex: none;
+  }
+
+  .signal-vis-chips,
+  .signal-vis-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+    min-inline-size: 0;
+  }
+
+  .signal-vis-plain,
+  .signal-vis-note {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-vis-note {
+    display: block;
+  }
+
+  .signal-button .signal-icon {
+    flex: none;
+  }
+
+  /* Pass mark on its scale ------------------------------------------------ */
+  .signal-vis-track {
+    display: grid;
+    gap: var(--signal-space-1);
+    min-inline-size: 0;
+  }
+
+  .signal-vis-track__scale {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--signal-space-2);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .signal-vis-track__svg {
+    inline-size: 100%;
+    block-size: var(--signal-space-5);
+    overflow: visible;
+  }
+
+  .signal-vis-track--sm .signal-vis-track__svg {
+    block-size: var(--signal-space-4);
+  }
+
+  .signal-vis-track__rail {
+    fill: var(--color-signal-surface-muted);
+    stroke: var(--color-signal-border-strong);
+    stroke-width: var(--signal-border-hairline);
+  }
+
+  .signal-vis-track__fill {
+    fill: var(--color-signal-foundation);
+  }
+
+  .signal-vis-track__tick {
+    stroke: var(--color-signal-ink);
+    stroke-width: var(--signal-focus-ring-width);
+    stroke-linecap: round;
+  }
+
+  .signal-vis-track__text {
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+    overflow-wrap: anywhere;
+  }
+
+  /* Levels as steps ------------------------------------------------------- */
+  .signal-vis-steps {
+    display: flex;
+    /* Where the levels do not fit side by side they run on to a second row
+       rather than break a level's name in the middle of a word. */
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-inline-size: 0;
+  }
+
+  .signal-vis-steps__step {
+    display: grid;
+    grid-template-rows: var(--signal-vis-step-height) auto auto;
+    flex: 1 1 0;
+    gap: var(--signal-space-1);
+    min-inline-size: min-content;
+    max-inline-size: var(--signal-space-24);
+    text-align: center;
+  }
+
+  .signal-vis-steps--sm .signal-vis-steps__step {
+    grid-template-rows: var(--signal-vis-step-height-sm) auto auto;
+  }
+
+  .signal-vis-steps__bar {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .signal-vis-steps__rise {
+    fill: var(--color-signal-foundation);
+  }
+
+  .signal-vis-steps__points {
+    font-family: var(--font-signal-display);
+    font-size: var(--signal-type-body);
+    font-weight: var(--signal-weight-bold);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--signal-line-tight);
+  }
+
+  .signal-vis-steps__name {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+    line-height: var(--signal-line-meta);
+    overflow-wrap: break-word;
+  }
+
+  .signal-vis-steps__mark {
+    grid-row: 4;
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-vis-scale {
+    display: grid;
+    gap: var(--signal-space-1);
+    min-inline-size: 0;
+  }
+
+  /* A count split into parts ---------------------------------------------- */
+  .signal-vis-split {
+    display: grid;
+    gap: var(--signal-space-1);
+    min-inline-size: 0;
+    flex: 1 1 var(--signal-space-24);
+  }
+
+  .signal-vis-split__bar {
+    display: flex;
+    gap: var(--signal-border-emphasis);
+    block-size: var(--signal-space-2);
+    overflow: hidden;
+    border-radius: var(--signal-radius-pill);
+  }
+
+  .signal-vis-split__bar > svg {
+    block-size: 100%;
+  }
+
+  .signal-vis-split__empty {
+    flex: 1;
+    background: var(--color-signal-surface-muted);
+  }
+
+  .signal-vis-split__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-3);
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-vis-split__part {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-1);
+    white-space: nowrap;
+  }
+
+  .signal-vis-split__part strong {
+    color: var(--color-signal-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* People ---------------------------------------------------------------- */
+  .signal-vis-avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--signal-vis-avatar-size);
+    block-size: var(--signal-vis-avatar-size);
+    border: var(--signal-border-emphasis) solid var(--color-signal-surface);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-foundation);
+    color: var(--color-signal-surface);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-bold);
+    line-height: var(--signal-line-tight);
+  }
+
+  .signal-vis-avatar--more {
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink);
+  }
+
+  .signal-vis-avatars {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  .signal-vis-avatars__discs {
+    display: inline-flex;
+  }
+
+  .signal-vis-avatars__discs > * + * {
+    margin-inline-start: calc(var(--signal-space-2) * -1);
+  }
+
+  .signal-vis-avatars__label {
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+  }
+
+  /* Joined segments -------------------------------------------------------- */
+  .signal-vis-toggle {
+    display: inline-flex;
+    justify-self: start;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface);
+  }
+
+  .signal-vis-toggle__option {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--signal-space-2);
+    min-block-size: var(--signal-control-height);
+    padding-inline: var(--signal-space-4);
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    cursor: pointer;
+  }
+
+  .signal-vis-toggle__option + .signal-vis-toggle__option {
+    border-inline-start: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+  }
+
+  .signal-vis-toggle__option:first-child {
+    border-start-start-radius: var(--signal-radius-control);
+    border-end-start-radius: var(--signal-radius-control);
+  }
+
+  .signal-vis-toggle__option:last-child {
+    border-start-end-radius: var(--signal-radius-control);
+    border-end-end-radius: var(--signal-radius-control);
+  }
+
+  /* The radio fills its segment and stays in the tab order; the segment
+     draws the state. */
+  .signal-vis-toggle__option input {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .signal-vis-toggle__option.is-checked {
+    background: var(--color-signal-foundation);
+    color: var(--color-signal-surface);
+  }
+
+  .signal-vis-toggle__option:has(input:focus-visible) {
+    outline: var(--signal-focus-ring-width) solid var(--color-signal-focus);
+    outline-offset: var(--signal-focus-ring-gap);
+  }
+
+  .signal-vis-toggle__option:has(input:disabled) {
+    cursor: not-allowed;
+  }
+
+  .signal-vis-toggle__option:has(input:disabled):not(.is-checked) {
+    color: var(--color-signal-ink-muted);
+  }
+
+  .signal-vis-toggle__option:has(input:disabled) input {
+    cursor: not-allowed;
+  }
+
+  .signal-vis-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Terms and what they mean, inside a disclosure. */
+  .signal-vis-definitions {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-vis-definitions > div {
+    display: grid;
+    grid-template-columns: minmax(var(--signal-queue-tab-min-width), auto) minmax(0, 1fr);
+    gap: var(--signal-space-3);
+  }
+
+  .signal-vis-definitions dt {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-vis-definitions dd {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+  }
+
+  /* Manuscripts queue ------------------------------------------------------- */
+  .signal-vis-queue-help {
+    margin-block-end: var(--signal-space-4);
+  }
+
+  .signal-vis-record .signal-record__state,
+  .signal-vis-record .signal-record__assessment {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  .signal-vis-record .signal-record__identity {
+    display: grid;
+    align-content: start;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-vis-record .signal-process-stepper--compact {
+    inline-size: 100%;
+  }
+
+  /* Start a check: rubrics as selectable cards ------------------------------- */
+  .signal-vis-choice-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--signal-vis-card-min)), 1fr));
+    gap: var(--signal-space-3);
+    border: 0;
+    border-radius: 0;
+  }
+
+  .signal-vis-choice,
+  .signal-vis-choice + .signal-vis-choice {
+    align-content: start;
+    border: var(--signal-border-emphasis) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface);
+  }
+
+  /* The chosen card is told apart by its heavier dark edge and tint as well
+     as the ticked box, never by colour alone. */
+  .signal-vis-choice[data-checked="true"] {
+    border-color: var(--color-signal-foundation);
+    background: var(--color-signal-surface-muted);
+  }
+
+  .signal-vis-choice:has(input:focus-visible) {
+    outline: var(--signal-focus-ring-width) solid var(--color-signal-focus);
+    outline-offset: var(--signal-focus-ring-gap);
+  }
+
+  .signal-vis-choice .signal-rubric-picker__choice {
+    flex-basis: 100%;
+  }
+
+  .signal-vis-choice__facts {
+    display: grid;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+    margin-block-start: var(--signal-space-1);
+  }
+
+  .signal-vis-choice__more {
+    flex: 1 1 100%;
+  }
+
+  /* A neutral chip on a tinted card would vanish into it. */
+  .signal-vis-choice[data-checked="true"] .signal-status-chip--neutral,
+  .signal-rubric-list__item--current .signal-status-chip--neutral,
+  .signal-vis-card[aria-current="true"] .signal-status-chip--neutral {
+    background: var(--color-signal-surface);
+  }
+
+  /* Check progress: the stages as one vertical line of markers --------------- */
+  .signal-vis-stages .signal-check-stage {
+    position: relative;
+  }
+
+  .signal-vis-stages .signal-check-stage:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset-block: 50% -50%;
+    inset-inline-start: calc(var(--signal-space-6) + (var(--signal-criterion-number-size) / 2) - (var(--signal-border-emphasis) / 2));
+    inline-size: var(--signal-border-emphasis);
+    background: var(--color-signal-border-strong);
+  }
+
+  .signal-vis-stages .signal-check-stage__mark {
+    position: relative;
+  }
+
+  /* Cards that select: outcome sets, panel groups ----------------------------- */
+  .signal-vis-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--signal-vis-card-min)), 1fr));
+    gap: var(--signal-space-3);
+  }
+
+  .signal-vis-card {
+    display: grid;
+    align-content: start;
+    gap: var(--signal-space-3);
+    inline-size: 100%;
+    block-size: 100%;
+    min-inline-size: 0;
+    padding: var(--signal-space-4);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-inline-start: var(--signal-focus-ring-width) solid transparent;
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-ink);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .signal-vis-card:hover {
+    border-color: var(--color-signal-border-strong);
+    border-inline-start-color: transparent;
+  }
+
+  /* Yellow marks where the instructor is: the card whose contents are open. */
+  .signal-vis-card[aria-current="true"] {
+    border-inline-start-color: var(--color-signal-brand);
+    background: var(--color-signal-surface-muted);
+  }
+
+  .signal-vis-card__title {
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-section);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-vis-codes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-1) var(--signal-space-2);
+  }
+
+  .signal-vis-code {
+    border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-compact);
+    background: var(--color-signal-surface);
+    padding: 0 var(--signal-space-2);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--signal-line-body);
+  }
+
+  /* A file drop area: the native input covers it, so dropping and choosing
+     both work without script. */
+  .signal-vis-drop {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: var(--signal-space-2);
+    padding: var(--signal-space-6) var(--signal-space-4);
+    border: var(--signal-border-emphasis) dashed var(--color-signal-border-strong);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface-muted);
+    color: var(--color-signal-ink);
+    text-align: center;
+  }
+
+  .signal-vis-drop[data-filled="true"] {
+    border-style: solid;
+    border-color: var(--color-signal-foundation);
+  }
+
+  .signal-vis-drop__text {
+    font-weight: var(--signal-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-vis-drop input {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .signal-vis-drop:has(input:focus-visible) {
+    outline: var(--signal-focus-ring-width) solid var(--color-signal-focus);
+    outline-offset: var(--signal-focus-ring-gap);
+  }
+
+  /* Panel -------------------------------------------------------------------- */
+  .signal-vis-group-card {
+    gap: var(--signal-space-2);
+    justify-items: start;
+    padding-block: var(--signal-space-4);
+  }
+
+  .signal-vis-group-card .signal-vis-split {
+    inline-size: 100%;
+  }
+
+  .signal-vis-person {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  /* Comparison: one row per sheet, name then its bar. */
+  .signal-vis-pass-bars {
+    display: grid;
+    gap: var(--signal-space-4);
+  }
+
+  .signal-vis-pass-bars__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+    gap: var(--signal-space-4);
+  }
+
+  /* The marker on the suggested level of a score sheet row. */
+  .signal-vis-option-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-1);
+  }
+
+  .signal-score-sheet__summary .signal-vis-split {
+    inline-size: 100%;
+  }
+
+  .signal-vis-table-help {
+    padding: var(--signal-space-2) var(--signal-space-5);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+
+  /* Rubrics library -------------------------------------------------------- */
+  .signal-vis-rubric-card {
+    gap: var(--signal-space-3);
+    padding-block: var(--signal-space-4);
+  }
+
+  .signal-vis-rubric-facts {
+    display: grid;
+    gap: var(--signal-space-3);
+    min-inline-size: 0;
+  }
+
+  /* The selected rubric reads top to bottom in one column: name, chips,
+     actions, pictures, then the fields. A side column of buttons squeezed
+     the pictures into a strip. */
+  .signal-vis-rubric-detail {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--signal-space-6);
+    padding-inline-end: var(--signal-space-6);
+  }
+
+  .signal-vis-rubric-detail__main {
+    display: grid;
+    gap: var(--signal-space-4);
+    min-inline-size: 0;
+  }
+
+  .signal-vis-rubric-detail__main > * {
+    margin-block: 0;
+    min-inline-size: 0;
+  }
+
+  .signal-vis-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-3);
+  }
+
+  .signal-vis-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--signal-vis-tile-min)), 1fr));
+    gap: var(--signal-space-4);
+  }
+
+  .signal-vis-tile {
+    display: grid;
+    align-content: start;
+    gap: var(--signal-space-3);
+    min-inline-size: 0;
+    padding: var(--signal-space-4);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    background: var(--color-signal-surface);
+  }
+
+  /* The scale needs the full width for its level names; the two smaller
+     pictures share the row under it. */
+  .signal-vis-tile--wide {
+    grid-column: 1 / -1;
+  }
+
+  .signal-vis-tile__label {
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-vis-lock {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: var(--signal-space-2) var(--signal-space-4);
+  }
+
+  .signal-vis-lock .signal-disclosure {
+    flex: 1 1 var(--signal-vis-card-min);
+    min-inline-size: 0;
+  }
+
+  /* A narrow window, or a desktop window at 200% zoom. */
+  @media (max-width: 767px) {
+    /* The stage rows use the smaller side padding here; the line follows. */
+    .signal-vis-stages .signal-check-stage:not(:last-child)::before {
+      inset-inline-start: calc(var(--signal-space-4) + (var(--signal-criterion-number-size) / 2) - (var(--signal-border-emphasis) / 2));
+    }
+
+    .signal-vis-pass-bars__row,
+    .signal-vis-definitions > div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--signal-space-1);
+    }
+
+    .signal-vis-rubric-detail {
+      padding-inline-end: var(--signal-space-5);
+    }
+  }
+}
