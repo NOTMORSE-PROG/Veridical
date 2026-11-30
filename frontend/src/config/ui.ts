@@ -222,3 +222,5 @@ export const PANEL_CHECK_SCAN_LIMIT = 30;
 // The group's capstone title column holds this many characters (backend
 // `Group.title`, String(500)).
 export const GROUP_TITLE_MAX_CHARS = 500;
+// The group name column holds this many (backend `Group.name`, String(200)).
+export const GROUP_NAME_MAX_CHARS = 200;

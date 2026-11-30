@@ -16,6 +16,8 @@ class GroupOut(BaseModel):
     # NULL = "Not set" -- never guessed (same convention as
     # `ingest_failure_reason` / `ManuscriptListItem.program`).
     program: str | None = None
+    # The capstone title, NULL when none was recorded.
+    title: str | None = None
 
 
 class GroupCollisionOut(BaseModel):

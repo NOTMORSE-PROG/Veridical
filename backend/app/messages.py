@@ -273,3 +273,10 @@ SO_TAGS_PROGRAM_MISMATCH = (
     "Choose outcomes from a set for this program, or from a set with no program. "
     "Nothing was saved."
 )
+
+# Correcting a saved group's name or title (F1).
+GROUP_EDIT_UNGROUPED = (
+    "This record holds manuscripts that have no group yet. It has no name or title to change."
+)
+GROUP_NAME_RESERVED = '"{name}" is kept for manuscripts with no group. Choose another name.'
+GROUP_NAME_TAKEN = 'You already have a group named "{name}". Choose another name.'

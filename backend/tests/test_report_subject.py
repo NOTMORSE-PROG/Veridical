@@ -31,7 +31,10 @@ def test_recorded_identity_survives_current_group_reassignment_without_enrichmen
     assert out.title == "An unrelated study"
     assert out.member_names == ["Ana Cruz", "José Reyes"]
     assert out.basis == "confirmed_assignment_at_check"
-    assert set(out.model_dump()) == {"basis", "title", "member_names"}
+    # The receipt alone never names a later title; the report adds the
+    # group's current title separately (recorded_check_subject).
+    assert set(out.model_dump()) == {"basis", "title", "member_names", "title_at_check"}
+    assert out.title_at_check is None
 
 
 @pytest.mark.parametrize(

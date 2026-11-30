@@ -177,6 +177,8 @@ export function SignalReportPage() {
         purpose={report ? <>
           {report.subject?.basis !== "confirmed_assignment_at_check" && report.manuscript_group_label && <p className="signal-field-hint">Group: {groupDisplayName(report.manuscript_group_label)}</p>}
           {report.subject?.basis === "confirmed_assignment_at_check" && <p className="signal-field-hint">Group members: {report.subject.member_names.join(", ") || "Not recorded"}. Recorded when this check began.</p>}
+          {/* The title follows the group's saved record; the one recorded at check time stays visible. */}
+          {report.subject?.basis === "confirmed_assignment_at_check" && report.subject.title_at_check && <p className="signal-field-hint">Title when this check began: {report.subject.title_at_check}</p>}
         </> : undefined}
       />
 

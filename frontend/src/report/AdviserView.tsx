@@ -188,6 +188,9 @@ export function AdviserViewPage() {
             {report.subject?.basis === "confirmed_assignment_at_check"
               ? <div><dt>Group members</dt><dd>{report.subject.member_names.join(", ") || "Not recorded"} <span className="signal-field-hint">(recorded when this check began)</span></dd></div>
               : <div><dt>{report.manuscript_group_label === UNGROUPED_LABEL && report.manuscript_original_filename ? "Manuscript" : "Group"}</dt><dd>{identity.primary}</dd></div>}
+            {report.subject?.basis === "confirmed_assignment_at_check" && report.subject.title_at_check && (
+              <div><dt>Title when checked</dt><dd>{report.subject.title_at_check}</dd></div>
+            )}
             <div><dt>Rubric</dt><dd>{report.rubric_title}</dd></div>
           </dl>
         </div></header>

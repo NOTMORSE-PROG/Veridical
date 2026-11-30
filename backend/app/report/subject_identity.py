@@ -1,7 +1,11 @@
 """F8/V-081: immutable confirmed-assignment identity for newly created checks.
 
 An assignment records instructor-confirmed group facts, not independently
-verified manuscript authorship. Historical runs are never enriched on read.
+verified manuscript authorship. The members stay exactly as recorded when
+the check began. The title is the one exception: it is the group's identity,
+not a judgment, and an instructor may correct a title read wrongly from the
+title page. A report shows the group's current title and, when that differs
+from the title recorded at check time, keeps the recorded one beside it.
 """
 
 from typing import Literal
@@ -27,6 +31,10 @@ class ReportSubjectOut(BaseModel):
     basis: Literal["confirmed_assignment_at_check", "not_recorded"] = "not_recorded"
     title: str | None = None
     member_names: list[str] = Field(default_factory=list)
+    # The title recorded when the check began, only when the group's saved
+    # title is now different (it was corrected, or the group kept another
+    # title). None when they match or nothing was recorded.
+    title_at_check: str | None = None
 
 
 class SubjectReceipt(BaseModel):
@@ -140,4 +148,14 @@ async def recorded_check_subject(
         or events[0].created_at != run.created_at
     ):
         return ReportSubjectOut()
-    return subject_from_receipt(events[0].payload, run=run, manuscript=manuscript)
+    subject = subject_from_receipt(events[0].payload, run=run, manuscript=manuscript)
+    if subject.basis != "confirmed_assignment_at_check":
+        return subject
+    group_id = SubjectReceipt.model_validate(events[0].payload).group_id
+    group = await session.scalar(
+        select(Group).where(Group.id == group_id, Group.instructor_id == manuscript.instructor_id)
+    )
+    if group is None or group.title == subject.title:
+        # A deleted group leaves the title recorded at check time.
+        return subject
+    return subject.model_copy(update={"title": group.title, "title_at_check": subject.title})

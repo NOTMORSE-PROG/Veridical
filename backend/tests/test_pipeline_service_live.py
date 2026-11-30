@@ -136,7 +136,11 @@ async def test_new_check_records_confirmed_identity_once_and_preserves_history(s
         ).model_dump(mode="json")
         await session.commit()
         run = await create_check_run(session, owner, manuscript_id, rubric_id)
-        assert (await recorded_check_subject(session, run, manuscript)).title == "Saved title"
+        first = await recorded_check_subject(session, run, manuscript)
+        # The group kept its own title, so the report shows it and keeps the
+        # title recorded for this manuscript's assignment beside it.
+        assert first.title == "Current group title"
+        assert first.title_at_check == "Saved title"
         again = await create_check_run(session, owner, manuscript_id, rubric_id)
         assert again.id == run.id
         events = list(
@@ -154,7 +158,20 @@ async def test_new_check_records_confirmed_identity_once_and_preserves_history(s
         manuscript.group_confirmation = None
         await session.commit()
         saved = await recorded_check_subject(session, run, manuscript)
-        assert saved.title == "Saved title" and saved.member_names == ["ana", "josé"]
+        # Members stay as recorded; the title follows the group's correction.
+        assert saved.title == "Changed after this check"
+        assert saved.title_at_check == "Saved title"
+        assert saved.member_names == ["ana", "josé"]
+        group.title = "Saved title"
+        await session.commit()
+        same = await recorded_check_subject(session, run, manuscript)
+        assert same.title == "Saved title" and same.title_at_check is None
+        manuscript.group_id = None
+        await session.commit()
+        await session.delete(group)
+        await session.commit()
+        gone = await recorded_check_subject(session, run, manuscript)
+        assert gone.title == "Saved title" and gone.title_at_check is None
         run.status = CheckRunStatus.done
         await session.commit()
         next_run = await create_check_run(session, owner, manuscript_id, rubric_id)

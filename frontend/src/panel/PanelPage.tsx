@@ -5,6 +5,7 @@
 import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
+import { GroupEditButton, GroupEditDialog } from "../check/GroupDetailsEdit";
 import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
 import { formatDate } from "../domain/localDate";
 import { isNoGroupName, NO_GROUP_LABEL } from "../domain/manuscriptLabel";
@@ -260,14 +261,19 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
     else counts.started += 1;
   }
   const allIn = group.panelists.length > 0 && counts.submitted === group.panelists.length;
+  const [editing, setEditing] = useState(false);
   return (
     <section className="signal-panel-groups__detail signal-section-flow" aria-labelledby={`group-${group.group_id}-title`}>
       <Panel
         title={isNoGroup(group) ? NO_GROUP_LABEL : group.group_name}
         headingId={`group-${group.group_id}-title`}
         headingLevel={2}
-        actions={isNoGroup(group) ? undefined : <Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>}
+        actions={isNoGroup(group) ? undefined : <>
+          <GroupEditButton onClick={() => setEditing(true)} />
+          <Button variant="secondary" onClick={() => onTask({ kind: "assign", group })}>Assign panelist</Button>
+        </>}
       >
+        {editing && <GroupEditDialog groupId={group.group_id} onClose={() => setEditing(false)} />}
         {isNoGroup(group) && <p>These manuscripts have no confirmed group, so no panel can be assigned to them. Confirm each manuscript's group under Manuscripts first.</p>}
         <p className="signal-field-hint">
           {latest ? `Latest finished check: Check ${latest.check_run_id}${latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}` : "No finished check yet"}

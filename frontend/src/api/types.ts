@@ -222,13 +222,20 @@ export interface ManuscriptListItem {
 }
 
 // V-062: a real Group entity, replacing free-text group_label as the
-// identity mechanism -- read-only from the frontend today (no dedicated
-// create/manage screen; a Group is created implicitly by uploading with
-// its name).
+// identity mechanism. A Group is created implicitly by uploading with its
+// name; its owner can correct the name and title (PATCH /groups/{id}).
 export interface GroupOut {
   id: number;
   name: string;
   program: string | null;
+  /** The capstone title; null when none was recorded. */
+  title?: string | null;
+}
+
+/** Body of PATCH /groups/{id}. Only the fields sent change; an empty title clears it. */
+export interface GroupUpdateIn {
+  name?: string;
+  title?: string;
 }
 
 export interface ProgramOut {
@@ -693,7 +700,14 @@ export interface OriginalityScope {
 }
 
 export interface ReportOut extends ReportCommon {
-  subject?: { basis: "confirmed_assignment_at_check" | "not_recorded"; title: string | null; member_names: string[] };
+  subject?: {
+    basis: "confirmed_assignment_at_check" | "not_recorded";
+    /** The group's current saved title. */
+    title: string | null;
+    member_names: string[];
+    /** The title recorded when the check began, only when it differs from `title`. */
+    title_at_check?: string | null;
+  };
   integrity_modules?: IntegrityModuleOut[];
   check_run_id: number;
   assessment_revision: number | null;

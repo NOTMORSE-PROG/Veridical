@@ -1558,10 +1558,19 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
         )
         flow.append(
             Paragraph(
-                "Title and members are the instructor-confirmed assignment saved for this check.",
+                "Members are the instructor-confirmed assignment saved for this check. "
+                "The title is the group's saved title.",
                 styles["caption"],
             )
         )
+        if report.subject.title_at_check:
+            flow.append(
+                Paragraph(
+                    "When this check began, the title was recorded as "
+                    f"“{escape(report.subject.title_at_check)}”.",
+                    styles["caption"],
+                )
+            )
     else:
         flow.append(
             Paragraph(
