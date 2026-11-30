@@ -1,9 +1,14 @@
 // Signed-in shell: a side navigation of places, then the page. The
-// navigation is a full column on a wide window, a labelled rail where the
+// navigation is a full column on a wide window, an icon rail where the
 // working area needs the width, and a drawer behind "Menu" when the window
 // is too narrow for a side column (a zoomed or very narrow desktop window).
 // What it lists comes from config/signalRoutes.ts; nothing here names a
 // destination.
+//
+// The column and the rail are the same markup: every row is a square cell
+// for its icon, then its words. Collapsing only narrows the column, so the
+// icons stay put and the words are clipped away. In the rail the words are
+// still each control's name, and they show beside it on hover and on focus.
 import { type FocusEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuota } from "../api/useQuota";
@@ -12,6 +17,7 @@ import {
   accountRole,
   isWorkbenchRoute,
   SIGNAL_NAVIGATION,
+  SIGNAL_NAVIGATION_BADGE_MAX,
   SIGNAL_NAVIGATION_COLLAPSED_KEY,
   SIGNAL_NAVIGATION_HOME,
   SIGNAL_NAVIGATION_SECTIONS,
@@ -23,14 +29,13 @@ import { CoachMark } from "../onboarding/CoachMark";
 import { TourProvider, useTour } from "../onboarding/TourContext";
 import { Dialog } from "../ui/Dialog";
 import { SignalIcon } from "../ui/icons";
-import { MeterBar } from "../ui/MeterBar";
 import { SignalMark, SignalWordmark } from "../ui/SignalMark";
-import { CountBadge } from "../ui/StatusChip";
 import { cx } from "../ui/cx";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { BackgroundUploadsProvider } from "../upload/BackgroundUploads";
 import { QUOTA_COPY, quotaCapacity } from "./quotaCapacity";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
+import { RailTipAnchor } from "./RailTip";
 import { useServiceMode } from "./useServiceMode";
 
 export type SideNavMode = "expanded" | "rail" | "drawer";
@@ -41,15 +46,21 @@ const SHELL_COPY = {
   navigation: "Primary navigation",
   collapse: "Collapse navigation",
   expand: "Expand navigation",
+  collapseShort: "Collapse",
+  expandShort: "Expand",
   menu: "Menu",
   closeMenu: "Close menu",
   testMode: "Test mode",
   testModeDetail: "AI responses are fixtures.",
-  testModeShort: "Test",
   quotaLabel: QUOTA_COPY.label,
-  quotaShort: "AI",
   needsYou: (count: number) => count === 1 ? "1 needs you" : `${count.toLocaleString()} need you`,
 } as const;
+
+// The badge stays a small pill however much is waiting; the link's name and
+// the rail's tip always carry the real number.
+function badgeText(count: number): string {
+  return count > SIGNAL_NAVIGATION_BADGE_MAX ? `${SIGNAL_NAVIGATION_BADGE_MAX}+` : count.toLocaleString();
+}
 
 function initials(name: string): string {
   return name
@@ -79,23 +90,32 @@ function writeCollapsed(collapsed: boolean) {
   }
 }
 
-function TestModeChip({ variant }: { variant: "full" | "rail" | "bar" }) {
-  if (variant === "rail") {
-    return (
-      <p className="signal-sidenav__test signal-sidenav__test--rail" role="status" aria-label={`${SHELL_COPY.testMode}. ${SHELL_COPY.testModeDetail}`}>
-        <SignalIcon name="warning" size={20} />
-        <span aria-hidden="true">{SHELL_COPY.testModeShort}</span>
-      </p>
-    );
-  }
+// The top bar of a narrow window has room for the two words only.
+function TestModeChip() {
   return (
-    <p className={cx("signal-sidenav__test", variant === "bar" && "signal-sidenav__test--bar")} role="status">
-      <SignalIcon name="warning" size={20} />
-      <span>
-        <strong>{SHELL_COPY.testMode}</strong>
-        {variant === "full" && <span className="signal-sidenav__test-detail">{SHELL_COPY.testModeDetail}</span>}
-      </span>
+    <p className="signal-topbar__test" role="status">
+      <SignalIcon name="flask" size={16} />
+      <strong>{SHELL_COPY.testMode}</strong>
     </p>
+  );
+}
+
+function TestModeNotice({ mode }: { mode: SideNavMode }) {
+  const rail = mode === "rail";
+  return (
+    <RailTipAnchor tip={`${SHELL_COPY.testMode}. ${SHELL_COPY.testModeDetail}`} enabled={rail}>
+      {/* In the rail the words are clipped away, so the notice takes focus
+          there: a keyboard user reaches the same tip a pointer does. */}
+      <p className="signal-sidenav__item signal-sidenav__test signal-on-dark" role="status" tabIndex={rail ? 0 : undefined}>
+        <span className="signal-sidenav__cell">
+          <span className="signal-sidenav__test-mark"><SignalIcon name="flask" /></span>
+        </span>
+        <span className="signal-sidenav__text">
+          <strong className="signal-sidenav__primary">{SHELL_COPY.testMode}</strong>
+          <span className="signal-sidenav__secondary">{SHELL_COPY.testModeDetail}</span>
+        </span>
+      </p>
+    </RailTipAnchor>
   );
 }
 
@@ -104,39 +124,43 @@ function PanelistStatusBlock({ mode }: { mode: SideNavMode }) {
   // are fixtures in test mode, so they are told.
   const { data: service } = useServiceMode();
   if (!service?.fake_llm) return null;
-  return <div className="signal-sidenav__status"><TestModeChip variant={mode === "rail" ? "rail" : "full"} /></div>;
+  return <TestModeNotice mode={mode} />;
+}
+
+// The share of today's requests still left, drawn as a ring. Decoration: the
+// words beside it (or its tip, in the rail) carry the numbers.
+function QuotaRing({ value, max }: { value: number; max: number }) {
+  const share = max > 0 ? Math.min(Math.max(value / max, 0), 1) : 0;
+  return (
+    <svg aria-hidden="true" focusable="false" className="signal-sidenav__ring" viewBox="0 0 24 24">
+      <circle className="signal-sidenav__ring-track" cx="12" cy="12" r="9" />
+      <circle className="signal-sidenav__ring-value" cx="12" cy="12" r="9" pathLength={100} strokeDasharray={`${Math.round(share * 100)} 100`} />
+    </svg>
+  );
 }
 
 function StatusBlock({ mode }: { mode: SideNavMode }) {
   const { data: quota, isPending, isError } = useQuota();
-  const rail = mode === "rail";
   // Fixture responses spend no real requests, so a meter would mislead.
-  if (quota?.mode === "fake") {
-    return <div className="signal-sidenav__status"><TestModeChip variant={rail ? "rail" : "full"} /></div>;
-  }
+  if (quota?.mode === "fake") return <TestModeNotice mode={mode} />;
   const state = quotaCapacity(quota, isPending, isError);
-  if (rail) {
-    return (
-      <div className="signal-sidenav__status">
-        <Link to="/settings#quota-heading" className="signal-sidenav__quota signal-sidenav__quota--rail signal-on-dark" title={state.tooltip ?? state.text}>
-          <SignalIcon name={state.reached ? "warning" : "gauge"} size={20} />
-          <span aria-hidden="true">{SHELL_COPY.quotaShort}</span>
-          <span className="signal-visually-hidden" role="status">{state.sentence ?? state.text}</span>
-        </Link>
-      </div>
-    );
-  }
   return (
-    <div className="signal-sidenav__status">
-      <Link to="/settings#quota-heading" className="signal-sidenav__quota signal-on-dark">
-        <span className="signal-sidenav__quota-label">{SHELL_COPY.quotaLabel}</span>
-        {state.meter && <MeterBar value={state.meter.value} max={state.meter.max} onDark />}
-        <span className="signal-sidenav__quota-value" role="status" aria-label={state.sentence}>
-          {state.reached && <SignalIcon name="warning" size={16} />}
-          {state.text}
+    <RailTipAnchor tip={state.tooltip ?? state.text} enabled={mode === "rail"}>
+      <Link to="/settings#quota-heading" className="signal-sidenav__item signal-sidenav__quota signal-on-dark">
+        <span className="signal-sidenav__cell">
+          {/* An empty budget changes the shape, not only the amount drawn. */}
+          {state.reached
+            ? <SignalIcon name="warning" />
+            : state.meter
+              ? <QuotaRing value={state.meter.value} max={state.meter.max} />
+              : <SignalIcon name="gauge" />}
+        </span>
+        <span className="signal-sidenav__text">
+          <span className="signal-sidenav__secondary">{SHELL_COPY.quotaLabel}</span>
+          <span className="signal-sidenav__primary signal-sidenav__quota-value" role="status" aria-label={state.sentence}>{state.text}</span>
         </span>
       </Link>
-    </div>
+    </RailTipAnchor>
   );
 }
 
@@ -192,7 +216,7 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  function handleBlur(event: FocusEvent<HTMLDivElement>) {
+  function handleBlur(event: FocusEvent<HTMLElement>) {
     const next = event.relatedTarget as Node | null;
     if (next && (event.currentTarget.contains(next) || next === triggerRef.current)) return;
     setOpen(false);
@@ -215,8 +239,15 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
     );
   }
 
+  const rail = mode === "rail";
   return (
-    <div className="signal-sidenav__account signal-account" onBlur={handleBlur}>
+    <RailTipAnchor
+      className="signal-sidenav__account signal-account"
+      tip={`${me.display_name}, ${ROLE_LABEL[role]}`}
+      // The open panel already says who is signed in.
+      enabled={rail && !open}
+      onBlur={handleBlur}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -224,15 +255,17 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
         aria-controls="signal-account-panel"
         aria-label={`Account: ${me.display_name}, ${ROLE_LABEL[role]}`}
         data-tour={role === "instructor" ? "replay-tour-account" : undefined}
-        className="signal-account__trigger signal-on-dark"
+        className="signal-sidenav__item signal-account__trigger signal-on-dark"
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="signal-account__initials" aria-hidden="true">{initials(me.display_name)}</span>
-        <span className={cx("signal-account__identity", mode === "rail" && "signal-visually-hidden")}>
-          <span className="signal-account__name" title={me.display_name}>{me.display_name}</span>
-          <span className="signal-account__role">{ROLE_LABEL[role]}</span>
+        <span className="signal-sidenav__cell">
+          <span className="signal-account__initials" aria-hidden="true">{initials(me.display_name)}</span>
         </span>
-        {mode !== "rail" && <SignalIcon name={open ? "chevron-down" : "chevron-up"} size={16} />}
+        <span className="signal-sidenav__text">
+          <span className="signal-sidenav__primary" title={rail ? undefined : me.display_name}>{me.display_name}</span>
+          <span className="signal-sidenav__secondary">{ROLE_LABEL[role]}</span>
+        </span>
+        {!rail && <span className="signal-sidenav__trail"><SignalIcon name={open ? "chevron-down" : "chevron-up"} size={16} /></span>}
       </button>
       {open && (
         <div id="signal-account-panel" className="signal-account__panel">
@@ -242,7 +275,7 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
             : <AccountActions onDone={() => setOpen(false)} />}
         </div>
       )}
-    </div>
+    </RailTipAnchor>
   );
 }
 
@@ -256,26 +289,27 @@ function NavItem({ item, mode, current, count, initialFocus = false }: {
 }) {
   const rail = mode === "rail";
   const badge = count !== undefined && count > 0 ? count : undefined;
+  const waiting = badge !== undefined ? `, ${SHELL_COPY.needsYou(badge)}` : "";
   return (
-    <li>
+    <RailTipAnchor as="li" tip={`${item.label}${waiting}`} enabled={rail}>
       <Link
         to={item.to}
         className="signal-sidenav__item signal-on-dark"
         aria-current={current ? "page" : undefined}
-        title={rail ? item.label : undefined}
         data-dialog-initial-focus={initialFocus ? "" : undefined}
       >
-        <span className="signal-sidenav__icon">
-          <SignalIcon name={item.icon} size={rail ? 24 : 20} />
-          {rail && badge !== undefined && <CountBadge value={badge} onDark decorative />}
+        <span className="signal-sidenav__cell">
+          <SignalIcon name={item.icon} />
+          {/* On the icon's corner in the rail, at the end of the row otherwise. */}
+          {rail && badge !== undefined && <span className="signal-sidenav__pip" aria-hidden="true">{badgeText(badge)}</span>}
         </span>
-        {/* The rail shows the short word; the link is still named in full. */}
-        <span className="signal-sidenav__label" aria-hidden={rail ? true : undefined}>{rail ? item.shortLabel : item.label}</span>
-        {rail && <span className="signal-visually-hidden">{item.label}</span>}
-        {!rail && badge !== undefined && <CountBadge value={badge} onDark decorative />}
-        {badge !== undefined && <span className="signal-visually-hidden">{`, ${SHELL_COPY.needsYou(badge)}`}</span>}
+        <span className="signal-sidenav__label">{item.label}</span>
+        {!rail && badge !== undefined && (
+          <span className="signal-count-badge signal-count-badge--on-dark signal-sidenav__trail" aria-hidden="true">{badgeText(badge)}</span>
+        )}
+        {waiting && <span className="signal-visually-hidden">{waiting}</span>}
       </Link>
-    </li>
+    </RailTipAnchor>
   );
 }
 
@@ -299,29 +333,16 @@ function SideNavContent({ mode, role, navId, onToggle, expanded }: {
   const counts: Partial<Record<NonNullable<SignalNavigationRoute["badge"]>, number>> = {
     needs_you: stats.data?.needs_attention_count,
   };
-  const rail = mode === "rail";
+  const toggleLabel = expanded ? SHELL_COPY.collapse : SHELL_COPY.expand;
 
   return <>
     {mode !== "drawer" && (
       <div className="signal-sidenav__brand">
         {home && (
           <Link to={home.to} className="signal-brand-link signal-on-dark" aria-label={`VERIDICAL, ${home.label}`}>
-            <SignalMark inverse />
-            {!rail && <SignalWordmark inverse />}
+            <span className="signal-sidenav__cell"><SignalMark inverse /></span>
+            <span className="signal-sidenav__wordmark"><SignalWordmark inverse /></span>
           </Link>
-        )}
-        {onToggle && (
-          <button
-            type="button"
-            className="signal-icon-button signal-sidenav__toggle signal-on-dark"
-            aria-label={expanded ? SHELL_COPY.collapse : SHELL_COPY.expand}
-            title={expanded ? SHELL_COPY.collapse : SHELL_COPY.expand}
-            aria-expanded={expanded}
-            aria-controls={navId}
-            onClick={onToggle}
-          >
-            <SignalIcon name={expanded ? "chevron-left" : "chevron-right"} />
-          </button>
         )}
       </div>
     )}
@@ -330,10 +351,9 @@ function SideNavContent({ mode, role, navId, onToggle, expanded }: {
         const headingId = section.label ? `${headingPrefix}-${section.id}` : undefined;
         return (
           <div key={section.id} className={cx("signal-sidenav__section", section.pinned && "signal-sidenav__section--pinned")}>
-            {section.label && (rail
-              // The rail has no room for the words; a rule keeps the grouping.
-              ? <><hr className="signal-sidenav__rule" /><h2 id={headingId} className="signal-visually-hidden">{section.label}</h2></>
-              : <h2 id={headingId} className="signal-sidenav__heading">{section.label}</h2>)}
+            {/* The heading keeps its place in the rail, where a short rule is
+                drawn in it instead of the words. */}
+            {section.label && <h2 id={headingId} className="signal-sidenav__heading"><span>{section.label}</span></h2>}
             <ul aria-labelledby={headingId}>
               {section.items.map((item, index) => (
                 <NavItem
@@ -350,8 +370,26 @@ function SideNavContent({ mode, role, navId, onToggle, expanded }: {
         );
       })}
     </nav>
-    {role === "panelist" ? <PanelistStatusBlock mode={mode} /> : <StatusBlock mode={mode} />}
-    <AccountBlock mode={mode} role={role} />
+    <div className="signal-sidenav__foot">
+      {role === "panelist" ? <PanelistStatusBlock mode={mode} /> : <StatusBlock mode={mode} />}
+      {/* Kept in one place, collapsed or expanded, so the same spot undoes it. */}
+      {onToggle && (
+        <RailTipAnchor tip={toggleLabel} enabled={mode === "rail"}>
+          <button
+            type="button"
+            className="signal-sidenav__item signal-sidenav__toggle signal-on-dark"
+            aria-label={toggleLabel}
+            aria-expanded={expanded}
+            aria-controls={navId}
+            onClick={onToggle}
+          >
+            <span className="signal-sidenav__cell"><SignalIcon name={expanded ? "panel-collapse" : "panel-expand"} /></span>
+            <span className="signal-sidenav__label">{expanded ? SHELL_COPY.collapseShort : SHELL_COPY.expandShort}</span>
+          </button>
+        </RailTipAnchor>
+      )}
+      <AccountBlock mode={mode} role={role} />
+    </div>
   </>;
 }
 
@@ -390,7 +428,7 @@ function DrawerBar({ role, navId }: { role: SignalNavRole; navId: string }) {
           <SignalWordmark inverse />
         </Link>
       )}
-      {fixtures && <TestModeChip variant="bar" />}
+      {fixtures && <TestModeChip />}
       {open && (
         <Dialog
           title={SHELL_COPY.menu}
@@ -436,7 +474,9 @@ function ShellFrame({ role, children }: { role: SignalNavRole; children?: ReactN
       {drawer
         ? <DrawerBar role={role} navId={navId} />
         : (
-          <aside className={cx("signal-sidenav", `signal-sidenav--${mode}`)}>
+          // A workbench lays its panes out again at every width, so the
+          // column changes width there in one step instead of gliding.
+          <aside className={cx("signal-sidenav", `signal-sidenav--${mode}`, workbench && "signal-sidenav--steady")}>
             <SideNavContent mode={mode} role={role} navId={navId} onToggle={toggle} expanded={expanded} />
           </aside>
         )}
