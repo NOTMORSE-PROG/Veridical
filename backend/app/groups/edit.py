@@ -19,14 +19,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import messages
 from app.audit.service import write_audit_event
+from app.db import DbText
 from app.errors import ConflictError, FileMalformedError, NotFoundError
 from app.groups.selection import SavedGroupOut, get_saved_group
 from app.groups.service import DEFAULT_GROUP_LABEL, normalize_group_name, validate_group_fields
 from app.models.group import Group
 from app.models.manuscript import Manuscript
 
-GroupNameIn = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-GroupTitleIn = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+# DbText refuses text Postgres cannot store (a NUL character, say) with a 422.
+GroupNameIn = Annotated[
+    DbText, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+GroupTitleIn = Annotated[DbText, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
 class GroupUpdateIn(BaseModel):

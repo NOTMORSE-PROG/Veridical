@@ -151,10 +151,13 @@ def test_migration_baselines_match_runtime_without_rewriting_any_record():
                         "FROM check_result r ORDER BY id"
                     )
                 ],
+                # 0059 adds audit_log.instructor_id; existing rows keep it NULL
+                # (checked below), so the comparison leaves the column out.
                 "audits": [
                     r["body"]
                     for r in await c.fetch(
-                        "SELECT to_jsonb(a)::text AS body FROM audit_log a ORDER BY id"
+                        "SELECT (to_jsonb(a)-'instructor_id')::text AS body "
+                        "FROM audit_log a ORDER BY id"
                     )
                 ],
             }
@@ -168,6 +171,12 @@ def test_migration_baselines_match_runtime_without_rewriting_any_record():
             c = await asyncpg.connect(url)
             try:
                 assert await snapshots(c) == before
+                assert (
+                    await c.fetchval(
+                        "SELECT count(*) FROM audit_log WHERE instructor_id IS NOT NULL"
+                    )
+                    == 0
+                )
                 assert [
                     (r["id"], r["judgment_revision"])
                     for r in await c.fetch(

@@ -649,7 +649,14 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
             "n_equations_unchecked",
         }
     assert shared["detail_snapshot"] == "current"
-    assert set(shared["report"]["subject"]) == {"basis", "title", "member_names"}
+    # title_at_check: the title recorded when the check began, kept beside a
+    # corrected group title. Group identity, not student or grading data.
+    assert set(shared["report"]["subject"]) == {
+        "basis",
+        "title",
+        "member_names",
+        "title_at_check",
+    }
     assert shared["report"]["subject"]["basis"] == "not_recorded"
     assert type(shared["report"]["historical_native_math_unverified"]) is bool
     assert shared["report"]["statistical_check_scope"] == {
