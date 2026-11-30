@@ -5,10 +5,9 @@ export type SignalNavSectionId = "work" | "setup" | "records" | "account";
 
 export interface SignalNavigationRoute {
   id: string;
+  // The link's name everywhere. The collapsed rail shows only the icon and
+  // puts these words in a tip beside it.
   label: string;
-  // Shown under the icon when the navigation is a rail. The link keeps the
-  // full label as its accessible name.
-  shortLabel: string;
   description: string;
   to: string;
   icon: SignalIconName;
@@ -97,7 +96,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "overview",
     label: "Overview",
-    shortLabel: "Overview",
     description: "The state of all work at a glance",
     to: "/overview",
     icon: "overview",
@@ -108,7 +106,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "manuscripts",
     label: "Manuscripts",
-    shortLabel: "Manuscripts",
     description: "Manuscripts and work that need attention",
     to: "/dashboard",
     icon: "manuscripts",
@@ -125,7 +122,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "rubrics",
     label: "Rubrics",
-    shortLabel: "Rubrics",
     description: "Rubrics and their review criteria",
     to: "/rubric",
     icon: "rubrics",
@@ -136,7 +132,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "outcomes",
     label: "Student Outcomes",
-    shortLabel: "Outcomes",
     description: "Outcome sets that rubric criteria are tagged with",
     to: "/outcomes",
     icon: "outcomes",
@@ -147,7 +142,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "panel",
     label: "Panel",
-    shortLabel: "Panel",
     description: "Panelists, the groups they score, and their score sheets",
     to: "/panel",
     icon: "panel",
@@ -158,7 +152,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "library",
     label: "Library",
-    shortLabel: "Library",
     description: "Manuscripts that originality checks compare against",
     to: "/library",
     icon: "library",
@@ -169,7 +162,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "history",
     label: "History",
-    shortLabel: "History",
     description: "What VERIDICAL and you did, and the files it keeps",
     to: "/audit",
     icon: "history",
@@ -180,7 +172,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "settings",
     label: "Settings",
-    shortLabel: "Settings",
     description: "Account and review configuration",
     to: "/settings",
     icon: "settings",
@@ -191,7 +182,6 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   {
     id: "my-sheets",
     label: "My score sheets",
-    shortLabel: "Sheets",
     description: "Manuscripts the instructor assigned to you",
     to: "/my-sheets",
     icon: "sheets",
@@ -246,6 +236,9 @@ export const SIGNAL_WORKBENCH_ROUTES: readonly RegExp[] = [
 export function isWorkbenchRoute(pathname: string): boolean {
   return SIGNAL_WORKBENCH_ROUTES.some((pattern) => pattern.test(pathname));
 }
+
+/** The largest count a navigation badge prints; anything above reads "99+". */
+export const SIGNAL_NAVIGATION_BADGE_MAX = 99;
 
 /** Remembers that the instructor collapsed the navigation ("1" or absent). */
 export const SIGNAL_NAVIGATION_COLLAPSED_KEY = "veridical.nav.collapsed";

@@ -149,10 +149,11 @@
   --signal-format-source-min: 22rem;
   --signal-format-criteria-min: 28rem;
   /* Side navigation (V-107). The expanded width fits the longest label with
-     its icon and the count badge; the rail keeps a short label under each
-     icon. */
+     its icon and the count badge; the rail is one square control, the same
+     gutter either side of it and the column's own edge line, so an icon sits
+     in the same place in both. */
   --signal-sidenav-width: 15rem;
-  --signal-sidenav-rail-width: 5.5rem;
+  --signal-sidenav-rail-width: calc(var(--signal-control-height) + var(--signal-space-3) + var(--signal-space-3) + var(--signal-border-hairline));
   --signal-case-rail-width: 18.5rem;
   --signal-inspector-width: 22.5rem;
   --signal-library-card-min-width: 20rem;

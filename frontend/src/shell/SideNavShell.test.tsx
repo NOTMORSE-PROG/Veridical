@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isWorkbenchRoute,
@@ -141,11 +141,35 @@ describe("SideNavShell navigation", () => {
     renderShell("/library", { "/stats": { needs_attention_count: 0 } });
     await screen.findByRole("status", { name: /Local AI request budget: 17 remaining/ });
     expect(screen.getByRole("link", { name: "Manuscripts" })).toBeInTheDocument();
+    expect(document.querySelector(".signal-count-badge")).toBeNull();
   });
+
+  it.each([[27, "27"], [99, "99"], [100, "99+"], [1500, "99+"]])(
+    "prints a count of %s on the badge as %s and keeps the real number in the link's name",
+    async (count, printed) => {
+      renderShell("/library", { "/stats": { needs_attention_count: count } });
+      const link = await screen.findByRole("link", { name: `Manuscripts, ${count.toLocaleString()} need you` });
+      const badge = link.querySelector(".signal-count-badge")!;
+      expect(badge).toHaveTextContent(printed);
+      // The words in the name say it; the pill is for the eye.
+      expect(badge).toHaveAttribute("aria-hidden", "true");
+    },
+  );
 });
 
+// The tip beside an icon-only control. It is drawn for the eye only, so it
+// is looked up among hidden elements.
+function tips(): string[] {
+  return screen.queryAllByRole("tooltip", { hidden: true }).map((tip) => tip.textContent ?? "");
+}
+
+// Real focus, as the Tab key gives it.
+function focus(control: HTMLElement) {
+  act(() => control.focus());
+}
+
 describe("SideNavShell rail and collapse", () => {
-  it("collapses to a labelled rail, remembers it, and keeps every link's full name", async () => {
+  it("collapses to an icon rail, remembers it, and keeps every link's full name", async () => {
     renderShell("/library");
     const toggle = await screen.findByRole("button", { name: "Collapse navigation" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -155,10 +179,14 @@ describe("SideNavShell rail and collapse", () => {
     expect(expand).toHaveAttribute("aria-expanded", "false");
     expect(window.localStorage.getItem(SIGNAL_NAVIGATION_COLLAPSED_KEY)).toBe("1");
     expect(document.querySelector(".signal-app")).toHaveAttribute("data-nav-mode", "rail");
-    for (const label of ["Manuscripts", "Rubrics", "Library", "History", "Settings"]) {
-      expect(screen.getByRole("link", { name: label })).toBeInTheDocument();
+    for (const label of ["Overview", "Manuscripts", "Rubrics", "Student Outcomes", "Panel", "Library", "History", "Settings"]) {
+      const link = screen.getByRole("link", { name: label });
+      // The name is the link's own words, not a browser tooltip.
+      expect(link).toHaveTextContent(label);
+      expect(link).not.toHaveAttribute("title");
     }
     expect(screen.queryByRole("heading", { name: "Set up" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Records" })).toBeInTheDocument();
     fireEvent.click(expand);
     expect(window.localStorage.getItem(SIGNAL_NAVIGATION_COLLAPSED_KEY)).toBeNull();
     expect(document.querySelector(".signal-app")).toHaveAttribute("data-nav-mode", "expanded");
@@ -196,14 +224,78 @@ describe("SideNavShell rail and collapse", () => {
   it("is operable by keyboard: links and the toggle are native controls in reading order", async () => {
     renderShell("/library");
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await screen.findByText("17 of 20 left");
     const order = Array.from(document.querySelectorAll<HTMLElement>(".signal-app a, .signal-app button"))
       .map((node) => node.getAttribute("aria-label") ?? node.textContent ?? "");
-    expect(order.slice(0, 5)).toEqual(["Skip to main content", "VERIDICAL, Overview", "Collapse navigation", "Overview", "Manuscripts"]);
+    // Places first, then the budget, the collapse control and the account.
+    expect(order.slice(0, 4)).toEqual(["Skip to main content", "VERIDICAL, Overview", "Overview", "Manuscripts"]);
+    const settings = order.indexOf("Settings");
+    expect(order.slice(settings + 1, settings + 4)).toEqual([
+      "AI requests today17 of 20 left",
+      "Collapse navigation",
+      "Account: Demo Instructor, Instructor",
+    ]);
     for (const link of within(navigation).getAllByRole("link")) {
       expect(link.tagName).toBe("A");
       expect(link).not.toHaveAttribute("tabindex");
     }
     expect(screen.getByRole("button", { name: "Collapse navigation" }).tagName).toBe("BUTTON");
+  });
+
+  it("shows a control's name beside it in the rail on keyboard focus, and Escape puts it away", async () => {
+    window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
+    renderShell("/library", { "/stats": { needs_attention_count: 27 } });
+    const manuscripts = await screen.findByRole("link", { name: "Manuscripts, 27 need you" });
+    expect(tips()).toEqual([]);
+    focus(manuscripts);
+    expect(tips()).toEqual(["Manuscripts, 27 need you"]);
+    // The count sits on the icon's corner and the tip carries it in words.
+    expect(manuscripts.querySelector(".signal-sidenav__pip")).toHaveTextContent("27");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(tips()).toEqual([]);
+    expect(manuscripts).toHaveFocus();
+    // Moving on shows the next control's name, and leaving the rail none.
+    const library = screen.getByRole("link", { name: "Library" });
+    focus(library);
+    expect(tips()).toEqual(["Library"]);
+    act(() => library.blur());
+    expect(tips()).toEqual([]);
+  });
+
+  it("shows the same name on hover and keeps it while the pointer is on the tip itself", async () => {
+    window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
+    renderShell("/library");
+    const history = await screen.findByRole("link", { name: "History" });
+    fireEvent.mouseEnter(history.closest("li")!);
+    const [tip] = screen.getAllByRole("tooltip", { hidden: true });
+    expect(tip).toHaveTextContent("History");
+    // The tip is part of the row, so reaching it does not leave the row.
+    expect(history.closest("li")).toContainElement(tip);
+    fireEvent.mouseLeave(history.closest("li")!);
+    expect(tips()).toEqual([]);
+  });
+
+  it("names the collapse control, the budget and the account in rail tips", async () => {
+    window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
+    renderShell("/library");
+    await screen.findByRole("status", { name: /Local AI request budget: 17 remaining/ });
+    focus(screen.getByRole("button", { name: "Expand navigation" }));
+    expect(tips()).toEqual(["Expand navigation"]);
+    const account = screen.getByRole("button", { name: "Account: Demo Instructor, Instructor" });
+    focus(account);
+    expect(tips()).toEqual(["Demo Instructor, Instructor"]);
+    // The open panel says who is signed in, so the tip steps aside.
+    fireEvent.click(account);
+    expect(tips()).toEqual([]);
+  });
+
+  it("shows no tips where the words are already beside the icons", async () => {
+    renderShell("/library");
+    const library = await screen.findByRole("link", { name: "Library" });
+    focus(library);
+    fireEvent.mouseEnter(library.closest("li")!);
+    focus(screen.getByRole("button", { name: "Collapse navigation" }));
+    expect(tips()).toEqual([]);
   });
 });
 
@@ -303,18 +395,86 @@ describe("SideNavShell status block", () => {
       expect(screen.getByRole("status", {
         name: "Local AI request budget: 17 remaining. AI configuration was found. Provider access and allowance have not been verified here.",
       })).toBeInTheDocument();
-      // The bar is decoration; the sentence beside it carries the numbers.
-      expect(document.querySelector(".signal-meter")).toHaveAttribute("aria-hidden", "true");
+      // The ring is decoration; the sentence beside it carries the numbers.
+      expect(document.querySelector(".signal-sidenav__ring")).toHaveAttribute("aria-hidden", "true");
+    } else {
+      // Nothing is drawn as a proportion when there is no number to draw.
+      expect(document.querySelector(".signal-sidenav__ring")).toBeNull();
     }
     expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
   });
 
-  it("keeps the rail's quota link named by the full sentence", async () => {
+  it("keeps the rail's quota link named by the full sentence and puts the numbers in its tip", async () => {
     window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
     renderShell("/library");
-    const status = await screen.findByText(/Local AI request budget: 17 remaining/);
-    expect(status.closest("a")).toHaveAttribute("href", "/settings#quota-heading");
-    expect(status.closest("a")).toHaveAttribute("title", "17 of 20 AI requests left today");
+    const status = await screen.findByRole("status", { name: /Local AI request budget: 17 remaining/ });
+    const link = status.closest("a")!;
+    expect(link).toHaveAttribute("href", "/settings#quota-heading");
+    // The two lines are separate blocks on screen; this harness has no layout.
+    expect(link).toHaveAccessibleName(/^AI requests today ?Local AI request budget: 17 remaining/);
+    expect(link).not.toHaveAttribute("title");
+    focus(link);
+    expect(tips()).toEqual(["17 of 20 AI requests left today"]);
+  });
+
+  it("swaps the ring for a warning mark when no requests are left", async () => {
+    renderShell("/library", { "/quota": { mode: "live", key_state: "configured", calls_remaining: 0, daily_limit: 20 } });
+    await screen.findByText("No AI requests left today");
+    expect(document.querySelector(".signal-sidenav__ring")).toBeNull();
+  });
+
+  it("lets the keyboard reach the test mode notice in the rail and read it in a tip", async () => {
+    window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
+    renderShell("/library", { "/quota": { mode: "fake", calls_remaining: 300 } });
+    const notice = (await screen.findByText("Test mode")).closest<HTMLElement>("[role='status']")!;
+    expect(notice).toHaveTextContent("AI responses are fixtures.");
+    expect(notice).toHaveAttribute("tabindex", "0");
+    focus(notice);
+    expect(tips()).toEqual(["Test mode. AI responses are fixtures."]);
+  });
+
+  it("leaves the test mode notice out of the tab order where its words are on screen", async () => {
+    renderShell("/library", { "/quota": { mode: "fake", calls_remaining: 300 } });
+    const notice = (await screen.findByText("Test mode")).closest("[role='status']")!;
+    expect(notice).not.toHaveAttribute("tabindex");
+  });
+});
+
+describe("SideNavShell for a panelist", () => {
+  const PANELIST = { id: 9, email: "cruz@example.edu", display_name: "Prof. Ana Cruz", role: "panelist", onboarding_dismissed_at: null };
+
+  function renderPanelist(route = "/my-sheets") {
+    return renderShell(route, { "/auth/session": { instructor: PANELIST }, "/health": { fake_llm: true } });
+  }
+
+  it("lists the one destination with its name, the collapse control and the account", async () => {
+    renderPanelist();
+    // The shell is drawn again for the role once the session is known.
+    await screen.findByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" });
+    const navigation = screen.getByRole("navigation", { name: "Primary navigation" });
+    expect(within(navigation).getAllByRole("link")).toHaveLength(1);
+    expect(within(navigation).getByRole("link", { name: "My score sheets" })).toHaveAttribute("aria-current", "page");
+    // No group needs a heading when there is one place to go.
+    expect(within(navigation).queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse navigation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" })).toBeInTheDocument();
+    expect(await screen.findByText("Test mode")).toBeInTheDocument();
+  });
+
+  it("keeps every name in the rail and shows it in a tip on focus", async () => {
+    window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
+    renderPanelist();
+    await screen.findByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" });
+    const sheets = screen.getByRole("link", { name: "My score sheets" });
+    expect(document.querySelector(".signal-app")).toHaveAttribute("data-nav-mode", "rail");
+    focus(sheets);
+    expect(tips()).toEqual(["My score sheets"]);
+    focus(screen.getByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" }));
+    expect(tips()).toEqual(["Prof. Ana Cruz, Panelist"]);
+    const notice = (await screen.findByText("Test mode")).closest<HTMLElement>("[role='status']")!;
+    focus(notice);
+    expect(tips()).toEqual(["Test mode. AI responses are fixtures."]);
   });
 });
 
