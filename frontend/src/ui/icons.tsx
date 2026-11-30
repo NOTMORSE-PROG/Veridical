@@ -14,6 +14,9 @@ export type SignalIconName =
   | "settings"
   | "sheets"
   | "menu"
+  | "panel-collapse"
+  | "panel-expand"
+  | "flask"
   | "chevron-left"
   | "chevron-right"
   | "chevron-up"
@@ -43,6 +46,10 @@ const PATHS: Record<SignalIconName, ReactNode> = {
   settings: <><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" /><circle cx="15" cy="7.5" r="2" /><circle cx="9" cy="16.5" r="2" /></>,
   sheets: <><rect x="4.5" y="3.5" width="15" height="17" rx="1.5" /><path d="M8 8.5h8M8 12h8M8 15.5h5" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  // A window with a side column; the chevron says which way the column goes.
+  "panel-collapse": <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9.5 4.5v15" /><path d="m16 9.5-2.5 2.5 2.5 2.5" /></>,
+  "panel-expand": <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9.5 4.5v15" /><path d="m13.5 9.5 2.5 2.5-2.5 2.5" /></>,
+  flask: <><path d="M9 3.5h6" /><path d="M10 3.5v5.75L4.9 18.1a1.6 1.6 0 0 0 1.4 2.4h11.4a1.6 1.6 0 0 0 1.4-2.4L14 9.25V3.5" /><path d="M7.5 14.5h9" /></>,
   "chevron-left": <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />,
   "chevron-right": <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
   "chevron-up": <path d="m5.5 14.5 6.5-6.5 6.5 6.5" />,
