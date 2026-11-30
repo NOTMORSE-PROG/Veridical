@@ -88,8 +88,27 @@ describe("SignalReviewCriteriaPage", () => {
     const locked = { ...RUBRIC, can_edit_criteria: false, criteria: RUBRIC.criteria.map((criterion) => ({ ...criterion, weight: 33.333 })) };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(locked), { status: 200 })));
     renderPage();
-    expect((await screen.findAllByText("the same for all 2 criteria")).length).toBe(2);
+    expect((await screen.findAllByText("Relative weight: the same for all 2 criteria")).length).toBe(2);
     expect(screen.queryByText(/33\.333/)).not.toBeInTheDocument();
+  });
+
+  it("shows a locked criterion's type, scope and scale as chips and steps, with their words", async () => {
+    const scale = [
+      { level: 1, name: "Beginning", descriptor: "Not yet.", points: 1 },
+      { level: 2, name: "Exemplary", descriptor: "Complete.", points: 4 },
+    ];
+    const locked = { ...RUBRIC, can_edit_criteria: false, criteria: RUBRIC.criteria.map((criterion, index) => ({
+      ...criterion, weight: index + 1, scope: index === 0 ? "paper" : "presentation", levels: index === 0 ? scale : null,
+    })) };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(locked), { status: 200 })));
+    renderPage();
+    expect(await screen.findAllByText(/^Type: /)).toHaveLength(2);
+    expect(screen.getByText("Scope: Paper")).toBeInTheDocument();
+    expect(screen.getByText("Scope: Presentation. Scored by the panel at the defense.")).toBeInTheDocument();
+    expect(screen.getAllByText(/^(Low|Medium|High) importance$/)).toHaveLength(2);
+    const steps = within(screen.getByRole("list", { name: "Levels of criterion 1, lowest to highest" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual(["1 point: Beginning", "4 points: Exemplary"]);
+    expect(screen.queryByRole("list", { name: "Levels of criterion 2, lowest to highest" })).not.toBeInTheDocument();
   });
 
   it("sets equal relative weights to 1 each (BUG-580)", async () => {

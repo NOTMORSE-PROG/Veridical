@@ -16,6 +16,10 @@ import {
   formatReviewState, hasParsedLevels, levelAnchorId, levelIssueCopy, openIssues, orderedIssues, tidy, type OpenedAgain, type PendingAcknowledgement,
 } from "./rubricReview";
 import { PageHeader } from "../ui/PageHeader";
+import { Disclosure } from "../ui/Disclosure";
+import { IconChip, LevelSteps, SegmentToggle, SetupIcon, type SetupIconName } from "../ui/SetupVisuals";
+import { ImportanceBand } from "../ui/StatusChip";
+import { NO_LEVELS_CHIP } from "./RubricVisuals";
 import { useAllOutcomeSets, useSaveOutcomeTags } from "../outcomes/useOutcomes";
 import { OutcomeTagField, type OutcomeSetsState } from "./OutcomeTagField";
 import { LevelsEditor } from "./LevelsEditor";
@@ -132,6 +136,10 @@ function toEdits(rows: CriterionRow[]): CriterionEdit[] {
 }
 
 const SCOPE_LABELS: Record<CriterionScope, string> = { paper: "Paper", presentation: "Presentation" };
+// A shape per type: a rule that is checked, text that is read, and evidence
+// that is not in the document at all.
+const TYPE_ICONS: Record<CriterionType, SetupIconName> = { structural: "check", semantic: "eye", not_assessable: "minus" };
+const IMPORTANCE_LEVEL = { Low: "low", Medium: "med", High: "high" } as const;
 const SCOPE_HELP = "Presentation criteria are scored by the panel at the defense, never by the system.";
 
 const CARRY_REASONS: Record<string, string> = {
@@ -277,13 +285,20 @@ function CriterionCard({
       <div className="signal-criterion-card__body signal-copy-flow">
         <div className="signal-criterion-card__heading"><h3>Criterion {index + 1}</h3></div>
         <p>{row.text}</p>
-        <p><strong>Type: </strong>{TYPE_LABELS[row.type]}</p>
-        <p><strong>Scope: </strong>{SCOPE_LABELS[row.scope]}{row.scope === "presentation" && ". Scored by the panel at the defense."}</p>
+        {/* Type, scope and weight as chips: the three facts read at a glance. */}
+        <p className="signal-vis-chips">
+          <IconChip icon={TYPE_ICONS[row.type]} label={`Type: ${TYPE_LABELS[row.type]}`}>{TYPE_LABELS[row.type]}</IconChip>
+          <IconChip icon={row.scope === "presentation" ? "presentation" : "paper"}
+            label={`Scope: ${SCOPE_LABELS[row.scope]}${row.scope === "presentation" ? ". Scored by the panel at the defense." : ""}`}>
+            {SCOPE_LABELS[row.scope]}{row.scope === "presentation" && ", scored by the panel"}
+          </IconChip>
+          {allEqual !== null
+            ? <span className="signal-vis-plain">Relative weight: the same for all {allEqual} criteria</span>
+            : <><ImportanceBand importance={IMPORTANCE_LEVEL[importance(row.weight, average)]} /><span className="signal-vis-plain">Relative weight: {row.weight}</span></>}
+        </p>
+        {(row.levels?.length ?? 0) > 0 && <LevelSteps levels={row.levels ?? []} label={`Levels of criterion ${index + 1}, lowest to highest`} />}
         {tags}
         <p><strong>Evidence expected: </strong>{row.evidence || "Not specified in this version."}</p>
-        <p><strong>Relative weight: </strong>{allEqual !== null
-          ? `the same for all ${allEqual} criteria`
-          : `${row.weight} · ${importance(row.weight, average)} importance`}</p>
         {levels}
       </div>
     </li>
@@ -356,28 +371,27 @@ function CriterionCard({
                 if (raw === "" || /^\d*\.?\d*$/.test(raw)) onChange({ weight: raw === "" || raw === "." ? 0 : Number(raw) });
               }}
             />
-            <span className={`signal-importance signal-importance--${importance(row.weight, average).toLowerCase()}`}>
-              {importance(row.weight, average)} importance
-            </span>
+            <ImportanceBand importance={IMPORTANCE_LEVEL[importance(row.weight, average)]} />
             {weightError && <small id={`criterion-weight-error-${row.key}`} className="signal-field-error">Weight must be greater than zero.</small>}
           </label>
         </div>
         <div className="signal-criterion-card__outcomes">
           <fieldset className="signal-scope-choice" aria-describedby={`criterion-scope-help-${row.key}`}>
             <legend>Scope</legend>
-            <div className="signal-scope-choice__options">
-              {(["paper", "presentation"] as const).map((scope) => (
-                <label key={scope}>
-                  <input type="radio" name={`criterion-scope-${row.key}`} value={scope} checked={row.scope === scope}
-                    aria-label={`${SCOPE_LABELS[scope]}, criterion ${index + 1}`} onChange={() => onChange({ scope })} />
-                  <span>{SCOPE_LABELS[scope]}</span>
-                </label>
-              ))}
-            </div>
-            {/* One explanation at a time: the general line, or the fuller note once chosen. */}
+            <SegmentToggle name={`criterion-scope-${row.key}`} value={row.scope} onChange={(scope) => onChange({ scope })}
+              options={[
+                { value: "paper", label: SCOPE_LABELS.paper, name: `${SCOPE_LABELS.paper}, criterion ${index + 1}`, icon: "paper" },
+                { value: "presentation", label: SCOPE_LABELS.presentation, name: `${SCOPE_LABELS.presentation}, criterion ${index + 1}`, icon: "presentation" },
+              ]} />
+            {/* Once Presentation is chosen its consequence is stated on the
+                card; before that the general line is one click away. */}
             {row.scope === "presentation"
               ? <p id={`criterion-scope-help-${row.key}`} className="signal-scope-choice__note">Presentation criteria are scored by the panel at the defense. The AI does not suggest a level for them.</p>
-              : <p id={`criterion-scope-help-${row.key}`} className="signal-field-hint">{SCOPE_HELP}</p>}
+              : (
+                <Disclosure summary="About scope" summaryLabel={`About scope, criterion ${index + 1}`}>
+                  <p id={`criterion-scope-help-${row.key}`} className="signal-field-hint">{SCOPE_HELP}</p>
+                </Disclosure>
+              )}
           </fieldset>
           {tags}
         </div>
@@ -389,7 +403,16 @@ function CriterionCard({
             onDone={() => levelsEditor.onOpen(false)} />
         ) : (
           <div className="signal-levels-entry">
-            {!row.levels?.length && <p className="signal-field-hint">{LEVELS_EDITOR_COPY.none}</p>}
+            {row.levels?.length
+              ? <LevelSteps levels={row.levels} label={`Levels of criterion ${index + 1}, lowest to highest`} />
+              : (
+                <div className="signal-vis-lock">
+                  <IconChip icon="warning" tone="warning">{NO_LEVELS_CHIP}</IconChip>
+                  <Disclosure summary="What this means" summaryLabel={`What no levels means, criterion ${index + 1}`}>
+                    <p className="signal-field-hint">{LEVELS_EDITOR_COPY.none}</p>
+                  </Disclosure>
+                </div>
+              )}
             {showErrors && levelProblems(row.levels).length > 0 && <p className="signal-field-error">{levelProblems(row.levels)[0]}</p>}
             <Button variant="secondary" aria-label={`${row.levels?.length ? LEVELS_EDITOR_COPY.edit : LEVELS_EDITOR_COPY.addFirst}, criterion ${index + 1}`}
               onClick={() => {
@@ -1082,12 +1105,18 @@ function CriteriaEditor({ id }: { id: number }) {
         <SourceReadingSummary summary={rubric.source_summary} />
         {readOnly
           ? <Alert title="Read-only version" tone="info">
-              <p>{rubric.is_latest_version
-                ? "A check already uses this version. Its criteria are locked so saved results do not change."
-                : "A newer version exists. Reports remain pinned to this history version for traceability."}</p>
-              <p>Upload a new version to make corrections. Existing reports keep their original criteria.</p>
-              <p>Student Outcome tags can still be changed here. Finished reports keep the tags they were checked with.</p>
-              <Button variant="secondary" onClick={() => setUploadOpen(true)}>Upload new version</Button>
+              <p className="signal-vis-chips">
+                <IconChip icon="lock" label="The criteria of this version are locked">Criteria locked</IconChip>
+                <IconChip icon="tag" label="Student Outcome tags can still be changed here">Tags can still change</IconChip>
+              </p>
+              <Disclosure summary="Why this version is read-only">
+                <p>{rubric.is_latest_version
+                  ? "A check already uses this version. Its criteria are locked so saved results do not change."
+                  : "A newer version exists. Reports remain pinned to this history version for traceability."}</p>
+                <p>Upload a new version to make corrections. Existing reports keep their original criteria.</p>
+                <p>Student Outcome tags can still be changed here. Finished reports keep the tags they were checked with.</p>
+              </Disclosure>
+              <Button variant="secondary" onClick={() => setUploadOpen(true)}><SetupIcon name="upload" />Upload new version</Button>
             </Alert>
           : null}
         {rubric.tag_carry_report && <TagCarryNotice report={rubric.tag_carry_report} />}
@@ -1196,9 +1225,11 @@ function CriteriaEditor({ id }: { id: number }) {
             <div>
               <Button ref={addRef} variant="quiet" onClick={addCriterion}>Add criterion</Button>
               <Button variant="secondary" onClick={distributeWeights}>Set equal relative weights</Button>
-              <p>Weights are relative. VERIDICAL shows importance as Low, Medium, or High.</p>
-              <p>Saving or confirming requires text and a relative weight greater than zero for every criterion. Evidence expected is optional.</p>
-              {details !== null && !rubric.is_active && <p>You can save a draft at any time. Activation waits until each item is checked and kept, or no longer applies.</p>}
+              <Disclosure summary="Before you save">
+                <p>Weights are relative. VERIDICAL shows importance as Low, Medium, or High.</p>
+                <p>Saving or confirming requires text and a relative weight greater than zero for every criterion. Evidence expected is optional.</p>
+                {details !== null && !rubric.is_active && <p>You can save a draft at any time. Activation waits until each item is checked and kept, or no longer applies.</p>}
+              </Disclosure>
               {rubric.is_active && <p>This rubric is active. Saved changes apply to new checks straight away.</p>}
             </div>
             <div>

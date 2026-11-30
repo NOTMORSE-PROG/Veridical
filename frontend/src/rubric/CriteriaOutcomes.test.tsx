@@ -85,7 +85,11 @@ describe("criteria review: scope and Student Outcome tags", () => {
     const fetcher = stub(locked, () => ({ ...locked, criteria: locked.criteria.map((row) => row.id === 2
       ? { ...row, student_outcomes: [{ id: 72, code: "SO2", title: "Analyse a problem", so_set_id: 3 }] } : row) }));
     renderPage();
-    expect(await screen.findByText(/Student Outcome tags can still be changed here/)).toBeVisible();
+    // Two chips say what is locked and what is not; the reasons open on request.
+    expect(await screen.findByText("Tags can still change")).toBeVisible();
+    expect(screen.getByText("Criteria locked")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Why this version is read-only" }));
+    expect(screen.getByText(/Student Outcome tags can still be changed here\. Finished reports keep/)).toBeVisible();
     expect(screen.queryByRole("textbox", { name: /Criterion text/ })).not.toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Save outcome tags" });
     expect(save).toBeDisabled();

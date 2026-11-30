@@ -5,6 +5,7 @@ import { useId } from "react";
 import { Link } from "react-router";
 import type { CriterionOutcomeTag, StudentOutcomeSet } from "../api/types";
 import { SignalIcon } from "../ui/icons";
+import { IconChip } from "../ui/SetupVisuals";
 import { outcomeOptionLabel } from "../outcomes/outcomeLabel";
 
 export interface OutcomeSetsState {
@@ -84,7 +85,10 @@ export function OutcomeTagField({ criterionLabel, value, known, sets, onChange, 
               );
             })}
           </select>
-          {value.length === 0 && <p className="signal-field-hint">No outcome tag. Untagged criteria are left out of the outcome roll-up.</p>}
+          {/* The consequence stays on the card, as a chip rather than a sentence. */}
+          {value.length === 0 && (
+            <IconChip icon="tag" label="No outcome tag. Untagged criteria are left out of the outcome roll-up.">No outcome tag: left out of the roll-up</IconChip>
+          )}
         </>
       )}
     </div>
