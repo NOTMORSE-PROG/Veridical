@@ -7,6 +7,8 @@ import type { ProgramOut, StudentOutcome, StudentOutcomeSet } from "../api/types
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { Disclosure } from "../ui/Disclosure";
+import { SetupIcon } from "../ui/SetupVisuals";
 import { outcomeRowErrors, useImportOutcomeSet } from "./useOutcomes";
 
 export function Field({ label, error, help, children, id }: {
@@ -272,12 +274,20 @@ export function ImportDialog({ programs, onImported, onClose }: {
             )}
           </Alert>
         )}
-        <ImportRules />
         <Field id={`${base}-file`} label="Outcomes file" error={fileError}>
-          <input ref={fileRef} id={`${base}-file`} type="file" accept=".csv,.json,text/csv,application/json"
-            aria-invalid={Boolean(fileError) || undefined} aria-describedby={describedBy(`${base}-file`, false, Boolean(fileError))}
-            onChange={(event) => { setFile(event.target.files?.[0] ?? null); importSet.reset(); }} />
+          {/* The file input covers the whole area, so a file can be dropped
+              anywhere on it or chosen with the keyboard. */}
+          <div className="signal-vis-drop" data-filled={file ? "true" : undefined}>
+            <SetupIcon name="upload" size={24} />
+            <span className="signal-vis-drop__text">{file ? file.name : "Drop a CSV or JSON file here, or choose one"}</span>
+            <input ref={fileRef} id={`${base}-file`} type="file" accept=".csv,.json,text/csv,application/json"
+              aria-invalid={Boolean(fileError) || undefined} aria-describedby={describedBy(`${base}-file`, false, Boolean(fileError))}
+              onChange={(event) => { setFile(event.target.files?.[0] ?? null); importSet.reset(); }} />
+          </div>
         </Field>
+        <Disclosure summary="File format and example">
+          <ImportRules />
+        </Disclosure>
         <Field id={`${base}-title`} label="Name of the new set (optional)" help="Left empty, the set gets a default name you can change later.">
           <input id={`${base}-title`} className="signal-input" value={title} onChange={(event) => setTitle(event.target.value)} aria-describedby={`${base}-title-help`} />
         </Field>
@@ -287,7 +297,7 @@ export function ImportDialog({ programs, onImported, onClose }: {
             {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
           </select>
         </Field>
-        <p className="signal-field-hint">The file becomes a new outcome set. To change an existing set, edit its outcomes in the table.</p>
+        <p className="signal-field-hint">The file becomes a new outcome set; an existing set is edited in its table.</p>
       </div>
     </Dialog>
   );

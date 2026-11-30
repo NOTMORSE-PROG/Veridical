@@ -11,8 +11,12 @@ import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
+import { Disclosure } from "../ui/Disclosure";
 import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
+import { IconChip, SetupIcon } from "../ui/SetupVisuals";
+import { OutcomeSetCards } from "./OutcomeSetCards";
+import { taggedCriteriaLabel } from "./outcomeLabel";
 import {
   DeleteOutcomeDialog, DeleteSetDialog, ImportDialog, ImportRules, OutcomeDialog, SetDialog, type OutcomeDraft,
 } from "./OutcomeDialogs";
@@ -22,7 +26,7 @@ import {
 } from "./useOutcomes";
 
 const SET_PARAM = "set";
-const PURPOSE = "The outcomes your program reports on. Tag rubric criteria with them to see points per outcome.";
+const PURPOSE = "Tag rubric criteria with these outcomes to see points per outcome.";
 
 type Editing =
   | { kind: "add" }
@@ -138,9 +142,9 @@ export function StudentOutcomesPage() {
       headingRef={headingRef}
       purpose={<p>{PURPOSE}</p>}
       actions={items.length > 0 ? <>
-        <Button variant="secondary" onClick={() => setEditing({ kind: "new-set" })}>New outcome set</Button>
-        <Button variant="secondary" disabled={!set.data} onClick={() => setEditing({ kind: "add" })}>Add outcome</Button>
-        <Button variant="primary" onClick={() => setEditing({ kind: "import" })}>Upload outcomes file</Button>
+        <Button variant="secondary" onClick={() => setEditing({ kind: "new-set" })}><SetupIcon name="plus" />New outcome set</Button>
+        <Button variant="secondary" disabled={!set.data} onClick={() => setEditing({ kind: "add" })}><SetupIcon name="plus" />Add outcome</Button>
+        <Button variant="primary" onClick={() => setEditing({ kind: "import" })}><SetupIcon name="upload" />Upload outcomes file</Button>
       </> : undefined}
     />
   );
@@ -221,19 +225,21 @@ export function StudentOutcomesPage() {
         {header}
         {statusLine}
         <Panel title="No outcomes yet" headingLevel={2} flow="none" className="signal-outcomes-first-use">
-          <div className="signal-outcomes-first-use__grid">
-            <div className="signal-copy-flow">
+          <div className="signal-copy-flow">
+            <p>Upload your program's outcomes file, or start an empty set and type them in.</p>
+            <div className="signal-control-cluster">
+              <Button variant="primary" onClick={() => setEditing({ kind: "import" })}><SetupIcon name="upload" />Upload outcomes file</Button>
+              <Button variant="secondary" onClick={() => setEditing({ kind: "new-set" })}><SetupIcon name="plus" />Start an empty set</Button>
+            </div>
+            <Disclosure summary="What outcome sets are for">
               <p>
                 Outcome sets list what your program says its graduates can do. Tag rubric criteria with them, and each report
                 shows how many of the rubric points every outcome received.
               </p>
-              <p>Upload your program's outcomes as a file with three columns: code, title and description, or start an empty set and type them in.</p>
-              <div className="signal-control-cluster">
-                <Button variant="primary" onClick={() => setEditing({ kind: "import" })}>Upload outcomes file</Button>
-                <Button variant="secondary" onClick={() => setEditing({ kind: "new-set" })}>Start an empty set</Button>
-              </div>
-            </div>
-            <ImportRules />
+            </Disclosure>
+            <Disclosure summary="File format and example">
+              <ImportRules />
+            </Disclosure>
           </div>
         </Panel>
         {dialogs}
@@ -247,30 +253,7 @@ export function StudentOutcomesPage() {
     <div className="signal-route signal-page-flow signal-outcomes">
       {header}
       {statusLine}
-      <div className="signal-outcomes__set-row">
-        {items.length > 1 && (
-          <div className="signal-form-field signal-outcomes__set-select">
-            <label htmlFor="outcome-set-select">Outcome set</label>
-            <select id="outcome-set-select" className="signal-input" value={selectedId} onChange={(event) => selectSet(Number(event.target.value))}>
-              {items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-            </select>
-          </div>
-        )}
-        {current && (
-          <p className="signal-outcomes__facts">
-            {items.length === 1 && <strong>{current.title}</strong>}
-            <span>Program: {current.program ?? "Not set"}</span>
-            <span>{current.outcomes.length} {current.outcomes.length === 1 ? "outcome" : "outcomes"}</span>
-            <span>{taggedTotal} criterion {taggedTotal === 1 ? "tag" : "tags"}</span>
-          </p>
-        )}
-        {current && (
-          <div className="signal-control-cluster">
-            <Button variant="quiet" onClick={() => setEditing({ kind: "edit-set" })}>Rename or change program</Button>
-            <Button variant="danger-outline" onClick={() => setEditing({ kind: "delete-set", tagCount: taggedTotal || null })}>Delete set</Button>
-          </div>
-        )}
-      </div>
+      <OutcomeSetCards sets={items} selectedId={selectedId} onSelect={selectSet} />
 
       {set.isPending ? (
         <div className="signal-desk-loading" role="status" aria-busy="true"><span>Loading outcomes</span><i /><i /></div>
@@ -281,7 +264,11 @@ export function StudentOutcomesPage() {
         </Alert>
       ) : (
         <Panel title={current.title} headingLevel={2} headingRef={tableHeadingRef} headingFocusable flush
-          count={<span className="signal-field-hint">{current.outcomes.length} {current.outcomes.length === 1 ? "outcome" : "outcomes"}</span>}>
+          count={<span className="signal-field-hint">{current.outcomes.length} {current.outcomes.length === 1 ? "outcome" : "outcomes"} · {taggedTotal} criterion {taggedTotal === 1 ? "tag" : "tags"}</span>}
+          actions={<>
+            <Button variant="quiet" onClick={() => setEditing({ kind: "edit-set" })}><SetupIcon name="pencil" />Rename or change program</Button>
+            <Button variant="danger-outline" onClick={() => setEditing({ kind: "delete-set", tagCount: taggedTotal || null })}><SetupIcon name="trash" />Delete set</Button>
+          </>}>
           {current.outcomes.length === 0 ? (
             <div className="signal-outcomes__empty">
               <p>This set has no outcomes yet. Add them one at a time, or upload a file as a new set.</p>
@@ -306,16 +293,20 @@ export function StudentOutcomesPage() {
                       <th scope="row">{outcome.code}</th>
                       <td>{outcome.title}</td>
                       <td>{outcome.description || <span className="signal-field-hint">No description</span>}</td>
-                      <td>{outcome.tagged_criteria_count}</td>
+                      <td>
+                        {outcome.tagged_criteria_count > 0
+                          ? <IconChip icon="tag" label={taggedCriteriaLabel(outcome.tagged_criteria_count)}>{outcome.tagged_criteria_count}</IconChip>
+                          : <span className="signal-field-hint">0</span>}
+                      </td>
                       <td>
                         <div className="signal-control-cluster signal-outcomes-table__actions">
-                          <Button variant="quiet" aria-label={`Edit ${outcome.code}`} onClick={() => setEditing({ kind: "edit", outcome })}>Edit</Button>
+                          <Button variant="quiet" aria-label={`Edit ${outcome.code}`} onClick={() => setEditing({ kind: "edit", outcome })}><SetupIcon name="pencil" />Edit</Button>
                           <Button variant="quiet" aria-label={`Move ${outcome.code} up`} disabled={index === 0 || replace.isPending}
-                            onClick={() => move(current, outcome, -1)}>Move up</Button>
+                            onClick={() => move(current, outcome, -1)}><SetupIcon name="arrow-up" />Up</Button>
                           <Button variant="quiet" aria-label={`Move ${outcome.code} down`} disabled={index === current.outcomes.length - 1 || replace.isPending}
-                            onClick={() => move(current, outcome, 1)}>Move down</Button>
+                            onClick={() => move(current, outcome, 1)}><SetupIcon name="arrow-down" />Down</Button>
                           <Button variant="quiet" aria-label={`Delete ${outcome.code}`}
-                            onClick={() => setEditing({ kind: "delete", outcome, tagCount: outcome.tagged_criteria_count })}>Delete</Button>
+                            onClick={() => setEditing({ kind: "delete", outcome, tagCount: outcome.tagged_criteria_count })}><SetupIcon name="trash" />Delete</Button>
                         </div>
                       </td>
                     </tr>
@@ -328,7 +319,7 @@ export function StudentOutcomesPage() {
       )}
       {replace.isError && !editing && <Alert title="The order could not be saved" tone="error" role="alert">{errorText(replace.error)}</Alert>}
       <p className="signal-field-hint">
-        Tag criteria with these outcomes on each rubric's criteria screen. <ActionLink to="/rubric" variant="quiet">Open Rubrics</ActionLink>
+        Criteria are tagged on each rubric's criteria screen. <ActionLink to="/rubric" variant="quiet">Open Rubrics</ActionLink>
       </p>
       {dialogs}
     </div>

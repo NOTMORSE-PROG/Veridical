@@ -39,7 +39,12 @@ describe("Student Outcomes screen", () => {
     stub([]);
     renderPage();
     expect(await screen.findByRole("heading", { name: "No outcomes yet" })).toBeVisible();
+    // One line and the two actions on the surface; the explanation and the
+    // file format each open with a click.
+    expect(screen.getByText(/Outcome sets list what your program says its graduates can do/)).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "What outcome sets are for" }));
     expect(screen.getByText(/Outcome sets list what your program says its graduates can do/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "File format and example" }));
     expect(screen.getByRole("table", { name: "Example of the expected columns" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Upload outcomes file" })).toBeVisible();
   });
@@ -131,6 +136,25 @@ describe("Student Outcomes screen", () => {
     expect(await screen.findByText("BSIT Student Outcomes 2026 imported with 1 outcome.")).toBeInTheDocument();
     expect(await screen.findByRole("rowheader", { name: "SO7" })).toBeVisible();
     expect(screen.queryByRole("rowheader", { name: "SO1" })).not.toBeInTheDocument();
+  });
+
+  it("shows each set as a card with its codes and tagged criteria, and opens the one chosen", async () => {
+    const other = { id: 9, title: "BSCS outcomes", program_id: 1, program: "CS", created_at: "", updated_at: "", outcome_count: 1, tagged_criteria_count: 1 };
+    stub([SUMMARY, other], (url) => url.pathname === "/so-sets/9"
+      ? json({ ...other, outcomes: [{ id: 90, code: "CS-a", title: "Design", description: null, position: 0, tagged_criteria_count: 1 }] }) : undefined);
+    renderPage();
+    const cards = within(await screen.findByRole("list", { name: "Outcome sets" }));
+    const first = cards.getByRole("button", { name: /BSIT outcomes/ });
+    expect(first).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(within(first).getByLabelText("2 outcomes")).toHaveTextContent("SO1SO2"));
+    expect(within(first).getByText("Tagged in 4 criteria")).toBeVisible();
+    expect(within(first).getByText("Program: Not set")).toBeVisible();
+    const second = cards.getByRole("button", { name: /BSCS outcomes/ });
+    expect(within(second).getByText("Tagged in 1 criterion")).toBeVisible();
+    expect(second).not.toHaveAttribute("aria-current");
+    fireEvent.click(second);
+    expect(await screen.findByRole("rowheader", { name: "CS-a" })).toBeVisible();
+    expect(cards.getByRole("button", { name: /BSCS outcomes/ })).toHaveAttribute("aria-current", "true");
   });
 
   it("asks again with the tag count when a set's outcomes are in use, and deletes with force", async () => {
