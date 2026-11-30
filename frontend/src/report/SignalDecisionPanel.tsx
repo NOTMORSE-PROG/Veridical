@@ -22,6 +22,8 @@ import { unconfirmedAutomaticRuleRows } from "../domain/ruleScope";
 import { WorkflowLink } from "../routing/WorkflowLink";
 import { workspaceStepPath } from "./reviewStep";
 import { formatDateTime } from "../domain/localDate";
+import { Disclosure } from "../ui/Disclosure";
+import { ReportIcon, type ReportIconName } from "./ReportVisuals";
 
 const DECISION_COPY: Record<Decision, { title: string; confirm: string; phrase: string }> = {
   approved: { title: "Approve for defense?", confirm: "Approve for defense", phrase: "approved for defense" },
@@ -138,17 +140,19 @@ function ReopenDialog({ report, onClose, onSaved, fallbackFocusRef, readFailed, 
 
 // The three decisions are drawn with equal weight, in the same quiet style,
 // so the screen never nudges the instructor toward one of them.
-const DECISION_CHOICES: readonly { decision: Decision; title: string; description: string; needsEveryJudgment: boolean }[] = [
-  { decision: "approved", title: "Approve for defense", description: "The group may proceed to defense.", needsEveryJudgment: true },
-  { decision: "returned", title: "Return for revision", description: "The group revises and you check again.", needsEveryJudgment: false },
-  { decision: "rejected", title: "Reject", description: "The manuscript does not proceed.", needsEveryJudgment: true },
+const DECISION_CHOICES: readonly { decision: Decision; title: string; description: string; needsEveryJudgment: boolean; icon: ReportIconName }[] = [
+  { decision: "approved", title: "Approve for defense", description: "The group may proceed to defense.", needsEveryJudgment: true, icon: "approve" },
+  { decision: "returned", title: "Return for revision", description: "The group revises and you check again.", needsEveryJudgment: false, icon: "return" },
+  { decision: "rejected", title: "Reject", description: "The manuscript does not proceed.", needsEveryJudgment: true, icon: "reject" },
 ];
 
-function ChoiceButton({ title, description, disabled, onClick }: { title: string; description: string; disabled: boolean; onClick: () => void }) {
+function ChoiceButton({ title, description, icon, disabled, onClick }: { title: string; description: string; icon: ReportIconName; disabled: boolean; onClick: () => void }) {
   const titleId = useId();
   const descriptionId = useId();
   // The title alone names the button; the second line describes it.
+  // The icon is the same ink for all three: it says which choice this is, not which is better.
   return <button type="button" className="signal-choice-button" aria-labelledby={titleId} aria-describedby={descriptionId} disabled={disabled} onClick={onClick}>
+    <span className="signal-choice-button__icon"><ReportIcon name={icon} size={24} /></span>
     <span id={titleId} className="signal-choice-button__title">{title}</span>
     <span id={descriptionId} className="signal-choice-button__description">{description}</span>
   </button>;
@@ -185,15 +189,18 @@ export function SignalDecisionPanel({ report, manuscriptLabel, readFailed, retry
       </div>
     </div> : <div className="signal-decision-choice">
       <div className="signal-decision-choice__actions">
-        {DECISION_CHOICES.map((choice) => <ChoiceButton key={choice.decision} title={choice.title} description={choice.description}
+        {DECISION_CHOICES.map((choice) => <ChoiceButton key={choice.decision} title={choice.title} description={choice.description} icon={choice.icon}
           disabled={unavailable || (pending && choice.needsEveryJudgment)} onClick={() => setOpenDecision(choice.decision)} />)}
       </div>
       {/* A disabled choice always has its reason printed beside it. */}
       {pending && <p className="signal-decision-choice__reason">
-        <strong>{pendingReason}</strong> Approve and Reject wait for them. You can return this manuscript for revision with a reason; returning does not grade or exclude these criteria. {onReviewCriteria
+        <strong>{pendingReason}</strong> Approve and Reject wait for them. {onReviewCriteria
           ? <Button variant="quiet" onClick={onReviewCriteria}>Open Criteria</Button>
           : <WorkflowLink className="signal-link-button" to={workspaceStepPath(report.check_run_id, "criteria")}>Open Criteria</WorkflowLink>}
       </p>}
+      {pending && <Disclosure summary="Returning with criteria still open">
+        <p>You can return this manuscript for revision with a reason; returning does not grade or exclude these criteria.</p>
+      </Disclosure>}
     </div>}
     {openDecision && <DecisionDialog key={`${report.check_run_id}:${openDecision}`} decision={openDecision} report={report} manuscriptLabel={manuscriptLabel} readFailed={readFailed} retrying={retrying} onRetry={onRetry} onClose={() => setOpenDecision(undefined)} onSaved={saved} fallbackFocusRef={headingRef} />}
     {reopen && <ReopenDialog key={`${report.check_run_id}:reopen`} report={report} readFailed={readFailed} retrying={retrying} onRetry={onRetry} onClose={() => setReopen(false)} onSaved={saved} fallbackFocusRef={headingRef} />}
@@ -215,7 +222,8 @@ export function DecisionRecord({ report }: { report: ReportOut }) {
       {report.decision_note && <blockquote><strong>Decision note</strong><span>{report.decision_note}</span></blockquote>}
       <p className="signal-field-hint">To reopen this decision, open the review and go to its Decision tab.</p>
     </div> : <>
-      <p>No decision recorded yet. VERIDICAL does not approve or block a defense; you record the decision in the review.</p>
+      <p><StatusChip icon="clock">No decision recorded yet</StatusChip></p>
+      <p>VERIDICAL does not approve or block a defense; you record the decision in the review.</p>
       <ActionLink to={reviewPath} variant="secondary">Record decision in review</ActionLink>
     </>}
   </Panel>;

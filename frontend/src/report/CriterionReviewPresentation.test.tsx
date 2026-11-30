@@ -19,6 +19,26 @@ async function show(item: EscalatedItemOut) {
   await screen.findByRole("heading", { name: item.criterion_text });
 }
 
+describe("criteria list in the review", () => {
+  it("shows each waiting criterion with a state chip, its own level scale and a count of quoted passages", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [record({
+      evidence: [{ quote: "A quoted passage.", anchor: "page 3" }],
+      levels: [{ level: 2, name: "Proficient", descriptor: "", points: 2 }, { level: 1, name: "Beginning", descriptor: "", points: 1 }],
+    })] }));
+    renderWithProviders(<SignalEscalatedPanel checkRunId={5} />, { route: "/report/5/document?view=decision&pane=review" });
+    const row = (await screen.findByRole("heading", { name: "Custom requirement needing review" })).closest("article")!;
+    expect(within(row).getByText("Needs your judgment").closest(".signal-status-chip")!.querySelector("svg")).not.toBeNull();
+    // The rubric's levels, lowest first; none is marked because none is recorded.
+    expect(Array.from(row.querySelectorAll(".signal-rv-steps__name")).map((node) => node.textContent)).toEqual(["Beginning", "Proficient"]);
+    expect(row.querySelector(".signal-rv-steps [data-current='true']")).toBeNull();
+    expect(within(row).getByText("2 levels: Beginning, Proficient")).toBeInTheDocument();
+    expect(within(row).getByText("1 quoted passage")).toBeVisible();
+    // The longer note on what a recorded passage shows is behind its own toggle.
+    const note = screen.getByRole("button", { name: "What a recorded passage shows" });
+    expect(note).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
 describe("instructor assessment interpretation", () => {
   it("does not offer acceptance when an explicit support code lacks the optional withholding boolean", async () => {
     await show(record({ review_reason: "support_incomplete", ai_majority_verdict: "pass" }));
