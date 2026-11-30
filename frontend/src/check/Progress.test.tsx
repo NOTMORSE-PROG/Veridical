@@ -625,7 +625,8 @@ describe("rubrics on the progress page (V-108)", () => {
       { id: 1, title: "Capstone Format", kind: "general", position: 0, counts_toward_readiness: true },
     ] } }));
     renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
-    expect(await screen.findByText("2 rubrics: Capstone Format; SO Research")).toBeVisible();
-    expect(screen.getByText("Rubrics", { selector: "dt" })).toBeVisible();
+    const term = await screen.findByText("Rubrics", { selector: "dt" });
+    const chips = within(term.nextElementSibling as HTMLElement).getAllByRole("listitem");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Capstone Format", "SO Research"]);
   });
 });

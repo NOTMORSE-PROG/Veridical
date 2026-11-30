@@ -9,7 +9,10 @@ import { ApiError } from "../api/client";
 import type { Rubric, RubricKind, RubricListItem, RubricRole } from "../api/types";
 import { Alert } from "../ui/Alert";
 import { Dialog } from "../ui/Dialog";
-import { StatusChip } from "../ui/StatusChip";
+import { Disclosure } from "../ui/Disclosure";
+import { IconChip, PassMarkTrack, SegmentToggle, SetupIcon, SplitBar } from "../ui/SetupVisuals";
+import { KindChip, NO_LEVELS_CHIP } from "../rubric/RubricVisuals";
+import { criteriaSplitParts } from "../rubric/rubricScale";
 import { formatManuscriptOption, manuscriptIdentity } from "../domain/manuscriptLabel";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
 import { useRubricDetails, useRubricFamilies } from "../rubric/useRubric";
@@ -21,7 +24,7 @@ import { SelectionEstimate } from "./SelectionEstimate";
 import {
   effectiveRoles, estimateBlocksStart, estimateState, moveRubric, noRubricCounts, requestsWord, toggleRubric,
 } from "./rubricSelection";
-import { criteriaBreakdown, isRubricDetail, kindLabel, passMarkLabel } from "../rubric/rubricFacts";
+import { isRubricDetail, passMarkLabel } from "../rubric/rubricFacts";
 import { hasLevelledPaperCriterion } from "../rubric/levelRules";
 import { NO_LEVELS_WARNING } from "../rubric/rubricCopy";
 import { SignalIcon } from "../ui/icons";
@@ -49,6 +52,12 @@ interface Problem {
 
 const ROLE_LABEL: Record<RubricRole, string> = {
   counts: "Counts toward readiness",
+  reported_only: "Reported only",
+};
+
+// The words drawn on the two segments; the full role is the radio's name.
+const ROLE_SHORT: Record<RubricRole, string> = {
+  counts: "Counts",
   reported_only: "Reported only",
 };
 
@@ -381,7 +390,7 @@ export function NewCheckModal({
           <fieldset className="signal-rubric-picker" aria-describedby={rubricInvalid ? "rubric-hint rubric-err" : "rubric-hint"}>
             <legend className="signal-text-label">Rubrics to apply</legend>
             <p id="rubric-hint" className="signal-text-help">
-              Select at least one. The four integrity checks run once for the manuscript, however many rubrics you choose.
+              Select at least one; the four integrity checks run once for the manuscript.
             </p>
             {familiesPending ? (
               <div role="status" aria-live="polite" aria-busy="true" className="signal-note signal-inline-row">
@@ -399,7 +408,7 @@ export function NewCheckModal({
                 {groups.map((group) => (
                   <div key={group.kind} className="signal-rubric-picker__group">
                     {groups.length > 1 && <p className="signal-rubric-picker__group-title">{group.label}</p>}
-                    <ul className="signal-rubric-picker__list">
+                    <ul className="signal-rubric-picker__list signal-vis-choice-list">
                       {group.items.map((f) => {
                         const detail = details.get(f.id);
                         const index = eligibleFamilies.indexOf(f);
@@ -409,7 +418,7 @@ export function NewCheckModal({
                         firstRendered = true;
                         const checked = selected.includes(f.id);
                         return (
-                          <li key={f.id} className="signal-rubric-picker__row">
+                          <li key={f.id} className="signal-rubric-picker__row signal-vis-choice" data-checked={checked ? "true" : undefined}>
                             <label className="signal-rubric-picker__choice">
                               <input
                                 ref={isFirst ? firstRubricRef : undefined}
@@ -422,16 +431,20 @@ export function NewCheckModal({
                                 <strong>{f.title} <span>Version {f.version}</span></strong>
                                 <span className="signal-format-choice-context">{formatChoiceContext(f, eligibleFamilies)}</span>
                                 {detail && (
-                                  <span className="signal-rubric-picker__facts">
-                                    <StatusChip>{kindLabel(detail.kind)}</StatusChip>
-                                    <span>{passMarkLabel(detail)}</span>
-                                    <span>{criteriaBreakdown(detail.criteria)}</span>
+                                  <span className="signal-vis-choice__facts">
+                                    <span className="signal-vis-chips">
+                                      <KindChip kind={detail.kind} />
+                                      {!hasLevelledPaperCriterion(detail.criteria) && (
+                                        <IconChip icon="warning" tone="warning" label="No levels yet, so this rubric shows no points or pass mark">{NO_LEVELS_CHIP}</IconChip>
+                                      )}
+                                    </span>
+                                    {detail.effective_pass_mark !== undefined
+                                      ? <PassMarkTrack size="sm" passMark={detail.effective_pass_mark} text={passMarkLabel(detail)} />
+                                      : <span>{passMarkLabel(detail)}</span>}
+                                    <SplitBar parts={criteriaSplitParts(detail.criteria)} label="Criteria by scope" />
                                   </span>
                                 )}
                                 {failed && <span className="signal-text-help">Kind and pass mark could not be loaded.</span>}
-                                {checked && detail && !hasLevelledPaperCriterion(detail.criteria) && (
-                                  <span className="signal-rubric-picker__warning"><SignalIcon name="warning" size={16} />{NO_LEVELS_WARNING}</span>
-                                )}
                                 {checked && priced && (
                                   <span className="signal-text-help">
                                     {priced.predicted_grading_calls === 0
@@ -443,6 +456,12 @@ export function NewCheckModal({
                             </label>
                             <Link to={`/rubric/${f.id}/review`} target="_blank" rel="noopener noreferrer" className="signal-text-link"
                               aria-label={`View criteria of ${f.title}, version ${f.version}${eligibleFamilies.some((other) => other.id !== f.id && other.title === f.title && other.version === f.version) ? `, rubric #${f.id}` : ""} (opens in a new tab)`}>View criteria</Link>
+                            {/* Outside the label, so opening it never ticks the box. */}
+                            {checked && detail && !hasLevelledPaperCriterion(detail.criteria) && (
+                              <Disclosure summary="What no levels means" summaryLabel={`What no levels means for ${f.title}`} className="signal-vis-choice__more">
+                                <p className="signal-rubric-picker__warning"><SignalIcon name="warning" size={16} />{NO_LEVELS_WARNING}</p>
+                              </Disclosure>
+                            )}
                           </li>
                         );
                       })}
@@ -467,11 +486,14 @@ export function NewCheckModal({
         {selected.length > 1 && (
           <section className="signal-rubric-order" aria-labelledby="rubric-order-heading">
             <h3 id="rubric-order-heading" className="signal-text-label">Report order and roles</h3>
-            <p className="signal-text-help">
-              The first rubric is the primary one and its section comes first. A rubric that counts toward readiness is part
-              of the readiness band. A reported only rubric gets its own section and points but does not move the band. At
-              least one rubric must count.
-            </p>
+            <p className="signal-text-help">The first rubric is the primary one; at least one must count.</p>
+            <Disclosure summary="How order and roles work">
+              <p className="signal-text-help">
+                The first rubric is the primary one and its section comes first. A rubric that counts toward readiness is part
+                of the readiness band. A reported only rubric gets its own section and points but does not move the band. At
+                least one rubric must count.
+              </p>
+            </Disclosure>
             <ol className="signal-rubric-order__list">
               {selected.map((id, position) => {
                 const family = familyById.get(id);
@@ -484,19 +506,18 @@ export function NewCheckModal({
                     </div>
                     <div className="signal-control-cluster">
                       <button type="button" className="signal-button signal-button--quiet" disabled={position === 0}
-                        aria-label={`Move ${family.title} up`} onClick={() => setSelection(moveRubric(selected, id, -1))}>Move up</button>
+                        aria-label={`Move ${family.title} up`} onClick={() => setSelection(moveRubric(selected, id, -1))}><SetupIcon name="arrow-up" />Move up</button>
                       <button type="button" className="signal-button signal-button--quiet" disabled={position === selected.length - 1}
-                        aria-label={`Move ${family.title} down`} onClick={() => setSelection(moveRubric(selected, id, 1))}>Move down</button>
+                        aria-label={`Move ${family.title} down`} onClick={() => setSelection(moveRubric(selected, id, 1))}><SetupIcon name="arrow-down" />Move down</button>
                     </div>
                     <fieldset className="signal-rubric-order__roles">
                       <legend className="signal-visually-hidden">Role of {family.title}</legend>
-                      {(["counts", "reported_only"] as const).map((role) => (
-                        <label key={role} className="signal-inline-row">
-                          <input type="radio" name={`rubric-role-${id}`} value={role} checked={roles[id] === role}
-                            onChange={() => setRoleOverrides((current) => ({ ...current, [id]: role }))} />
-                          {ROLE_LABEL[role]}
-                        </label>
-                      ))}
+                      <SegmentToggle name={`rubric-role-${id}`} value={roles[id]}
+                        onChange={(role) => setRoleOverrides((current) => ({ ...current, [id]: role }))}
+                        options={[
+                          { value: "counts", label: ROLE_SHORT.counts, name: ROLE_LABEL.counts },
+                          { value: "reported_only", label: ROLE_SHORT.reported_only, name: ROLE_LABEL.reported_only },
+                        ]} />
                     </fieldset>
                   </li>
                 );
@@ -519,10 +540,7 @@ export function NewCheckModal({
           onRetry={() => { void estimate.refetch(); }}
         />
 
-        <p className="signal-text-help">
-          Checks run one at a time. If another is already in progress, this one queues automatically and starts as soon as
-          it's free.
-        </p>
+        <p className="signal-text-help">Checks run one at a time; this one queues if another is running.</p>
 
         {serverError && (
           <Alert title="The check could not be started. Nothing was spent." tone="error" role="alert">{serverError}</Alert>

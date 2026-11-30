@@ -1,7 +1,8 @@
 import { ReviewDeskReturnLink } from "../routing/ReviewDeskReturnLink";
 // Screen 4g — transparent, cancellable check progress (F3.1–F3.6/F8.1).
-import { appliedRubricsText } from "../rubric/rubricFacts";
 import { useEffect, useRef, useState } from "react";
+import { Disclosure } from "../ui/Disclosure";
+import { IconChip, SetupIcon, type SetupIconName } from "../ui/SetupVisuals";
 import { useParams } from "react-router";
 import type { CheckRun, CheckRunStatus, ReportOut } from "../api/types";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
@@ -125,13 +126,15 @@ function toStage(run: CheckRun, key: string, label: string, summary: ProgressSum
   return { id: key, label, state: "pending", tagText: "Not started yet" };
 }
 
-const STAGE_MARKS: Record<StageState, string> = {
-  attention: "!",
-  blocked: "Ⅱ",
-  done: "✓",
-  pending: "·",
-  running: "→",
-  skipped: "-",
+// One shape per state, so a stage is read from its marker even without the
+// word beside it: a check, a play arrow, a pause, a warning, a clock, a dash.
+const STAGE_ICONS: Record<StageState, SetupIconName> = {
+  attention: "warning",
+  blocked: "pause",
+  done: "check",
+  pending: "clock",
+  running: "play",
+  skipped: "minus",
 };
 
 // A check exists only for a confirmed rubric and a prepared manuscript, so
@@ -148,6 +151,13 @@ function processSteps(run: CheckRun, report: ReportOut | undefined) {
     panel: report ? panelProcessFacts(report.panel_summary, run.id) : undefined,
     result: { decision: report?.decision ?? null, href: run.status === "done" ? workspaceStepPath(run.id, "decision") : undefined },
   });
+}
+
+/** The rubrics this check applies, in report order, one name each. A check
+ * from before several rubrics could be chosen names its one rubric. */
+function appliedRubricTitles(run: Pick<CheckRun, "rubrics" | "rubric_title">): string[] {
+  const titles = [...(run.rubrics ?? [])].sort((a, b) => a.position - b.position).map((rubric) => rubric.title).filter((title) => title.trim());
+  return titles.length > 0 ? titles : [run.rubric_title ?? "Active rubric"];
 }
 
 function manuscriptLabel(run: CheckRun): string {
@@ -216,11 +226,12 @@ export function CheckProgressPage() {
 
           <div className="signal-check-layout">
           <section className="signal-check-pipeline" aria-labelledby="pipeline-heading">
-            <div className="signal-section-heading"><div><h2 id="pipeline-heading">Stages</h2></div><p>Completed work remains traceable even if this run stops.</p></div>
-            <ol className="signal-check-track">
+            <div className="signal-section-heading"><div><h2 id="pipeline-heading">Stages</h2></div>
+              <Disclosure summary="If this check stops"><p>Completed work remains traceable even if this run stops.</p></Disclosure></div>
+            <ol className="signal-check-track signal-vis-stages">
               {STAGE_ORDER.map(({ key, label }) => toStage(run, key, label, summary!)).map((stage) => (
                 <li key={stage.id} className={`signal-check-stage signal-check-stage--${stage.state}`} aria-current={stage.state === "running" || stage.state === "blocked" ? "step" : undefined}>
-                  <span className="signal-check-stage__mark" aria-hidden="true">{STAGE_MARKS[stage.state]}</span>
+                  <span className="signal-check-stage__mark" aria-hidden="true"><SetupIcon name={STAGE_ICONS[stage.state]} size={20} /></span>
                   <div><h3>{stage.label}</h3>{stage.detail && <p>{stage.detail}</p>}</div>
                   <span className="signal-check-stage__state">{stage.tagText}</span>
                 </li>
@@ -230,7 +241,11 @@ export function CheckProgressPage() {
           <div className="signal-check-context">
           <section className="signal-check-identity" aria-labelledby="check-manuscript-heading">
             <div><h2 id="check-manuscript-heading">{manuscriptLabel(run)}</h2><p className="signal-check-filename">{run.manuscript_original_filename ?? "Filename unavailable"}</p></div>
-            <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>{(run.rubrics?.length ?? 0) > 1 ? "Rubrics" : "Rubric"}</dt><dd>{appliedRubricsText([...(run.rubrics ?? [])].sort((a, b) => a.position - b.position).map((rubric) => rubric.title), run.rubric_title ?? "Active rubric")}</dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
+            <dl><div><dt>Uploaded</dt><dd>{run.manuscript_uploaded_at ? formatDateTime(run.manuscript_uploaded_at) : "Earlier upload"}</dd></div><div><dt>{(run.rubrics?.length ?? 0) > 1 ? "Rubrics" : "Rubric"}</dt><dd>
+              <ul className="signal-vis-chips signal-vis-list">
+                {appliedRubricTitles(run).map((title) => <li key={title}><IconChip icon="rubric">{title}</IconChip></li>)}
+              </ul>
+            </dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
           </section>
           {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><h2 id="check-complete-heading">Check finished</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals before you make a final decision.</p></div><ActionLink to={`/report/${run.id}/document`} variant="brand">Review</ActionLink></section>}
           </div>
