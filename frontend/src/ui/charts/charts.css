@@ -112,14 +112,17 @@
 
   .signal-chart-legend__item {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    /* The label column never gets narrower than its longest word, so a label
+       wraps between words ("Conditionally / Ready") and never inside one. When
+       space is short the count wraps between its number and unit instead. */
+    grid-template-columns: auto minmax(min-content, 1fr) auto;
     align-items: center;
     gap: var(--signal-space-2);
   }
 
   .signal-chart-legend__label {
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .signal-chart-legend__value {

@@ -18,8 +18,9 @@ from app import messages
 from app.audit.service import write_audit_event
 from app.config import Settings
 from app.errors import NotFoundError, PanelAssignmentInvalidError
+from app.groups.service import UNSET_PROGRAM_FILTER
 from app.models.enums import AccountRole, CheckRunStatus
-from app.models.group import Group
+from app.models.group import Group, Program
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet
@@ -164,15 +165,26 @@ def latest_done_runs(group_ids: list[int]):
 
 
 async def panel_overview(
-    session: AsyncSession, instructor_id: int, *, page: int, page_size: int
+    session: AsyncSession,
+    instructor_id: int,
+    *,
+    page: int,
+    page_size: int,
+    program: str | None = None,
 ) -> PaginatedPanelOverview:
-    total = await session.scalar(
-        select(func.count()).select_from(Group).where(Group.instructor_id == instructor_id)
-    )
+    """`program` keeps groups of that program, or groups with no program for
+    the unset value, so the Overview's program filter narrows this block
+    the same way as the others."""
+    scope = [Group.instructor_id == instructor_id]
+    if program == UNSET_PROGRAM_FILTER:
+        scope.append(Group.program_id.is_(None))
+    elif program is not None:
+        scope.append(Group.program_id.in_(select(Program.id).where(Program.name == program)))
+    total = await session.scalar(select(func.count()).select_from(Group).where(*scope))
     groups = list(
         await session.scalars(
             select(Group)
-            .where(Group.instructor_id == instructor_id)
+            .where(*scope)
             .order_by(Group.name, Group.id)
             .offset((page - 1) * page_size)
             .limit(page_size)

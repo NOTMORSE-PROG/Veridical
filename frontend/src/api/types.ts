@@ -1842,6 +1842,64 @@ export type OriginalityBand = "none" | "low" | "medium" | "high" | "not_compared
 
 export type OriginalitySort = "most_matched" | "fewest_matched" | "most_open" | "group_asc" | "newest";
 
+/** GET /stats: dashboard counts, narrowed to one program when `program` is sent. */
+export interface DashboardStats {
+  manuscripts_checked: number;
+  ready_count: number;
+  conditionally_ready_count: number;
+  not_ready_count: number;
+  needs_review_count: number;
+  escalations_awaiting_review: number;
+  escalation_rate: number | null;
+  escalation_budget: number;
+  system_underperforming: boolean;
+  // V-038: how many of the checked manuscripts above have a real
+  // recorded decision.
+  decided_count: number;
+  complete_queue_count: number;
+  // BUG-211: the real ready-to-decide count (latest run done, zero
+  // unresolved escalations, no decision yet) -- NOT derivable from the
+  // band counts above, which is what this screen used to attempt.
+  ready_to_decide_count: number;
+  // BUG-212: real counts for the "Needs you"/"In progress" tab badges,
+  // mirroring `list_manuscripts`'s own `needs_attention`/`checking`
+  // predicates -- without these the badges had nothing to fall back on
+  // whenever that tab wasn't the currently selected one.
+  needs_attention_count: number;
+  checking_count: number;
+  not_checked_count: number;
+  /** The program the counts were narrowed to, as sent; null for all. */
+  program?: string | null;
+  /** Finished checks per week, oldest first. */
+  weekly_finished_checks?: WeeklyFinishedChecks[];
+}
+
+export interface WeeklyFinishedChecks {
+  /** The Monday the week starts on (YYYY-MM-DD). */
+  week_start: string;
+  finished_checks: number;
+}
+
+/** One active rubric across each manuscript's latest finished check (D-038).
+ * Met and not met are stated only on points a person stands behind. */
+export interface RubricPassCounts {
+  rubric_family_id: string;
+  title: string;
+  kind: RubricKind;
+  pass_mark: number;
+  checks: number;
+  met: number;
+  not_met: number;
+  not_stated: number;
+  no_points_scale: number;
+}
+
+/** GET /stats/rubrics. */
+export interface RubricPassOverview {
+  program: string | null;
+  rubrics: RubricPassCounts[];
+}
+
 export interface OriginalityReasonCount {
   reason: string;
   label: string;

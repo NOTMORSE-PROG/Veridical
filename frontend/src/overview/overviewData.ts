@@ -33,8 +33,9 @@ export const OVERVIEW_COPY = {
   openManuscripts: "Open Manuscripts",
   openBudget: "Open AI budget",
   testMode: "Test mode is on. These figures are not live provider usage.",
-  notAvailable: "Not available yet",
-  rubricUnavailable: "This card will show, for each rubric, how many checked manuscripts met its pass mark and how many fell below it. VERIDICAL does not count that across manuscripts yet; each report shows its own rubric points.",
+  programFilter: "Program",
+  allPrograms: "All programs",
+  quotaNotFiltered: "Whole account, not filtered by program.",
   noPanelSheets: "No panelists are assigned to a group with a finished check yet.",
   openPanel: "Open Panel",
   firstUseRubricTitle: "Start with a rubric",
@@ -70,12 +71,15 @@ const QUEUE_ORDER: ReadonlyArray<{ queue: ReviewDeskQueue; label: string; count:
   { queue: "complete", label: "Complete", count: (stats) => stats.complete_queue_count },
 ];
 
-export function queueTiles(stats: DashboardStats): QueueTile[] {
+/** `program` carries the page's Program filter into the Manuscripts page,
+ * which takes the same value, so a tile opens the manuscripts it counted. */
+export function queueTiles(stats: DashboardStats, program?: string): QueueTile[] {
+  const scope = program === undefined ? "" : `&program=${encodeURIComponent(program)}`;
   return QUEUE_ORDER.map(({ queue, label, count }) => ({
     queue,
     label,
     count: Math.max(0, count(stats)),
-    href: `/dashboard?queue=${queue}`,
+    href: `/dashboard?queue=${queue}${scope}`,
   }));
 }
 
@@ -155,12 +159,26 @@ export function notCheckedNote(stats: DashboardStats): string | null {
   return `${count} ${plural(count, "manuscript has", "manuscripts have")} not been checked yet.`;
 }
 
-/** The drill-down list's address on the Overview. */
+/** The drill-down list's address on the Overview. `program` is the page's
+ * Program filter, so following a link keeps every block on the same
+ * manuscripts; a program's own link sets that filter. Without a band the
+ * list opens through `list=open`. */
 export function originalityListPath(filter: { band?: OriginalityBand; program?: string | null }): string {
   const params = new URLSearchParams();
-  if (filter.band) params.set("band", filter.band);
   if (filter.program !== undefined) params.set("program", filter.program ?? UNSET_PROGRAM_FILTER);
+  if (filter.band) params.set("band", filter.band);
+  else params.set("list", "open");
   return `/overview?${params.toString()}#originality-list`;
+}
+
+/** The page's Program filter as a phrase after a verb ("finished in BSIT"). */
+export function scopePhrase(program: string): string {
+  return program === UNSET_PROGRAM_FILTER ? "with no program set" : `in ${program}`;
+}
+
+/** The page's Program filter as a person reads it. */
+export function scopeLabel(program: string): string {
+  return program === UNSET_PROGRAM_FILTER ? UNSET_PROGRAM_LABEL : program;
 }
 
 export const UNSET_PROGRAM_LABEL = "Not set";

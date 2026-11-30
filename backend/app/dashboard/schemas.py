@@ -1,10 +1,17 @@
 """Dashboard KPI contract (screen 4e)."""
 
+from datetime import date
 from enum import StrEnum
 
 from pydantic import BaseModel
 
 from app.library.schemas import LibraryRecordRefOut
+
+
+class WeeklyFinishedChecks(BaseModel):
+    # The Monday the week starts on, in the configured calendar.
+    week_start: date
+    finished_checks: int
 
 
 class DashboardStats(BaseModel):
@@ -44,6 +51,38 @@ class DashboardStats(BaseModel):
     needs_attention_count: int
     checking_count: int
     not_checked_count: int
+    # The program every count above was narrowed to, as sent; None for all.
+    program: str | None = None
+    # Finished checks per week, oldest first, for the Overview's activity
+    # line. A count of checks, not a judgment, so it is a plain number.
+    weekly_finished_checks: list[WeeklyFinishedChecks] = []
+
+
+class RubricPassCounts(BaseModel):
+    """One rubric across the latest finished check of each manuscript that
+    applied it (D-038). A pass mark is stated met or not met only when a
+    person stands behind every counted level; points that are still the
+    system's suggestion are counted as not stated yet, never as met."""
+
+    rubric_family_id: str
+    title: str
+    kind: str
+    # The rubric's pass mark today (its own, or the configured default).
+    # Each check is judged against the pass mark recorded when it started.
+    pass_mark: float
+    checks: int
+    met: int
+    not_met: int
+    not_stated: int
+    # Checks whose copy of this rubric has no points scale, so there are no
+    # points to compare with a pass mark. Counted apart from not_stated.
+    no_points_scale: int
+
+
+class RubricPassOverview(BaseModel):
+    # The program the counts were narrowed to, as sent; None for all.
+    program: str | None = None
+    rubrics: list[RubricPassCounts]
 
 
 class OriginalityBand(StrEnum):

@@ -6,7 +6,6 @@ import { useEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { OriginalityBand, OriginalityBandCount, OriginalityOverview } from "../api/types";
 import { OVERVIEW_TOP_RECORDS, UNSET_PROGRAM_FILTER } from "../config/ui";
-import { usePrograms } from "../dashboard/useDashboard";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { Button } from "../ui/Button";
 import { BarChart, ChartCard, StackedBar } from "../ui/charts";
@@ -24,7 +23,7 @@ import {
   partlyComparedNote,
   plural,
   programLabel,
-  UNSET_PROGRAM_LABEL,
+  scopeLabel,
 } from "./overviewData";
 import { type OriginalityListFilter, useOriginalityList, useOriginalitySummary } from "./useOverview";
 
@@ -41,7 +40,7 @@ function passagesText(entry: OriginalityBandCount): string {
   return `${entry.min_passages} to ${entry.max_passages}`;
 }
 
-function BandsCard({ overview }: { overview: OriginalityOverview }) {
+function BandsCard({ overview, program }: { overview: OriginalityOverview; program?: string }) {
   const notes = [notComparedNote(overview), partlyComparedNote(overview)].filter((note): note is string => note !== null);
   return (
     <ChartCard
@@ -59,7 +58,7 @@ function BandsCard({ overview }: { overview: OriginalityOverview }) {
         items={overview.distribution.map((entry) => ({
           label: entry.label,
           value: entry.manuscripts,
-          to: originalityListPath({ band: entry.band }),
+          to: originalityListPath({ band: entry.band, program }),
         }))}
       />
       <p className="signal-overview__chart-hint">A strong kind of finding can place a manuscript in a higher band with fewer matched passages.</p>
@@ -168,30 +167,29 @@ function FindingsCard({ overview }: { overview: OriginalityOverview }) {
   );
 }
 
+// The list opens for a band (`band=`) or for all of the page's manuscripts
+// (`list=open`). Its program is always the page's Program filter.
 function readFilter(params: URLSearchParams): OriginalityListFilter | null {
   const band = params.get("band");
-  const program = params.get("program");
-  if (!isBand(band) && program === null) return null;
+  if (!isBand(band) && params.get("list") !== "open") return null;
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
-  return { band: isBand(band) ? band : undefined, program: program ?? undefined, page };
+  return { band: isBand(band) ? band : undefined, page };
 }
 
-function listTitle(filter: OriginalityListFilter, overview: OriginalityOverview | undefined): string {
+function listTitle(filter: OriginalityListFilter, overview: OriginalityOverview | undefined, program?: string): string {
   const band = filter.band ? overview?.distribution.find((entry) => entry.band === filter.band)?.label ?? filter.band : null;
-  const program = filter.program === undefined ? null
-    : filter.program === UNSET_PROGRAM_FILTER ? UNSET_PROGRAM_LABEL : filter.program;
-  if (band && program) return `Manuscripts in ${program}, band ${band}`;
+  const scope = program === undefined ? null : scopeLabel(program);
+  if (band && scope) return `Manuscripts in ${scope}, band ${band}`;
   if (band) return `Manuscripts in band ${band}`;
-  return `Manuscripts in ${program}`;
+  return scope ? `Manuscripts in ${scope}` : "All checked manuscripts";
 }
 
-function OriginalityList({ filter, overview }: { filter: OriginalityListFilter; overview: OriginalityOverview | undefined }) {
+function OriginalityList({ filter, overview, program }: { filter: OriginalityListFilter; overview: OriginalityOverview | undefined; program?: string }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const list = useOriginalityList(filter, true);
-  const { data: programs } = usePrograms();
+  const list = useOriginalityList(filter, program, true);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const title = listTitle(filter, overview);
+  const title = listTitle(filter, overview, program);
 
   // A bar's link carries the list's anchor, so choosing a bar moves focus to
   // the list it opened. Changing a filter inside the list keeps focus there.
@@ -217,22 +215,15 @@ function OriginalityList({ filter, overview }: { filter: OriginalityListFilter; 
       headingId="originality-list-heading"
       headingRef={headingRef}
       headingFocusable
-      actions={<Button variant="quiet" onClick={() => update({ band: undefined, program: undefined, page: undefined })}>Close list</Button>}
+      actions={<Button variant="quiet" onClick={() => update({ band: undefined, list: undefined, page: undefined })}>Close list</Button>}
     >
       <div className="signal-filters signal-overview__list-filters">
         <div className="signal-filter-field">
           <label htmlFor="overview-band">Band</label>
-          <select id="overview-band" value={filter.band ?? ""} onChange={(event) => update({ band: event.target.value || undefined, page: undefined })}>
+          {/* With no band the list stays open on every band. */}
+          <select id="overview-band" value={filter.band ?? ""} onChange={(event) => update({ band: event.target.value || undefined, list: event.target.value ? undefined : "open", page: undefined })}>
             <option value="">All bands</option>
             {(overview?.distribution ?? []).map((entry) => <option key={entry.band} value={entry.band}>{entry.label}</option>)}
-          </select>
-        </div>
-        <div className="signal-filter-field">
-          <label htmlFor="overview-program">Program</label>
-          <select id="overview-program" value={filter.program ?? ""} onChange={(event) => update({ program: event.target.value || undefined, page: undefined })}>
-            <option value="">All programs</option>
-            {(programs ?? []).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
-            <option value={UNSET_PROGRAM_FILTER}>{UNSET_PROGRAM_LABEL}</option>
           </select>
         </div>
       </div>
@@ -243,7 +234,7 @@ function OriginalityList({ filter, overview }: { filter: OriginalityListFilter; 
       ) : data && data.manuscripts.items.length === 0 ? (
         <div className="signal-overview__list-empty">
           <p>No manuscript matches these filters.</p>
-          <Button variant="secondary" onClick={() => update({ band: undefined, program: undefined, page: undefined })}>Clear filters</Button>
+          <Button variant="secondary" onClick={() => update({ band: undefined, program: undefined, list: "open", page: undefined })}>Clear filters</Button>
         </div>
       ) : data ? (
         <>
@@ -293,8 +284,8 @@ function OriginalityList({ filter, overview }: { filter: OriginalityListFilter; 
   );
 }
 
-export function OriginalitySection() {
-  const summary = useOriginalitySummary();
+export function OriginalitySection({ program }: { program?: string }) {
+  const summary = useOriginalitySummary(program);
   const [params] = useSearchParams();
   const filter = readFilter(params);
   const overview = summary.data;
@@ -317,7 +308,7 @@ export function OriginalitySection() {
   } else if (overview) {
     body = (
       <div className="signal-overview__grid signal-overview__grid--pairs">
-        <BandsCard overview={overview} />
+        <BandsCard overview={overview} program={program} />
         <RecordsCard overview={overview} />
         <ProgramCard overview={overview} />
         <FindingsCard overview={overview} />
@@ -332,7 +323,7 @@ export function OriginalitySection() {
         <p className="signal-overview__section-intro">{OVERVIEW_COPY.sectionIntro}</p>
       </div>
       {body}
-      {filter && <OriginalityList filter={filter} overview={overview} />}
+      {filter && <OriginalityList filter={filter} overview={overview} program={program} />}
     </section>
   );
 }

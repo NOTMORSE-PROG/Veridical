@@ -2,12 +2,16 @@
 queries over what V-018/V-019 already persist — no new state.
 """
 
-from sqlalchemy import and_, func, or_, select, true
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.checks.escalation import NEEDS_REVIEW_OUTCOMES
 from app.config import Settings, get_settings
-from app.dashboard.schemas import DashboardStats
+from app.dashboard.schemas import DashboardStats, WeeklyFinishedChecks
+from app.groups.service import UNSET_PROGRAM_FILTER
 from app.models.enums import (
     CheckRunStatus,
     IngestStatus,
@@ -15,13 +19,77 @@ from app.models.enums import (
     ReadinessStatus,
     ResultOutcome,
 )
+from app.models.group import Group, Program
 from app.models.manuscript import Manuscript
 from app.models.run import CheckResult, CheckRun, ReadinessReport
 
 
+def program_condition(program: str | None) -> ColumnElement[bool]:
+    """Manuscripts whose group has this program; `UNSET_PROGRAM_FILTER` for
+    those with no group or no program set, the same values the Review Desk's
+    program filter takes. Every Overview block narrows with this one
+    condition, so the blocks always describe the same manuscripts."""
+    if program is None:
+        return true()
+    with_program = (
+        select(Group.id)
+        .join(Program, Program.id == Group.program_id)
+        .where(Group.id == Manuscript.group_id)
+        .correlate(Manuscript)
+    )
+    if program == UNSET_PROGRAM_FILTER:
+        return ~with_program.exists()
+    return with_program.where(Program.name == program).exists()
+
+
+async def weekly_finished_checks(
+    session: AsyncSession,
+    instructor_id: int,
+    settings: Settings,
+    program: str | None = None,
+    *,
+    today: date | None = None,
+) -> list[WeeklyFinishedChecks]:
+    """Finished checks per week, oldest first, for the last
+    `overview_activity_weeks` weeks including this one. Every week is listed,
+    a quiet week as 0, so the line never skips a gap. Re-runs count: each one
+    is a check the instructor finished."""
+    zone_name = settings.overview_activity_timezone
+    zone = ZoneInfo(zone_name)
+    today = today or datetime.now(zone).date()
+    this_week = today - timedelta(days=today.weekday())
+    first_week = this_week - timedelta(weeks=settings.overview_activity_weeks - 1)
+    starts_at = datetime.combine(first_week, datetime.min.time(), tzinfo=zone)
+    week = func.date_trunc("week", func.timezone(zone_name, CheckRun.finished_at))
+    rows = await session.execute(
+        select(week.label("week"), func.count().label("finished"))
+        .select_from(CheckRun)
+        .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
+        .where(
+            Manuscript.instructor_id == instructor_id,
+            Manuscript.origin == ManuscriptOrigin.check_upload,
+            CheckRun.status == CheckRunStatus.done,
+            CheckRun.finished_at >= starts_at,
+            program_condition(program),
+        )
+        .group_by(week)
+    )
+    counts = {row.week.date(): row.finished for row in rows}
+    weeks = [first_week + timedelta(weeks=n) for n in range(settings.overview_activity_weeks)]
+    return [
+        WeeklyFinishedChecks(week_start=start, finished_checks=counts.get(start, 0))
+        for start in weeks
+    ]
+
+
 async def get_dashboard_stats(
-    session: AsyncSession, instructor_id: int, settings: Settings | None = None
+    session: AsyncSession,
+    instructor_id: int,
+    settings: Settings | None = None,
+    program: str | None = None,
 ) -> DashboardStats:
+    """`program` narrows every count to manuscripts whose group has that
+    program (see `program_condition`); None counts every manuscript."""
     settings = settings or get_settings()
 
     # BUG-012: every count on this dashboard is scoped to ONE manuscript-
@@ -36,7 +104,11 @@ async def get_dashboard_stats(
         select(func.max(CheckRun.id).label("run_id"))
         .select_from(CheckRun)
         .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
-        .where(Manuscript.instructor_id == instructor_id, CheckRun.status == CheckRunStatus.done)
+        .where(
+            Manuscript.instructor_id == instructor_id,
+            CheckRun.status == CheckRunStatus.done,
+            program_condition(program),
+        )
         .group_by(CheckRun.manuscript_id)
     )
     latest_done_run_ids = latest_done_run_ids_select.cte("latest_done_runs")
@@ -113,6 +185,7 @@ async def get_dashboard_stats(
         Manuscript.dismissed_at.is_(None),
         # V-077 (D-028): Library submissions are not check inputs.
         Manuscript.origin == ManuscriptOrigin.check_upload,
+        program_condition(program),
     )
 
     # BUG-211/349: the same current-run predicate as the Review Desk. An older
@@ -231,4 +304,10 @@ async def get_dashboard_stats(
         needs_attention_count=counts["needs_attention_count"],
         checking_count=counts["checking_count"],
         not_checked_count=counts["not_checked_count"],
+        program=program,
+        # A second statement: the weekly line is its own figure, not one of
+        # the counts above that must add up together.
+        weekly_finished_checks=await weekly_finished_checks(
+            session, instructor_id, settings, program
+        ),
     )

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_instructor
 from app.config import get_settings
-from app.db import DbInt, get_session
+from app.db import DbInt, DbText, get_session
 from app.models.instructor import Instructor
 from app.panel.assignment import get_group_panel, panel_overview, set_group_panel
 from app.panel.comparison import panel_comparison, reopen_sheet
@@ -56,8 +56,12 @@ async def panel_overview_route(
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
     page: Annotated[DbInt, Query(ge=1, le=_MAX_PAGE)] = 1,
     page_size: Annotated[DbInt, Query(ge=1, le=_MAX_PAGE_SIZE)] = _DEFAULT_PAGE_SIZE,
+    # A program name, or "__unset__" for groups with no program set.
+    program: DbText | None = None,
 ) -> PaginatedPanelOverview:
-    return await panel_overview(session, instructor.id, page=page, page_size=page_size)
+    return await panel_overview(
+        session, instructor.id, page=page, page_size=page_size, program=program
+    )
 
 
 @router.get("/check-runs/{check_run_id}/panel", response_model=PanelComparisonOut)

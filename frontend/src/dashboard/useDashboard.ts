@@ -2,41 +2,25 @@
 // manuscripts table.
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { GroupCollisionOut, PaginatedManuscripts, ProgramOut } from "../api/types";
+import type { DashboardStats, GroupCollisionOut, PaginatedManuscripts, ProgramOut } from "../api/types";
 import { groupOwnerCurrent, ownedGroupQueryKey, readOwnedGroup, useGroupQueryOwner } from "../check/groupQueryOwner";
 
-export interface DashboardStats {
-  manuscripts_checked: number;
-  ready_count: number;
-  conditionally_ready_count: number;
-  not_ready_count: number;
-  needs_review_count: number;
-  escalations_awaiting_review: number;
-  escalation_rate: number | null;
-  escalation_budget: number;
-  system_underperforming: boolean;
-  // V-038: how many of the checked manuscripts above have a real
-  // recorded decision.
-  decided_count: number;
-  complete_queue_count: number;
-  // BUG-211: the real ready-to-decide count (latest run done, zero
-  // unresolved escalations, no decision yet) -- NOT derivable from the
-  // band counts above, which is what this screen used to attempt.
-  ready_to_decide_count: number;
-  // BUG-212: real counts for the "Needs you"/"In progress" tab badges,
-  // mirroring `list_manuscripts`'s own `needs_attention`/`checking`
-  // predicates -- without these the badges had nothing to fall back on
-  // whenever that tab wasn't the currently selected one.
-  needs_attention_count: number;
-  checking_count: number;
-  not_checked_count: number;
-}
+export type { DashboardStats };
 
-export function useDashboardStats({ enabled = true }: { enabled?: boolean } = {}) {
+/** `program` narrows every count (a program name, or the unset value). The
+ * unnarrowed counts keep the plain ["stats"] key the shell's badges read. */
+export function useDashboardStats({ enabled = true, program, retryOnMount = true }: {
+  enabled?: boolean;
+  program?: string;
+  // False for a secondary reader of the same counts, so mounting it never
+  // retries a failed request behind the block that shows the failure.
+  retryOnMount?: boolean;
+} = {}) {
   return useQuery({
-    queryKey: ["stats"],
-    queryFn: () => api.get<DashboardStats>("/stats"),
+    queryKey: program === undefined ? ["stats"] : ["stats", "program", program],
+    queryFn: () => api.get<DashboardStats>(program === undefined ? "/stats" : `/stats?program=${encodeURIComponent(program)}`),
     enabled,
+    retryOnMount,
   });
 }
 

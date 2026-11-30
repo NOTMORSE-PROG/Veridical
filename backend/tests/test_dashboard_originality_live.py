@@ -858,3 +858,33 @@ def test_band_floors_must_be_in_order():
             originality_overview_default_page_size=50,
             originality_overview_max_page_size=20,
         )
+
+
+async def test_scope_program_narrows_the_counts_as_well_as_the_list(session_factory):
+    """The Overview's page-level filter: every figure describes one program's
+    manuscripts, unlike `program`, which narrows only the list."""
+    async with session_factory() as session:
+        owner = await _instructor(session, "scoped")
+        source = await _library_record(session, owner, "Source")
+        await _checked(session, owner, "Delta", _passages(5, source.id), program="BSIT")
+        await _checked(session, owner, "Alpha", _passages(1, source.id), program="BSCS")
+        await _checked(session, owner, "Bravo", (), program=None)
+        settings = _bands(2, 4)
+
+        whole = await get_originality_overview(session, owner.id, settings=settings)
+        assert whole.summary.manuscripts_checked == 3
+
+        it = await get_originality_overview(
+            session, owner.id, settings=settings, scope_program="BSIT"
+        )
+        assert it.summary.manuscripts_checked == 1
+        assert _band_counts(it)["high"] == 1 and _band_counts(it)["low"] == 0
+        assert [row.program for row in it.by_program] == ["BSIT"]
+        assert [m.group_label for m in it.manuscripts.items] == ["Delta"]
+        assert [r.manuscripts for r in it.top_matched_records] == [1]
+
+        unset = await get_originality_overview(
+            session, owner.id, settings=settings, scope_program=UNSET_PROGRAM_FILTER
+        )
+        assert unset.summary.manuscripts_checked == 1
+        assert unset.top_matched_records == []

@@ -40,6 +40,7 @@ from app.dashboard.schemas import (
     ReuseLevelRef,
     TopMatchedRecord,
 )
+from app.dashboard.service import program_condition
 from app.groups.service import UNSET_PROGRAM_FILTER
 from app.library.schemas import LibraryRecordRefOut
 from app.library.service import library_record_refs
@@ -179,10 +180,15 @@ def _scoped_ctes(instructor_id: int) -> tuple[CTE, CTE]:
 
 
 def _manuscript_rows(
-    instructor_id: int, settings: Settings, latest_done: CTE, originality: CTE
+    instructor_id: int,
+    settings: Settings,
+    latest_done: CTE,
+    originality: CTE,
+    scope_program: str | None = None,
 ) -> CTE:
     """One row per check upload of this instructor, with everything the
-    overview counts already worked out, so every figure reads the same rows."""
+    overview counts already worked out, so every figure reads the same rows.
+    `scope_program` keeps only manuscripts of that program."""
     levels = _levels()
     listed_kinds = tuple(kind for level in levels for kind in level.kinds)
     states = _state_filters()
@@ -329,6 +335,7 @@ def _manuscript_rows(
         .where(
             Manuscript.instructor_id == instructor_id,
             Manuscript.origin == ManuscriptOrigin.check_upload,
+            program_condition(scope_program),
         )
     ).cte("manuscript_rows")
 
@@ -368,12 +375,18 @@ async def get_originality_overview(
     band: OriginalityBand | None = None,
     sort: OriginalitySort = OriginalitySort.most_matched,
     settings: Settings | None = None,
+    scope_program: str | None = None,
 ) -> OriginalityOverview:
     """Everything the dashboard's originality and reuse view shows.
 
     `program` and `band` narrow the manuscript list only; the summary, the
     distribution and the per-program counts always describe the whole
     account, so a chart never changes under the list it links to.
+
+    `scope_program` is the Overview's page-level filter: it narrows every
+    figure here, the counts and the list alike, to that program's
+    manuscripts, so this block describes the same manuscripts as the rest of
+    the page.
 
     A fixed number of statements whatever the account holds. Every count in
     `summary`, `not_included`, `distribution` and `by_program` comes from one
@@ -386,7 +399,7 @@ async def get_originality_overview(
     levels = _levels()
     copy = _copy()
     latest_done, originality = _scoped_ctes(instructor_id)
-    rows = _manuscript_rows(instructor_id, settings, latest_done, originality)
+    rows = _manuscript_rows(instructor_id, settings, latest_done, originality, scope_program)
 
     open_total = _state_total(rows, "open")
     grouping = (rows.c.scope, rows.c.band, rows.c.program, rows.c.nothing_reason)
@@ -450,7 +463,11 @@ async def get_originality_overview(
         select(latest_done.c.manuscript_id, originality.c.result_id)
         .join(originality, originality.c.run_id == latest_done.c.run_id)
         .join(Manuscript, Manuscript.id == latest_done.c.manuscript_id)
-        .where(Manuscript.dismissed_at.is_(None), Manuscript.purged_at.is_(None))
+        .where(
+            Manuscript.dismissed_at.is_(None),
+            Manuscript.purged_at.is_(None),
+            program_condition(scope_program),
+        )
     ).subquery("included")
     record_id = _matched_record_id().label("record_id")
     manuscripts_matching = func.count(func.distinct(included.c.manuscript_id))

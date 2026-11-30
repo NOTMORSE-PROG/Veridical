@@ -10653,13 +10653,40 @@
     line-height: var(--signal-line-label);
   }
 
-  .signal-overview__unavailable {
-    display: grid;
-    justify-items: start;
-    gap: var(--signal-space-2);
+  /* The page's Program filter sits on its own row above the tiles. */
+  .signal-overview__scope {
+    margin-block-end: var(--signal-space-2);
   }
 
-  .signal-overview__unavailable p,
+  /* Weekly finished checks under the AI request meter. */
+  .signal-overview__activity {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin-block-start: var(--signal-space-4);
+    padding-block-start: var(--signal-space-4);
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+
+  .signal-overview__activity-title {
+    margin: 0;
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-overview__hint {
+    font-size: var(--signal-type-label);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-overview__hint-list {
+    display: grid;
+    gap: var(--signal-space-1);
+    margin: 0;
+    padding-inline-start: var(--signal-space-5);
+    color: var(--color-signal-ink-secondary);
+  }
+
   .signal-overview__quota-test {
     max-inline-size: var(--signal-prose-width);
     margin: 0;

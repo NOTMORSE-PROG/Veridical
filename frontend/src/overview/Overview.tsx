@@ -1,11 +1,13 @@
 // Screen: Overview (/overview), the signed-in landing. The state of all work
-// at a glance, and a way to the work that needs a person. Every block reads
-// an endpoint that exists today; a block the API cannot feed yet says so
-// instead of drawing invented figures.
+// at a glance, and a way to the work that needs a person. The Program filter
+// (URL `?program=`) narrows every block except the AI request meter, which
+// counts the whole account and says so.
 import { useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { NewCheckModal } from "../check/NewCheck";
 import { UploadManuscriptModal } from "../check/UploadManuscriptModal";
-import { useManuscriptsPage } from "../dashboard/useDashboard";
+import { UNSET_PROGRAM_FILTER } from "../config/ui";
+import { useManuscriptsPage, usePrograms } from "../dashboard/useDashboard";
 import { buildProcessSteps } from "../domain/processSteps";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { UploadRubricModal } from "../rubric/UploadRubricModal";
@@ -16,8 +18,8 @@ import { Panel } from "../ui/Panel";
 import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { OriginalitySection } from "./OriginalitySection";
-import { NotAvailableCard, PanelCompletionCard, QueueTiles, QuotaCard, ReadinessCard } from "./OverviewCards";
-import { OVERVIEW_COPY } from "./overviewData";
+import { PanelCompletionCard, QueueTiles, QuotaCard, ReadinessCard, RubricPassCard } from "./OverviewCards";
+import { OVERVIEW_COPY, UNSET_PROGRAM_LABEL } from "./overviewData";
 
 type SetupState = "loading" | "no_rubric" | "no_manuscript" | "working";
 
@@ -57,6 +59,39 @@ function FirstUse({ state, onUploadRubric, onAddManuscript }: {
   );
 }
 
+/** One select for the whole page. Changing it closes the drill-down list,
+ * whose rows belonged to the previous choice. */
+function ProgramFilter({ program }: { program?: string }) {
+  const [params, setParams] = useSearchParams();
+  const programs = usePrograms();
+  const names = (programs.data ?? []).map((item) => item.name);
+  // A program in the address that is not in the list still shows as chosen.
+  const options = program !== undefined && program !== UNSET_PROGRAM_FILTER && !names.includes(program)
+    ? [...names, program] : names;
+  return (
+    <div className="signal-filters signal-overview__scope">
+      <div className="signal-filter-field">
+        <label htmlFor="overview-program-scope">{OVERVIEW_COPY.programFilter}</label>
+        <select
+          id="overview-program-scope"
+          value={program ?? ""}
+          onChange={(event) => {
+            const next = new URLSearchParams(params);
+            for (const key of ["band", "list", "page"]) next.delete(key);
+            if (event.target.value) next.set("program", event.target.value);
+            else next.delete("program");
+            setParams(next);
+          }}
+        >
+          <option value="">{OVERVIEW_COPY.allPrograms}</option>
+          {options.map((name) => <option key={name} value={name}>{name}</option>)}
+          <option value={UNSET_PROGRAM_FILTER}>{UNSET_PROGRAM_LABEL}</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
 export function OverviewPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useRouteFocus("Overview - VERIDICAL", headingRef);
@@ -67,6 +102,8 @@ export function OverviewPage() {
   const [uploadManuscriptOpen, setUploadManuscriptOpen] = useState(false);
   const [newCheckOpen, setNewCheckOpen] = useState(false);
   const [preselectManuscriptId, setPreselectManuscriptId] = useState<number>();
+  const [params] = useSearchParams();
+  const program = params.get("program") || undefined;
 
   const setup: SetupState = useMemo(() => {
     if (families.isPending || presence.isPending) return "loading";
@@ -97,15 +134,16 @@ export function OverviewPage() {
         />
       )}
       {setup === "working" && <>
-        <QueueTiles />
+        <ProgramFilter program={program} />
+        <QueueTiles program={program} />
         <div className="signal-overview__grid signal-overview__grid--main">
-          <ReadinessCard />
-          <NotAvailableCard title={OVERVIEW_COPY.rubricTitle} body={OVERVIEW_COPY.rubricUnavailable} />
+          <ReadinessCard program={program} />
+          <RubricPassCard program={program} />
         </div>
-        <OriginalitySection />
+        <OriginalitySection program={program} />
         <div className="signal-overview__grid signal-overview__grid--pairs">
-          <PanelCompletionCard />
-          <QuotaCard />
+          <PanelCompletionCard program={program} />
+          <QuotaCard program={program} />
         </div>
       </>}
 

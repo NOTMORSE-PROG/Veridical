@@ -31,6 +31,21 @@ const STATS = {
   needs_attention_count: 3,
   checking_count: 0,
   not_checked_count: 1,
+  weekly_finished_checks: [
+    { week_start: "2026-11-02", finished_checks: 1 },
+    { week_start: "2026-11-09", finished_checks: 0 },
+    { week_start: "2026-11-16", finished_checks: 4 },
+    { week_start: "2026-11-23", finished_checks: 2 },
+  ],
+};
+
+const RUBRIC_PASS = {
+  program: null,
+  rubrics: [
+    { rubric_family_id: "fam-1", title: "Capstone Rubric", kind: "general", pass_mark: 75, checks: 15, met: 9, not_met: 4, not_stated: 2, no_points_scale: 0 },
+    { rubric_family_id: "fam-2", title: "SO Rubric", kind: "student_outcome", pass_mark: 80, checks: 6, met: 6, not_met: 0, not_stated: 0, no_points_scale: 0 },
+    { rubric_family_id: "fam-3", title: "Unused Rubric", kind: "general", pass_mark: 80, checks: 0, met: 0, not_met: 0, not_stated: 0, no_points_scale: 0 },
+  ],
 };
 
 const ORIGINALITY: OriginalityOverview = {
@@ -91,6 +106,7 @@ function stub(overrides: Record<string, Handler> = {}) {
     "/rubric-families": ACTIVE_RUBRIC,
     "/manuscripts": { items: [], total: 17, page: 1, page_size: 1 },
     "/stats": STATS,
+    "/stats/rubrics": RUBRIC_PASS,
     "/stats/originality": (url: URL) => (url.searchParams.get("band") === "high" ? HIGH_LIST : ORIGINALITY),
     "/quota": LIVE_QUOTA,
     "/programs": [{ id: 1, name: "BSCS" }],
@@ -183,7 +199,7 @@ describe("Overview blocks", () => {
 
     const programs = screen.getByRole("heading", { name: "By program" }).closest("section")!;
     expect(within(programs).getByRole("group", { name: "BSCS: 4 of 11" })).toBeInTheDocument();
-    expect(within(programs).getByRole("link", { name: "Show 6 manuscripts in Not set" })).toHaveAttribute("href", "/overview?program=__unset__#originality-list");
+    expect(within(programs).getByRole("link", { name: "Show 6 manuscripts in Not set" })).toHaveAttribute("href", "/overview?program=__unset__&list=open#originality-list");
 
     const findings = screen.getByRole("heading", { name: "Reuse findings by state" }).closest("section")!;
     expect(within(findings).getByText("5 of 9 reuse findings are still open.")).toBeInTheDocument();
@@ -217,13 +233,55 @@ describe("Overview blocks", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Manuscripts in band Many" })).not.toBeInTheDocument());
   });
 
-  it("names the rubric pass mark block as not available yet and says what it will show", async () => {
+  it("draws one bar per rubric with met, below and not stated counts", async () => {
     stub();
     renderOverview();
-    const rubric = (await screen.findByRole("heading", { name: "Rubric pass marks" })).closest("section")!;
-    expect(within(rubric).getByText("Not available yet")).toBeInTheDocument();
-    expect(within(rubric).getByText(/how many checked manuscripts met its pass mark and how many fell below it/)).toBeInTheDocument();
-    expect(within(rubric).queryByRole("button", { name: "View as table" })).not.toBeInTheDocument();
+    const rubric = (await screen.findByText("1 of 2 rubrics have a manuscript below its pass mark.")).closest("section")!;
+    expect(within(rubric).getByRole("heading", { name: "Rubric pass marks" })).toBeInTheDocument();
+    const bar = within(rubric).getByRole("group", { name: "Capstone Rubric, pass mark 75 out of 100" });
+    for (const [label, count] of [["met", "9"], ["below the pass mark", "4"], ["not stated yet", "2"]]) {
+      expect(within(bar).getByText(label).closest("li")).toHaveTextContent(`${count}${label}`);
+    }
+    // A rubric no checked manuscript used has no bar, only a table row.
+    expect(within(rubric).queryByRole("group", { name: /Unused Rubric/ })).not.toBeInTheDocument();
+    // The explanation is behind a disclosure, not on the surface.
+    const about = within(rubric).getByRole("button", { name: "About these counts" });
+    expect(about).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(within(rubric).getByRole("button", { name: "View as table" }));
+    const table = within(rubric).getByRole("table", { name: "Rubric pass marks" });
+    expect(within(table).getByRole("row", { name: "Unused Rubric 80 out of 100 0 0 0 0" })).toBeInTheDocument();
+  });
+
+  it("says no result is stated while every count waits for confirmed points", async () => {
+    stub({ "/stats/rubrics": { program: null, rubrics: [{ ...RUBRIC_PASS.rubrics[0], met: 0, not_met: 0, not_stated: 15 }] } });
+    renderOverview();
+    expect(await screen.findByText("No result stated yet: points still wait for confirmation.")).toBeInTheDocument();
+  });
+
+  it("shows checks finished per week as a line with a one-sentence summary and a table", async () => {
+    stub();
+    renderOverview();
+    const summary = await screen.findByText("7 checks finished in 4 weeks. Most in a week: 4.");
+    const block = summary.closest(".signal-overview__activity") as HTMLElement;
+    expect(within(block).getByRole("heading", { name: "Checks finished per week" })).toBeInTheDocument();
+    fireEvent.click(within(block).getByRole("button", { name: "View as table" }));
+    expect(within(block).getByRole("row", { name: /Week of (16 Nov|Nov 16) 4/ })).toBeInTheDocument();
+  });
+
+  it("narrows every block but the AI meter with the page's Program filter", async () => {
+    const fetchMock = stub();
+    renderOverview("/overview?program=BSCS");
+    const select = await screen.findByLabelText("Program");
+    expect(select).toHaveValue("BSCS");
+    await screen.findByText("Whole account, not filtered by program.");
+    await screen.findByText("7 checks finished in BSCS in 4 weeks. Most in a week: 4.");
+    const urls = fetchMock.mock.calls.map(([input]) => new URL(input.toString(), "http://localhost"));
+    const sent = (path: string) => urls.filter((url) => url.pathname === path);
+    await waitFor(() => expect(sent("/stats/rubrics").some((url) => url.searchParams.get("program") === "BSCS")).toBe(true));
+    expect(sent("/stats").every((url) => url.searchParams.get("program") === "BSCS")).toBe(true);
+    expect(sent("/stats/originality").every((url) => url.searchParams.get("scope_program") === "BSCS")).toBe(true);
+    expect(sent("/panel-overview").every((url) => url.searchParams.get("program") === "BSCS")).toBe(true);
+    expect(screen.getByRole("link", { name: "Needs you, 3 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=needs_review&program=BSCS");
   });
 
   it("counts panel score sheets on each group's latest finished check", async () => {

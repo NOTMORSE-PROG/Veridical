@@ -63,10 +63,13 @@ export function usePanelists() {
   });
 }
 
-export function usePanelOverview() {
+/** `program` keeps groups of one program (or the unset value), for the
+ * Overview's Program filter; undefined lists every group. */
+export function usePanelOverview(program?: string) {
+  const scope = program === undefined ? "" : `&program=${encodeURIComponent(program)}`;
   return useQuery({
-    queryKey: OVERVIEW_KEY,
-    queryFn: () => api.get<PaginatedPanelOverview>(`/panel-overview?page_size=${PANEL_LIST_PAGE_SIZE}`),
+    queryKey: program === undefined ? OVERVIEW_KEY : [...OVERVIEW_KEY, program],
+    queryFn: () => api.get<PaginatedPanelOverview>(`/panel-overview?page_size=${PANEL_LIST_PAGE_SIZE}${scope}`),
   });
 }
 

@@ -224,6 +224,11 @@ class Settings(BaseSettings):
     originality_overview_row_records_limit: int = Field(default=3, ge=1, le=20)
     originality_overview_default_page_size: int = Field(default=20, ge=1)
     originality_overview_max_page_size: int = Field(default=100, ge=1)
+    # The Overview's weekly activity line: how many weeks of finished checks
+    # it shows, counted back from the current week, and the calendar a week
+    # is read in (weeks start on Monday).
+    overview_activity_weeks: int = Field(default=8, ge=2, le=52)
+    overview_activity_timezone: str = "Asia/Manila"
     # Audit history has its own paging policy because it can grow far beyond
     # the manuscript list and exposes the full traceability record.
     audit_list_default_page_size: int = 50

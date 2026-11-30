@@ -160,6 +160,9 @@ export const UNSET_PROGRAM_FILTER = "__unset__";
 export const ORIGINALITY_LIST_PAGE_SIZE = 20;
 // The Overview names at most this many Library records (spec: top five).
 export const OVERVIEW_TOP_RECORDS = 5;
+// The Overview draws at most this many rubrics' pass marks (spec: six); the
+// rest are in its table and on the Rubrics page.
+export const OVERVIEW_RUBRIC_LIMIT = 6;
 
 export const SHARE_EXPIRY_OPTIONS = [
   { value: "7d", label: "7 days", days: 7 },
