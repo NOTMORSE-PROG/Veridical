@@ -19,8 +19,8 @@ const INSTRUCTOR_EVENTS: ReadonlySet<string> = new Set([
   // Who sits on a group's panel, and reopening a submitted sheet, are the
   // instructor's calls.
   "panel_assignment_changed", "panel_sheet_reopened",
-  // Only the instructor renames their rubric.
-  "rubric_renamed",
+  // Only the instructor renames their rubric or corrects a group's details.
+  "rubric_renamed", "group_details_edited",
 ]);
 const AUTOMATED_EVENTS: ReadonlySet<string> = new Set([
   "llm_call", "llm_cache_hit", "llm_call_failed", "llm_model_exhausted", "llm_transport_attempt",

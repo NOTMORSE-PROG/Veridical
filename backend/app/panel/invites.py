@@ -189,6 +189,8 @@ async def accept_invite(
         session,
         event_type="panelist_invite_accepted",
         check_run_id=None,
+        # The instructor who invited this panel member sees it in History.
+        instructor_id=account.created_by_instructor_id,
         payload={"panelist_id": account.id, "invite_id": invite_id},
     )
     # create_session commits, which makes the spent link, the new password

@@ -30,6 +30,11 @@ class AuditLogSummary(BaseModel):
     check_run_id: int | None
     manuscript_id: int | None = None
     manuscript_group_label: str | None
+    # What an account or set event is about, by its current name: the group,
+    # panel member, Student Outcome set or rubric. When that record is gone,
+    # plain words say so ("a group that no longer exists"). None for events
+    # reached through a manuscript, which name their group above.
+    subject_label: str | None = None
     prompt_type: str | None
     prompt_version: str | None
     agreement_score: float | None

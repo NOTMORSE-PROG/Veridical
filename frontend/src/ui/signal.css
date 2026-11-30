@@ -10986,6 +10986,13 @@
     font-size: var(--signal-type-label);
     line-height: var(--signal-line-label);
   }
+  .signal-ai-suggestion__unsure {
+    margin: 0;
+    color: var(--color-signal-ink);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-label);
+  }
   .signal-ai-suggestion__facts {
     display: grid;
     gap: var(--signal-space-3);

@@ -120,12 +120,14 @@ async def create_panelist(
         session,
         event_type="panelist_created",
         check_run_id=None,
+        instructor_id=instructor_id,
         payload={"panelist_id": account.id, "instructor_id": instructor_id},
     )
     await write_audit_event(
         session,
         event_type="panelist_invite_issued",
         check_run_id=None,
+        instructor_id=instructor_id,
         payload={
             "panelist_id": account.id,
             "instructor_id": instructor_id,
@@ -180,6 +182,7 @@ async def reissue_invite(
         session,
         event_type="panelist_invite_issued",
         check_run_id=None,
+        instructor_id=instructor_id,
         payload={
             "panelist_id": account.id,
             "instructor_id": instructor_id,
@@ -202,6 +205,7 @@ async def revoke_invite(session: AsyncSession, instructor_id: int, panelist_id: 
             session,
             event_type="panelist_invite_revoked",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "panelist_id": account.id,
                 "instructor_id": instructor_id,
@@ -226,6 +230,7 @@ async def deactivate_panelist(
             session,
             event_type="panelist_deactivated",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "panelist_id": account.id,
                 "instructor_id": instructor_id,
@@ -248,6 +253,7 @@ async def reactivate_panelist(
             session,
             event_type="panelist_reactivated",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={"panelist_id": account.id, "instructor_id": instructor_id},
         )
     await session.commit()

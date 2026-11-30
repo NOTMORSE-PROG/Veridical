@@ -234,11 +234,11 @@ export function instructorEventDetails(event: string, rawPayload: unknown, entry
     return {
       heading: "Saved group assigned",
       fields: [
-        { role: "primary", label: "Recorded saved group", value: saved ? `${saved.group.name} · Group #${saved.group.id}` : unavailable },
+        { role: "primary", label: "Recorded saved group", value: saved ? saved.group.name : unavailable },
         { role: "primary", label: "Saved program", value: saved ? saved.group.program ?? "Not set" : unavailable },
         { role: "primary", label: "Saved group members", value: saved ? saved.group.member_names.join("\n") || "No members recorded." : unavailable },
         { role: "secondary", label: "Saved title", value: saved ? saved.group.title ?? "Not recorded" : unavailable },
-        { role: "secondary", label: "Previous assignment", value: saved ? saved.before.group_id === null ? "No group assigned" : `${saved.before.group_label} · Group #${saved.before.group_id}` : unavailable },
+        { role: "secondary", label: "Previous assignment", value: saved ? saved.before.group_id === null ? "No group assigned" : String(saved.before.group_label) : unavailable },
       ],
       notice: saved ? "This entry records the saved group chosen at that time. Later assignments or group-record changes may differ."
         : "Some recorded assignment details could not be summarized. The stored record is available below.",

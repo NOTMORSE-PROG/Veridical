@@ -143,13 +143,17 @@ export function confirmedPoints(entries: readonly SheetEntryOut[], pending: Read
 
 /** The counts the submit dialog states: suggestions the panelist accepted,
  * kept apart from the levels they chose themselves (instead of a suggestion,
- * or where there was none), and presentation rows. */
-export function submitSummary(sheet: PanelSheetOut): { accepted: number; changed: number; chosen: number; presentation: number } {
+ * where the system was not sure, or where there was none), and presentation
+ * rows. An unsure suggestion is only shown for reference, so a level chosen
+ * there is the panelist's own whether or not it matches. */
+export function submitSummary(sheet: PanelSheetOut): { accepted: number; changed: number; unsure: number; chosen: number; presentation: number } {
   const entries = sheet.sections.flatMap((section) => section.entries);
+  const paperChosen = (entry: SheetEntryOut) => entry.scope !== "presentation" && entry.level_name !== null;
   return {
     accepted: entries.filter((entry) => hasDecidedSuggestion(entry) && entry.level_name === entry.ai_level_name).length,
     changed: entries.filter((entry) => hasDecidedSuggestion(entry) && entry.level_name !== null && entry.level_name !== entry.ai_level_name).length,
-    chosen: entries.filter((entry) => entry.scope !== "presentation" && !hasDecidedSuggestion(entry) && entry.level_name !== null).length,
+    unsure: entries.filter((entry) => paperChosen(entry) && hasUnsureSuggestion(entry)).length,
+    chosen: entries.filter((entry) => paperChosen(entry) && entry.ai_level_name === null).length,
     presentation: entries.filter((entry) => entry.scope === "presentation" && entry.level_name !== null).length,
   };
 }

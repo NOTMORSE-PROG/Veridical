@@ -368,6 +368,7 @@ export function ScoreSheetPage() {
             return <ul className="signal-score-sheet__summary-list">
               <li>{counts.accepted} {counts.accepted === 1 ? "suggestion" : "suggestions"} accepted</li>
               <li>{counts.changed} {counts.changed === 1 ? "level" : "levels"} you chose instead of the suggestion</li>
+              {counts.unsure > 0 && <li>{counts.unsure} {counts.unsure === 1 ? "level" : "levels"} you chose where the system was not sure</li>}
               {counts.chosen > 0 && <li>{counts.chosen} {counts.chosen === 1 ? "level" : "levels"} you chose where there was no suggestion</li>}
               <li>{counts.presentation} presentation {counts.presentation === 1 ? "criterion" : "criteria"} scored</li>
             </ul>;

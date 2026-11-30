@@ -45,7 +45,9 @@ function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: Sh
         <span className="signal-ai-suggestion__title">{unsure ? SHEET_COPY.unsureTitle : "AI suggestion"}</span>
         <StatusChip tone={unsure ? "warning" : "neutral"}>{unsure ? SHEET_COPY.unsureChip : "Not a decision"}</StatusChip>
       </div>
-      {unsure && <p className="signal-ai-suggestion__label"><strong>{SHEET_COPY.unsureLine}</strong></p>}
+      {/* Plain ink, not the suggestion panel's yellow uppercase eyebrow, which
+          read at about 1.4:1 on this background and shouted a full sentence. */}
+      {unsure && <p className="signal-ai-suggestion__unsure">{SHEET_COPY.unsureLine}</p>}
       {unsure && snapshot?.unsure_reason === "injection_suspected" && <p className="signal-ai-suggestion__label">{SHEET_COPY.unsureInjection}</p>}
       <p className="signal-ai-suggestion__label">{explanation?.label?.trim() || SUGGESTION_LABEL}</p>
       <dl className="signal-ai-suggestion__facts">

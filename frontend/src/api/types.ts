@@ -847,6 +847,9 @@ export interface AuditLogSummary {
   /** Direct manuscript attribution, when recorded independently of a check run. */
   manuscript_id?: number | null;
   manuscript_group_label: string | null;
+  /** What an account or set event is about, by its current name, or plain
+   * words when that record is gone. Null for events reached through a manuscript. */
+  subject_label?: string | null;
   prompt_type: string | null;
   prompt_version: string | null;
   agreement_score: number | null;

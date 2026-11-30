@@ -48,6 +48,24 @@ const DETAIL = {
 describe("AuditLogPage", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("names what an account or set event is about, never a bare id", async () => {
+    const rows = [
+      { ...PAGE.items[1], id: 51, event_type: "panel_assignment_changed", check_run_id: null, manuscript_group_label: null, subject_label: "Team Atlas" },
+      { ...PAGE.items[1], id: 50, event_type: "panelist_created", check_run_id: null, manuscript_group_label: null, subject_label: "Prof. Reyes" },
+      { ...PAGE.items[1], id: 49, event_type: "group_details_edited", check_run_id: null, manuscript_group_label: null, subject_label: "a group that no longer exists" },
+    ];
+    vi.stubGlobal("fetch", stubFetchByPath({ "/audit": { ...PAGE, items: rows, total: 3 }, "/audit/51": { ...rows[0], input_hash: null, manuscript_original_filename: null, payload: { group_id: 12, added: [3], removed: [] } } }));
+    renderWithProviders(<AuditLogPage />, { route: "/audit?detail=51" });
+    expect((await screen.findAllByText(/Team Atlas/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Group panel changed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Panel member added").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/a group that no longer exists/).length).toBeGreaterThan(0);
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("About")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Team Atlas").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/Group #\d/);
+  });
+
   it.each(["real", "fake", "unknown"])("preserves cached requested identity and %s serving provenance in the technical record", async mode => {
     const row = { ...PAGE.items[0], event_type: "llm_cache_hit", llm_execution_mode: mode };
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": { ...PAGE, items: [row], total: 1 }, "/audit/42": {

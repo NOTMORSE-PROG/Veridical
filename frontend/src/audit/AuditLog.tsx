@@ -76,6 +76,23 @@ const EVENT_LABELS: Record<string, string> = {
   library_entry_edited: "Library record details edited",
   library_entry_removed: "Manuscript removed from the Library",
   library_orphan_corpus_rows_removed: "Stray comparison data removed",
+  // Account and set events: they belong to no manuscript, so the row names
+  // what they are about (the group, panel member, outcome set or rubric).
+  panelist_created: "Panel member added",
+  panelist_invite_issued: "Invite link issued",
+  panelist_invite_revoked: "Invite link withdrawn",
+  panelist_invite_accepted: "Invite accepted",
+  panelist_deactivated: "Panel member switched off",
+  panelist_reactivated: "Panel member switched on",
+  panel_assignment_changed: "Group panel changed",
+  panel_sheet_reopened: "Score sheet reopened",
+  so_set_created: "Outcome set created",
+  so_set_changed: "Outcome set changed",
+  so_set_deleted: "Outcome set deleted",
+  so_tags_changed: "Outcome tags changed",
+  so_tag_snapshot_refreshed: "Check's outcome tags refreshed",
+  rubric_renamed: "Rubric renamed",
+  group_details_edited: "Group name or title edited",
 };
 
 const EVENT_EXPLANATIONS: Record<string, string> = {
@@ -107,6 +124,21 @@ const EVENT_EXPLANATIONS: Record<string, string> = {
   library_entry_edited: "An instructor changed a Library record's details.",
   library_entry_removed: "A manuscript left the Library, so originality checks no longer compare against it.",
   library_orphan_corpus_rows_removed: "An operator cleanup removed comparison data that belonged to no Library record.",
+  panelist_created: "You added a panel member account.",
+  panelist_invite_issued: "You issued a one-time invite link to a panel member.",
+  panelist_invite_revoked: "You withdrew a panel member's open invite link.",
+  panelist_invite_accepted: "A panel member used their invite link and set a password.",
+  panelist_deactivated: "You switched a panel member's account off. Their submitted sheets are kept.",
+  panelist_reactivated: "You switched a panel member's account back on.",
+  panel_assignment_changed: "You changed who sits on a group's panel.",
+  panel_sheet_reopened: "You reopened a panel member's submitted score sheet.",
+  so_set_created: "You created a Student Outcome set.",
+  so_set_changed: "You changed a Student Outcome set.",
+  so_set_deleted: "You deleted a Student Outcome set.",
+  so_tags_changed: "Student Outcome tags on a rubric's criteria changed.",
+  so_tag_snapshot_refreshed: "You refreshed a check's copy of the Student Outcome tags.",
+  rubric_renamed: "You renamed a rubric. Earlier reports keep their rubric.",
+  group_details_edited: "You corrected a group's name or title. Reports show the new title.",
 };
 
 // Mode-specific summaries describe the recorded event, not a final run outcome.
@@ -336,8 +368,8 @@ function EventContent({ row }: { row: AuditLogSummary }) {
       {origin === "unknown" && <span className="signal-text-help"> · Origin unavailable</span>}
       <ExecutionModeTag mode={row.llm_execution_mode} />
       {summary && <span className="signal-text-help"> · {summary}</span>}
-      {row.manuscript_group_label && (
-        <span className="signal-text-help"> · {row.manuscript_group_label}</span>
+      {(row.manuscript_group_label ?? row.subject_label) && (
+        <span className="signal-text-help"> · {row.manuscript_group_label ?? row.subject_label}</span>
       )}
     </>
   );
@@ -399,6 +431,7 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
             {auditEventOrigin(data.event_type) === "instructor" && <div><dt>Performed by</dt><dd>{recordedActor(data.payload, owner.instructorId, data)}</dd></div>}
             {auditEventOrigin(data.event_type) === "unknown" && <div><dt>Action origin</dt><dd>Not established by this entry.</dd></div>}
             {data.manuscript_group_label && <div className="signal-audit-entry-fact--primary"><dt>Group</dt><dd>{data.manuscript_group_label}</dd></div>}
+            {!data.manuscript_group_label && data.subject_label && <div className="signal-audit-entry-fact--primary"><dt>About</dt><dd>{data.subject_label}</dd></div>}
             {data.manuscript_original_filename && <div className="signal-audit-entry-fact--primary"><dt>File</dt><dd>{data.manuscript_original_filename}</dd></div>}
           </dl>
         </section>

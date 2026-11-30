@@ -241,6 +241,7 @@ async def _create(
         session,
         event_type="so_set_created",
         check_run_id=None,
+        instructor_id=instructor_id,
         payload={
             "instructor_id": instructor_id,
             "so_set_id": so_set.id,
@@ -322,6 +323,7 @@ async def update_set(
             session,
             event_type="so_set_changed",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "instructor_id": instructor_id,
                 "so_set_id": so_set.id,
@@ -458,6 +460,7 @@ async def replace_outcomes(
             session,
             event_type="so_set_changed",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "instructor_id": instructor_id,
                 "so_set_id": so_set.id,
@@ -486,6 +489,7 @@ async def delete_set(
         session,
         event_type="so_set_deleted",
         check_run_id=None,
+        instructor_id=instructor_id,
         payload={
             "instructor_id": instructor_id,
             "so_set_id": so_set.id,

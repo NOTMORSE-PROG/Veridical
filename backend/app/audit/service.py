@@ -7,18 +7,20 @@ Scoping: a row is returned only when either its `check_run_id` resolves to
 one of THIS instructor's manuscripts or its direct `manuscript_id` does.
 The direct attribution is for instructor-visible lifecycle events that can
 happen before a check run exists, such as dismissing a failed ingestion.
-Rows with neither attribution remain excluded rather than guessed into an
-instructor's history.
+A row that reaches no manuscript is returned only when it belongs to the
+instructor through `app.audit.ownership` (account and set events). Every
+other row stays excluded rather than guessed into an instructor's history.
 """
 
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.criterion_context import get_criterion_context
+from app.audit.ownership import owned_without_manuscript, subject_labels
 from app.audit.schemas import AuditLogDetail, AuditLogSummary, LLMExecutionMode, PaginatedAuditLog
 from app.errors import NotFoundError
 from app.models.audit import AuditLog
@@ -28,15 +30,21 @@ from app.models.run import CheckRun
 
 
 def instructor_audit_query(instructor_id: int) -> Select[tuple[AuditLog, str, str | None]]:
-    """Use stored manuscript ownership, never untrusted payload attribution."""
+    """Use stored manuscript ownership, never untrusted payload attribution.
+    Rows that reach no manuscript come in only through recorded ownership."""
     return (
         select(AuditLog, Manuscript.group_label, Manuscript.original_filename)
         .outerjoin(CheckRun, CheckRun.id == AuditLog.check_run_id)
-        .join(
+        .outerjoin(
             Manuscript,
             Manuscript.id == func.coalesce(CheckRun.manuscript_id, AuditLog.manuscript_id),
         )
-        .where(Manuscript.instructor_id == instructor_id)
+        .where(
+            or_(
+                Manuscript.instructor_id == instructor_id,
+                and_(Manuscript.id.is_(None), owned_without_manuscript(instructor_id)),
+            )
+        )
     )
 
 
@@ -64,7 +72,9 @@ def _llm_execution_mode(event_type: str, payload: dict[str, Any]) -> LLMExecutio
     return LLMMode.unknown.value
 
 
-def _summary(row: AuditLog, group_label: str | None) -> AuditLogSummary:
+def _summary(
+    row: AuditLog, group_label: str | None, subject_label: str | None = None
+) -> AuditLogSummary:
     payload = row.payload or {}
     return AuditLogSummary(
         id=row.id,
@@ -72,6 +82,7 @@ def _summary(row: AuditLog, group_label: str | None) -> AuditLogSummary:
         check_run_id=row.check_run_id,
         manuscript_id=row.manuscript_id,
         manuscript_group_label=group_label,
+        subject_label=subject_label,
         prompt_type=payload.get("prompt_type"),
         prompt_version=row.prompt_version,
         agreement_score=float(row.agreement_score) if row.agreement_score is not None else None,
@@ -113,7 +124,11 @@ async def list_audit_log(
             query.order_by(AuditLog.id.desc()).offset((page - 1) * page_size).limit(page_size)
         )
     ).all()
-    items = [_summary(row, group_label) for row, group_label, _original_filename in rows]
+    labels = await subject_labels(session, instructor_id, (row for row, _, _ in rows))
+    items = [
+        _summary(row, group_label, labels.get(row.id))
+        for row, group_label, _original_filename in rows
+    ]
     return PaginatedAuditLog(items=items, total=total or 0, page=page, page_size=page_size)
 
 
@@ -126,7 +141,8 @@ async def get_audit_log_detail(
     if row is None:
         raise NotFoundError(f"No audit log entry {audit_id}.")
     entry, group_label, original_filename = row
-    summary = _summary(entry, group_label)
+    labels = await subject_labels(session, instructor_id, [entry])
+    summary = _summary(entry, group_label, labels.get(entry.id))
     group_selection = None
     if (
         entry.event_type == "manuscript_group_selected"
@@ -162,6 +178,7 @@ async def write_audit_event(
     check_run_id: int | None,
     payload: dict[str, Any],
     manuscript_id: int | None = None,
+    instructor_id: int | None = None,
     prompt_version: str | None = None,
     input_hash: str | None = None,
     agreement_score: float | None = None,
@@ -169,11 +186,16 @@ async def write_audit_event(
 ) -> AuditLog:
     """Shared write helper for the non-LLM audit events this ticket adds
     on top of V-009's queue-level writes (escalation resolutions, flag
-    overrides, final decisions) — one consistent row shape."""
+    overrides, final decisions) — one consistent row shape.
+
+    `instructor_id` is for events that belong to no check run or manuscript
+    (panel members, Student Outcome sets, rubric renames, group edits): it is
+    how History finds them for the instructor who owns them."""
     entry = AuditLog(
         event_type=event_type,
         check_run_id=check_run_id,
         manuscript_id=manuscript_id,
+        instructor_id=instructor_id,
         prompt_version=prompt_version,
         input_hash=input_hash,
         agreement_score=_decimal_or_none(agreement_score),

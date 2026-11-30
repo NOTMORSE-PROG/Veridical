@@ -94,7 +94,7 @@ describe("score sheet rules (V-109)", () => {
     expect(sheetProgress(done, new Map())).toMatchObject({ total: 2, scored: 2, acceptable: 0 });
     const chosenRow = entry(5, { ai_level_name: null, ai_points: null, ai_snapshot: null, level_name: "Beginning", points: 1, confirmed: true });
     expect(submitSummary(sheet([entry(1, { confirmed: true }), entry(2, { level_name: "Exemplary", confirmed: true }), chosenRow])))
-      .toEqual({ accepted: 1, changed: 1, chosen: 1, presentation: 0 });
+      .toEqual({ accepted: 1, changed: 1, unsure: 0, chosen: 1, presentation: 0 });
   });
 
   it("counts as the panelist's points only rows they confirmed", () => {
@@ -115,7 +115,8 @@ describe("score sheet rules (V-109)", () => {
     expect(rowState({ ...unsure, level_name: "Proficient", confirmed: true })).toBe("used");
     expect(rowState({ ...unsure, level_name: "Exemplary", confirmed: true })).toBe("scored");
     const done = sheet([{ ...unsure, level_name: "Exemplary", points: 4, confirmed: true }]);
-    expect(submitSummary(done)).toMatchObject({ accepted: 0, changed: 0, chosen: 1 });
+    // Counted as chosen where the system was not sure, never as "no suggestion".
+    expect(submitSummary(done)).toMatchObject({ accepted: 0, changed: 0, unsure: 1, chosen: 0 });
   });
 });
 

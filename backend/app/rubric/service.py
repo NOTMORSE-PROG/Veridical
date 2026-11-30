@@ -362,6 +362,7 @@ async def _carry_from_previous_version(
             session,
             event_type="so_tags_changed",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "instructor_id": instructor_id,
                 "rubric_id": rubric.id,
@@ -616,6 +617,7 @@ async def update_criteria(
             session,
             event_type="so_tags_changed",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "instructor_id": instructor_id,
                 "rubric_id": rubric_id,
@@ -704,6 +706,7 @@ async def update_outcome_tags(
             session,
             event_type="so_tags_changed",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={"instructor_id": instructor_id, "rubric_id": rubric_id, "changes": changes},
         )
     await session.commit()
@@ -853,6 +856,7 @@ async def set_rubric_family_title(
         session,
         event_type="rubric_renamed",
         check_run_id=None,
+        instructor_id=instructor_id,
         payload={
             "instructor_id": instructor_id,
             "rubric_family_id": str(family_id),

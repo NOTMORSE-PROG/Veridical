@@ -29,6 +29,11 @@ class AuditLog(Base, PkCreatedMixin):
     # attributes those rows securely through Manuscript ownership while, like
     # check_run_id above, allowing the append-only audit to outlive a record.
     manuscript_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    # Account and set events (panel members, Student Outcome sets, rubric
+    # renames) belong to no manuscript; this names the instructor who owns
+    # them so History can show them to that instructor only. NULL on rows
+    # written before migration 0059 and on rows reached through a manuscript.
+    instructor_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     # Queryable AI-call metadata (TESTING.md §3); NULL for non-AI events.
     prompt_version: Mapped[str | None] = mapped_column(String(100))
     input_hash: Mapped[str | None] = mapped_column(String(128))

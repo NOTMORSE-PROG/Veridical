@@ -137,6 +137,7 @@ async def set_group_panel(
             session,
             event_type="panel_assignment_changed",
             check_run_id=None,
+            instructor_id=instructor_id,
             payload={
                 "group_id": group.id,
                 "instructor_id": instructor_id,

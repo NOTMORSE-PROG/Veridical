@@ -18,9 +18,9 @@ describe("explicit saved assignment history", () => {
     const detail = instructorEventDetails(SELECTION_ENTRY.event_type, payload, SELECTION_ENTRY)!;
     expect(auditEventOrigin(SELECTION_ENTRY.event_type)).toBe("instructor");
     expect(recordedActor(payload, 4, SELECTION_ENTRY)).toBe("You");
-    expect(detail.fields).toContainEqual({ label: "Recorded saved group", value: "Saved Practice team · Group #7", role: "primary" });
+    expect(detail.fields).toContainEqual({ label: "Recorded saved group", value: "Saved Practice team", role: "primary" });
     expect(detail.fields).toContainEqual({ label: "Saved group members", value: "Maria\nAna", role: "primary" });
-    expect(detail.fields).toContainEqual({ label: "Previous assignment", value: "Ungrouped · Group #3", role: "secondary" });
+    expect(detail.fields).toContainEqual({ label: "Previous assignment", value: "Ungrouped", role: "secondary" });
     expect(detail.notice).toContain("at that time");
     expect(JSON.stringify(detail)).not.toContain("matched");
     expect(payload).toEqual(before);
