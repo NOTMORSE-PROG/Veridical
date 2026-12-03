@@ -66,7 +66,12 @@ P_TAIL_UNSETTLED_WORDING = (
 )
 PERCENT_CONSISTENT_WORDING = (
     "With the corrected values, the percentages sum to {total:.1f}%, within "
-    "the rounding tolerance of 100% (±{tolerance:.0f} pt)."
+    "{tolerance:g} pt of 100%, which rounding can explain."
+)
+PERCENT_SUBTOTAL_CONSISTENT_WORDING = (
+    "With the corrected values, the answered percentages sum to {total:.1f}%, "
+    "within {tolerance:g} pt of the {whole:g}% the table gives as its valid "
+    "subtotal, which rounding can explain."
 )
 GROUP_CONSISTENT_WORDING = (
     "With the corrected values, the group sample sizes sum to {group_sum}, "

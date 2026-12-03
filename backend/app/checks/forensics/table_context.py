@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+from app.checks.forensics.extract import table_layout
 from app.checks.forensics.keywords import load_keywords
 from app.checks.forensics.sprite_inputs import declared_item_count, load_sprite_policy
 from app.config import get_settings
@@ -170,10 +171,12 @@ def mean_applicability(extraction: ExtractionResult, contexts: dict[int, dict]) 
     sprite = load_sprite_policy()
     receipts = {}
     for index, table in enumerate(extraction.tables):
-        if not table.rows or not any(
-            header.strip().casefold() in keywords.mean_headers for header in table.rows[0]
-        ):
+        layout = table_layout(table, keywords) if table.rows else None
+        if layout is None or "mean" not in layout.columns:
             continue
+        # The same header and rows the extractor reads, so a mean table under a
+        # title line or above another block is gated exactly like any other.
+        header, data_rows = layout.header, layout.data_rows
         context = contexts.get(index, {})
         text = context.get("text", "")
         reason = None
@@ -181,7 +184,7 @@ def mean_applicability(extraction: ExtractionResult, contexts: dict[int, dict]) 
             if has_pattern(text, policy[f"{name}_patterns"]):
                 reason = name
                 break
-        headers = " | ".join(table.rows[0]) if table.rows else ""
+        headers = " | ".join(header)
         if has_pattern(headers, policy["weighted_patterns"]):
             reason = "weighted"
         single_integer = any(
@@ -191,8 +194,8 @@ def mean_applicability(extraction: ExtractionResult, contexts: dict[int, dict]) 
         columns = {
             name: [
                 position
-                for position, header in enumerate(table.rows[0])
-                if header.strip().casefold() in set(sprite["headers"][name])
+                for position, cell in enumerate(header)
+                if cell.strip().casefold() in set(sprite["headers"][name])
             ]
             for name in ("unit", "n_items")
         }
@@ -201,7 +204,7 @@ def mean_applicability(extraction: ExtractionResult, contexts: dict[int, dict]) 
             position = columns["n_items"][0]
             item_counts = [
                 declared_item_count(row[position], sprite) if position < len(row) else None
-                for row in table.rows[1:]
+                for row in data_rows
             ]
             if any(count is not None and count > 1 for count in item_counts):
                 reason = "composite"
@@ -214,11 +217,11 @@ def mean_applicability(extraction: ExtractionResult, contexts: dict[int, dict]) 
         )
         if declared:
             unit, items = columns["unit"][0], columns["n_items"][0]
-            declared = len(table.rows) > 1 and all(
+            declared = bool(data_rows) and all(
                 max(unit, items) < len(row)
                 and row[unit].strip().casefold() in sprite["integer_units"]
                 and declared_item_count(row[items], sprite) == 1
-                for row in table.rows[1:]
+                for row in data_rows
             )
         single_integer = single_integer or declared
         if has_pattern(text, policy["single_integer_veto_patterns"]):

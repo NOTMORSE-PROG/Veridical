@@ -20,6 +20,7 @@ from app.checks.forensics.correction_inputs import (
     P_CONSISTENT_WORDING,
     P_TAIL_UNSETTLED_WORDING,
     PERCENT_CONSISTENT_WORDING,
+    PERCENT_SUBTOTAL_CONSISTENT_WORDING,
     SEVERITY_NOTE,
     STATE_CONSISTENT,
     STATE_NOT_RECHECKED,
@@ -34,8 +35,9 @@ from app.checks.forensics.grim import grim_check, grimmer_check
 from app.checks.forensics.pcheck import judge_p_stat
 from app.checks.forensics.sanity import (
     GROUP_COUNT_EXCEEDS_TOTAL_WORDING,
-    PERCENT_SUM_WORDING,
+    compared_with_subtotal,
     group_count_excess,
+    percent_sum_wording,
     percentage_sum,
 )
 
@@ -148,19 +150,27 @@ def _numbered(values: dict[str, Number], prefix: str) -> list[Number]:
 
 def _recheck_percentages(detail: dict, values: dict[str, Number]) -> dict:
     tolerance = detail["tolerance"]
-    total, off = percentage_sum(_numbered(values, "part"), tolerance)
-    arithmetic = {"total": total, "tolerance": tolerance}
+    # Findings saved before the whole was recorded were always held to 100.
+    whole = detail.get("whole", 100.0)
+    basis = detail.get("whole_basis")
+    total, off = percentage_sum(_numbered(values, "part"), tolerance, whole)
+    arithmetic = {"total": total, "tolerance": tolerance, "whole": whole}
     if off:
         return outcome(
             STATE_STILL_INCONSISTENT,
             "percentage_sum_off",
-            PERCENT_SUM_WORDING.format(total=total, tolerance=tolerance),
+            percent_sum_wording(total, whole, tolerance, basis),
             arithmetic,
         )
+    consistent = (
+        PERCENT_SUBTOTAL_CONSISTENT_WORDING
+        if compared_with_subtotal(whole, basis)
+        else PERCENT_CONSISTENT_WORDING
+    )
     return outcome(
         STATE_CONSISTENT,
         None,
-        PERCENT_CONSISTENT_WORDING.format(total=total, tolerance=tolerance),
+        consistent.format(total=total, whole=whole, tolerance=tolerance),
         arithmetic,
     )
 

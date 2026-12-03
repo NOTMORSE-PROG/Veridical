@@ -345,10 +345,10 @@ def test_a_test_that_cannot_be_recalculated_is_not_called_consistent():
 def test_percentage_sum_known_answers():
     fixed = recheck(PERCENT, _values(PERCENT, PERCENT_EXCERPT, part_2=55))
     assert (fixed["state"], fixed["kind"]) == ("consistent", None)
-    assert fixed["arithmetic"] == {"total": 100.0, "tolerance": 1.0}
+    assert fixed["arithmetic"] == {"total": 100.0, "tolerance": 1.0, "whole": 100.0}
     still = recheck(PERCENT, _values(PERCENT, PERCENT_EXCERPT, part_2=60.5))
     assert (still["state"], still["kind"]) == ("still_inconsistent", "percentage_sum_off")
-    assert still["arithmetic"] == {"total": 105.5, "tolerance": 1.0}
+    assert still["arithmetic"] == {"total": 105.5, "tolerance": 1.0, "whole": 100.0}
     assert "105.5%" in still["summary"]
 
 

@@ -72,7 +72,7 @@ def _decimal_places(raw_text: str) -> int:
 # tables`, `extract.py`'s own docstring for why it exists) disambiguates
 # them without changing `anchor`'s own displayed string (still used
 # as-is for `page_anchor`/`evidence_excerpt`).
-_GroupKey = tuple[str, int | None, str | None]
+_GroupKey = tuple[str, int | None, int, str | None]
 
 
 def _group_descriptive_stats(stats: list[ReportedStat]) -> dict[_GroupKey, dict[str, ReportedStat]]:
@@ -83,7 +83,8 @@ def _group_descriptive_stats(stats: list[ReportedStat]) -> dict[_GroupKey, dict[
     for stat in stats:
         if stat.kind != "descriptive" or stat.low_confidence:
             continue  # V-007 contract, same as V-031's own extraction gate
-        key = (stat.anchor, stat.table_index, stat.group_label)
+        # The block keeps same-named rows of stacked blocks apart.
+        key = (stat.anchor, stat.table_index, stat.block_index, stat.group_label)
         grouped.setdefault(key, {})[stat.stat_name] = stat
     return grouped
 
@@ -137,7 +138,7 @@ def _likely_composite_tables(
     such a table is skipped, honestly, rather than guessing the true
     item count."""
     n_counts_by_table: dict[_TableKey, Counter[int]] = {}
-    for (anchor, table_index, _group_label), row in grouped.items():
+    for (anchor, table_index, _block, _group_label), row in grouped.items():
         n_stat = row.get("n")
         if (
             n_stat is None
@@ -165,7 +166,7 @@ def evaluate_grim_grimmer(
     grimmer_unassessed = []
     assessed_mean_rows = assessed_sd_rows = 0
 
-    for (anchor, table_index, group_label), row in grouped.items():
+    for (anchor, table_index, _block, group_label), row in grouped.items():
         n_stat = row.get("n")
         mean_stat = row.get("mean")
         if n_stat is None or mean_stat is None:

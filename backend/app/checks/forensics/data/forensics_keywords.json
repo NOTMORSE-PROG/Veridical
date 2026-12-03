@@ -10,5 +10,47 @@
   "mean_headers": ["mean", "m", "average", "ave", "x̄", "weighted mean", "wm"],
   "sd_headers": ["sd", "s.d.", "std. dev.", "std dev", "standard deviation", "σ"],
   "percentage_headers": ["%", "percent", "percentage", "pct", "percentage (%)", "percent (%)", "percentage(%)", "percent(%)"],
-  "total_labels": ["total", "overall", "all", "combined", "grand total"]
+  "total_labels": ["total", "overall", "all", "combined", "grand total"],
+  "_comment_title_rows": [
+    "How many title lines (rows with at most one filled cell, such as a",
+    "survey question printed inside the grid) may sit above a table's",
+    "statistics header. 0 means the header must be the first row. Kept at",
+    "0 until group-size sums are checked per table rather than per page:",
+    "frequency tables read this way share pages, and their counts would",
+    "otherwise be added across tables."
+  ],
+  "max_title_rows_above_header": 0,
+  "_comment_block_header_cues": [
+    "Column-header words that are not checked statistics but still mark a",
+    "header line. A row with no numbers and one of these (or a statistic",
+    "header above) is a header line. Directly under the table header, a word",
+    "anywhere right of the labels makes it the header's second line. After",
+    "data rows, a word under one of the checked columns starts another block,",
+    "such as a t-test printed under group statistics, and the first block's",
+    "columns stop there; a word in a remarks column does not. A row label",
+    "that comes back a second time also starts another block. Matched",
+    "against whole cells."
+  ],
+  "block_header_cues": [
+    "t",
+    "df",
+    "sig",
+    "sig.",
+    "sig. (2-",
+    "sig. (2-tailed)",
+    "tailed)",
+    "mean difference",
+    "difference",
+    "std. error mean",
+    "std. error",
+    "lower",
+    "upper",
+    "valid",
+    "valid percent",
+    "cumulative",
+    "cumulative percent",
+    "levene's test",
+    "levene's test for equality of variances",
+    "t-test for equality of means"
+  ]
 }

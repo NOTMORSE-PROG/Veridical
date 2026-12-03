@@ -28,7 +28,7 @@ import math
 import re
 import warnings
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from statcheck.extract_stats import extract_stats
@@ -97,6 +97,12 @@ class ReportedStat:
     stat_name: Literal["n", "mean", "sd", "percentage"] | None = None
     value: float | None = None
     group_label: str | None = None  # the row's own first-column label, if any
+    # The first filled cell left of the statistics, which names a Total or
+    # Missing row when the label is split over two columns.
+    stub_label: str | None = None
+    # Which block of the table the row sits in, so two rows with the same
+    # label in different blocks are never read as one row.
+    block_index: int = 0
     source_block_index: int | None = None
     source_start: int | None = None
     source_end: int | None = None
@@ -205,6 +211,199 @@ def _parse_number(text: str) -> float | None:
         return None
 
 
+@dataclass(frozen=True)
+class TableLayout:
+    """Where a table's statistics header sits and which rows belong to it.
+
+    `title_rows` are the lines above the header (a question or caption
+    printed inside the table grid). `data_rows` stop where another block
+    with its own header starts: statistics packages print a t-test under a
+    group-statistics block with the same row labels, and reading those rows
+    with the first block's columns would put a t value where N belongs.
+    A header printed again word for word starts a second block with the same
+    columns (a Pre and a Post block), which is read on.
+    """
+
+    header_index: int
+    header: list[str]
+    columns: dict[str, int]
+    declared_columns: int
+    title_rows: list[list[str]]
+    header_rows: list[list[str]]
+    data_rows: list[list[str]]
+    ends_at_new_block: bool
+    repeats_header: bool = False
+    # Which block each data row belongs to (0 for a single-block table).
+    row_blocks: list[int] = field(default_factory=list)
+
+    @property
+    def has_several_blocks(self) -> bool:
+        return any(self.row_blocks)
+
+
+def _is_title_row(row: list[str]) -> bool:
+    return sum(bool(cell.strip()) for cell in row) <= 1
+
+
+def _has_number(row: list[str]) -> bool:
+    return any(cell.strip() and _parse_number(cell) is not None for cell in row)
+
+
+def _has_header_word(row: list[str], columns: list[int], keywords: ForensicsKeywords) -> bool:
+    cues = keywords.header_cues
+    return any(index < len(row) and row[index].strip().casefold() in cues for index in columns)
+
+
+def _same_cells(row: list[str], other: list[str]) -> bool:
+    return [cell.strip().casefold() for cell in row] == [cell.strip().casefold() for cell in other]
+
+
+def _first_cell(row: list[str]) -> str:
+    return row[0].strip().casefold() if row else ""
+
+
+def table_layout(
+    table: TableBlock, keywords: ForensicsKeywords | None = None
+) -> TableLayout | None:
+    """The table's statistics header and the rows that belong to it, or None
+    when no row near the top names a supported statistic."""
+    keywords = keywords or load_keywords()
+    rows = table.rows
+    header_index = None
+    # A header may sit under a few title lines (one filled cell each), as in
+    # a frequency table that prints its survey question inside the grid.
+    for index, row in enumerate(rows[: keywords.max_title_rows_above_header + 1]):
+        if _match_columns(row, keywords):
+            header_index = index
+            break
+        if not _is_title_row(row):
+            break
+    if header_index is None:
+        return None
+    header = rows[header_index]
+    columns = _match_columns(header, keywords)
+    first_stat_column = min(columns.values())
+    width = max(len(row) for row in rows)
+    right_of_labels = list(range(first_stat_column, width))
+    checked = list(columns.values())
+    header_rows = [header]
+    data_rows: list[list[str]] = []
+    row_blocks: list[int] = []
+    labels_in_block: list[str] = []
+    label_run_starts: list[int] = []
+    block = 0
+    after_subheading = ends_at_new_block = repeats_header = False
+    for row in rows[header_index + 1 :]:
+        if (
+            not data_rows
+            and not _has_number(row)
+            and _has_header_word(row, right_of_labels, keywords)
+        ):
+            # A second header line ("Cumulative" / "Percent"), still the header.
+            header_rows.append(row)
+            continue
+        if _same_cells(row, header):
+            repeats_header = True
+            block, labels_in_block, after_subheading = block + 1, [], False
+            continue
+        label = _first_cell(row)
+        # A header word under a checked column means another block with its
+        # own columns has begun. A data row never has a header word where its
+        # statistic should be, even next to a figure ("t | df | 95%"). Words
+        # in a remarks column or the label column do not count.
+        if _has_header_word(row, checked, keywords):
+            ends_at_new_block = True
+            break
+        if label and label in labels_in_block:
+            if not after_subheading:
+                # A label seen again with no sub-heading before it: another
+                # block whose header the reader does not know.
+                ends_at_new_block = True
+                break
+            # The same labels again under a sub-heading (Male, Female per year
+            # level): a block with the same columns, kept apart so a row is
+            # never paired with its namesake in another block.
+            block, labels_in_block = block + 1, []
+            label_run_starts.append(len(data_rows))
+        if _has_number(row):
+            after_subheading = False
+        elif label and not any(cell.strip() for cell in row[1:]):
+            after_subheading = True
+        if label:
+            labels_in_block.append(label)
+        data_rows.append(row)
+        row_blocks.append(block)
+    data_rows, row_blocks, cut = _keep_matching_label_runs(
+        data_rows, row_blocks, label_run_starts, columns, keywords.total_labels
+    )
+    return TableLayout(
+        header_index=header_index,
+        header=header,
+        columns=columns,
+        declared_columns=sum(bool(_match_columns([cell], keywords)) for cell in header),
+        title_rows=rows[:header_index],
+        header_rows=header_rows,
+        data_rows=data_rows,
+        ends_at_new_block=ends_at_new_block or cut,
+        repeats_header=repeats_header,
+        row_blocks=row_blocks,
+    )
+
+
+def _keep_matching_label_runs(
+    data_rows: list[list[str]],
+    row_blocks: list[int],
+    starts: list[int],
+    columns: dict[str, int],
+    total_labels: frozenset[str],
+) -> tuple[list[list[str]], list[int], bool]:
+    """Keep a repeated-label block only when it really is the first block
+    again: the same labels in the same order, and a whole positive count in
+    every row that has one. A Total row closing a block is not part of the
+    list. Anything else (a test printed under the data with the labels
+    repeated) is cut off with everything after it."""
+
+    def labels(rows: list[list[str]]) -> list[str]:
+        return [
+            _first_cell(row)
+            for row in rows
+            if _has_number(row) and _first_cell(row) and _first_cell(row) not in total_labels
+        ]
+
+    def counts_ok(rows: list[list[str]]) -> bool:
+        if "n" not in columns:
+            return True
+        column = columns["n"]
+        for row in rows:
+            if not _has_number(row):
+                continue
+            value = _parse_number(row[column]) if column < len(row) else None
+            if value is None or value <= 0 or not value.is_integer():
+                return False
+        return True
+
+    if not starts:
+        return data_rows, row_blocks, False
+    first = labels(data_rows[: starts[0]])
+    bounds = [*starts, len(data_rows)]
+    for start, end in zip(bounds, bounds[1:], strict=False):
+        run = data_rows[start:end]
+        if labels(run) != first or not counts_ok(run):
+            return data_rows[:start], row_blocks[:start], True
+    return data_rows, row_blocks, False
+
+
+def row_label(row: list[str], layout: TableLayout) -> str | None:
+    """The row's name for totals and missing answers: its first cell, or when
+    that is empty, the first filled cell left of the statistics (a stub split
+    over two columns, as in 'Valid | Agree' or ' | Total')."""
+    first_stat_column = min(layout.columns.values())
+    for cell in row[: max(first_stat_column, 1)]:
+        if cell.strip():
+            return cell.strip()
+    return None
+
+
 def table_statistical_cells_complete(
     table: TableBlock, keywords: ForensicsKeywords | None = None
 ) -> bool:
@@ -213,23 +412,40 @@ def table_statistical_cells_complete(
     This is parser coverage, not independent verification of a transcription.
     Blank/ragged rows and repeated statistical headers remain incomplete:
     the extractor skips those cells or keeps only the first matching column.
+    A table that goes on into another block, or holds several blocks with
+    the same columns, is incomplete too: its rows are not one list of parts.
     """
     if table.low_confidence or len(table.rows) < 2:
         return False
     keywords = keywords or load_keywords()
-    header = table.rows[0]
-    columns = _match_columns(header, keywords)
-    declared = sum(bool(_match_columns([cell], keywords)) for cell in header)
-    if not columns or declared != len(columns):
+    layout = table_layout(table, keywords)
+    if layout is None or layout.declared_columns != len(layout.columns):
         return False
-    for row in table.rows[1:]:
-        if len(row) != len(header):
+    if layout.ends_at_new_block or layout.has_several_blocks or not layout.data_rows:
+        return False
+    for row in layout.data_rows:
+        if len(row) != len(layout.header):
             return False
-        for column in columns.values():
+        for column in layout.columns.values():
             value = _parse_number(row[column])
             if value is None or not math.isfinite(value):
                 return False
     return True
+
+
+def table_single_block(table: TableBlock, keywords: ForensicsKeywords | None = None) -> bool:
+    """Whether every row read from the table belongs to one block under one
+    header, so a column holds one kind of value from top to bottom. Blank
+    cells are allowed: a count left unread can only lower a sum."""
+    if table.low_confidence:
+        return False
+    layout = table_layout(table, keywords or load_keywords())
+    return (
+        layout is not None
+        and layout.declared_columns == len(layout.columns)
+        and not layout.ends_at_new_block
+        and not layout.has_several_blocks
+    )
 
 
 def descriptive_table_coverage(extraction: ExtractionResult) -> list[dict]:
@@ -240,13 +456,14 @@ def descriptive_table_coverage(extraction: ExtractionResult) -> list[dict]:
     for index, table in enumerate(extraction.tables):
         if not table.rows:
             continue
-        columns = _match_columns(table.rows[0], keywords)
-        if not columns:
+        layout = table_layout(table, keywords)
+        if layout is None:
             continue
+        columns = layout.columns
         reason = None
         if id(table) not in safe or table.low_confidence:
             reason = "source_or_confidence_unavailable"
-        elif sum(bool(_match_columns([cell], keywords)) for cell in table.rows[0]) != len(columns):
+        elif layout.declared_columns != len(columns):
             reason = "ambiguous_statistical_columns"
         elif not table_statistical_cells_complete(table, keywords):
             reason = "incomplete_statistical_cells"
@@ -255,7 +472,7 @@ def descriptive_table_coverage(extraction: ExtractionResult) -> list[dict]:
         elif "n" in columns and any(
             (value := _parse_number(row[columns["n"]])) is not None
             and (value <= 0 or not value.is_integer())
-            for row in table.rows[1:]
+            for row in layout.data_rows
         ):
             reason = "invalid_sample_size"
         records.append(
@@ -279,19 +496,22 @@ def extract_descriptive_stats(
             # V-007 contract: a vision read the model itself wasn't sure
             # about must never feed a forensics check (ticket AC).
             continue
-        header = table.rows[0]
-        col_map = _match_columns(header, keywords)
-        # Competing headers do not identify which mean or denominator is intended.
-        if sum(bool(_match_columns([cell], keywords)) for cell in header) != len(col_map):
+        layout = table_layout(table, keywords)
+        if layout is None:
             continue
-        if not col_map:
+        col_map = layout.columns
+        # Competing headers do not identify which mean or denominator is intended.
+        if layout.declared_columns != len(col_map):
             continue
         anchor = _anchor_for(page=table.page, paragraph=table.paragraph)
         source: Literal["table", "image_table"] = (
             "image_table" if table.source == "vision" else "table"
         )
-        for row in table.rows[1:]:
+        for row, block in zip(layout.data_rows, layout.row_blocks, strict=True):
+            # Rows are grouped on the first cell, as they always were; the
+            # stub name is kept apart for finding Total and Missing rows.
             group_label = row[0].strip() if row and row[0].strip() else None
+            stub_label = row_label(row, layout)
             for stat_name, col_idx in col_map.items():
                 if col_idx >= len(row):
                     continue
@@ -310,7 +530,9 @@ def extract_descriptive_stats(
                         stat_name=stat_name,  # type: ignore[arg-type]
                         value=value,
                         group_label=group_label,
+                        stub_label=stub_label,
                         table_index=table_index,
+                        block_index=block,
                     )
                 )
     return out

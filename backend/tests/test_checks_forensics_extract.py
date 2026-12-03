@@ -208,3 +208,253 @@ def test_extract_all_stats_combines_text_and_tables():
     kinds = {s.kind for s in stats}
     assert kinds == {"inferential", "descriptive"}
     assert all(isinstance(s, ReportedStat) for s in stats)
+
+
+# A group-statistics block with a one-sample t-test printed under it in the
+# same grid, as statistics packages lay them out. The values are invented;
+# only the layout follows a real thesis page.
+_STACKED_GROUP_AND_T_TEST = [
+    ["", "N", "", "Mean", "", "Std. Deviation", "", "Std. Error Mean", "", "", ""],
+    ["", "", "", "", "", "", "", "", "", "", ""],
+    ["Q1", "41", "", "3.34", "", "1.811", "", ".283", "", "", ""],
+    ["Q2", "41", "", "4.05", "", ".835", "", ".130", "", "", ""],
+    ["Q3", "40", "", "3.70", "", ".873", "", ".138", "", "", ""],
+    ["", "", "", "", "", "", "", "", "", "", ""],
+    ["", "Test Value = 4", "", "", "", "", "", "", "", "", ""],
+    ["", "t", "df", "", "Sig. (2-", "", "Mean", "", "95% Confidence Interval", "", ""],
+    ["", "", "", "", "tailed)", "", "Difference", "", "Lower", "", "Upper"],
+    ["Q1", "-2.328", "40", "", ".025", "", "-.659", "", "-1.23", "", "-.09"],
+    ["Q2", ".374", "40", "", ".710", "", ".049", "", "-.21", "", ".31"],
+    ["Q3", "-2.165", "39", "", ".037", "", "-.300", "", "-.58", "", "-.02"],
+]
+
+
+def test_stacked_t_test_block_does_not_overwrite_group_n():
+    table = TableBlock(page=299, rows=_STACKED_GROUP_AND_T_TEST, source="native")
+    stats = extract_descriptive_stats([table])
+    by_row = {}
+    for stat in stats:
+        by_row.setdefault(stat.group_label, {}).setdefault(stat.stat_name, []).append(stat.raw_text)
+    # Each label is read once, from the group-statistics block only.
+    assert by_row == {
+        "Q1": {"n": ["41"], "mean": ["3.34"]},
+        "Q2": {"n": ["41"], "mean": ["4.05"]},
+        "Q3": {"n": ["40"], "mean": ["3.70"]},
+    }
+
+
+def test_stacked_blocks_feed_grim_the_group_n_not_a_t_value():
+    from app.checks.forensics.checks import evaluate_grim_grimmer
+
+    table = TableBlock(page=299, rows=_STACKED_GROUP_AND_T_TEST, source="native")
+    result = evaluate_grim_grimmer(extract_descriptive_stats([table]))
+    # A t value read as N used to make these rows invalid sample sizes.
+    assert result.invalid_sample_rows == 0
+
+
+def test_stacked_table_counts_as_incomplete_and_is_listed_as_such():
+    from app.checks.forensics.extract import (
+        descriptive_table_coverage,
+        table_layout,
+        table_statistical_cells_complete,
+    )
+
+    table = TableBlock(page=299, rows=_STACKED_GROUP_AND_T_TEST, source="native")
+    layout = table_layout(table)
+    assert layout.ends_at_new_block and [row[0] for row in layout.data_rows][1:4] == [
+        "Q1",
+        "Q2",
+        "Q3",
+    ]
+    # Only the first block is read, so the table is not claimed as fully parsed.
+    assert not table_statistical_cells_complete(table)
+    extraction = ExtractionResult(
+        page_count=300,
+        anchor_kind="page",
+        image_only=False,
+        text_chars=100,
+        section_tree=SectionTree(source="none", nodes=[]),
+        blocks=[],
+        images=[],
+        tables=[table],
+    )
+    [record] = descriptive_table_coverage(extraction)
+    assert record["state"] == "unassessed"
+    assert record["reason"] == "incomplete_statistical_cells"
+
+
+def test_a_label_wrapped_onto_its_own_line_does_not_end_the_table():
+    table = TableBlock(
+        page=5,
+        rows=[
+            ["Group", "n", "%"],
+            ["First year", "10", "25%"],
+            ["Second year", "", ""],
+            ["(irregular)", "30", "75%"],
+        ],
+        source="native",
+    )
+    stats = extract_descriptive_stats([table])
+    assert [s.raw_text for s in stats if s.stat_name == "percentage"] == ["25%", "75%"]
+
+
+def _rows_by_label(stats):
+    by_row = {}
+    for stat in stats:
+        by_row.setdefault(stat.group_label, {}).setdefault(stat.stat_name, []).append(stat.raw_text)
+    return by_row
+
+
+def test_a_second_block_header_with_a_figure_in_it_still_ends_the_first_block():
+    table = TableBlock(
+        page=3,
+        rows=[
+            ["Group", "N", "Mean", "SD"],
+            ["A", "10", "3.40", "0.50"],
+            ["B", "12", "3.25", "0.40"],
+            ["", "t", "df", "95%"],
+            ["A", "2.31", "20", "0.10"],
+            ["B", "2.31", "20", "0.10"],
+        ],
+        source="native",
+    )
+    assert _rows_by_label(extract_descriptive_stats([table])) == {
+        "A": {"n": ["10"], "mean": ["3.40"], "sd": ["0.50"]},
+        "B": {"n": ["12"], "mean": ["3.25"], "sd": ["0.40"]},
+    }
+
+
+def test_a_row_label_seen_again_ends_the_first_block_whatever_its_header_says():
+    # The second header has no word the reader knows; the repeated labels
+    # are what show that a new block has started.
+    table = TableBlock(
+        page=3,
+        rows=[
+            ["Group", "N", "Mean", "SD"],
+            ["A", "10", "3.40", "0.50"],
+            ["B", "12", "3.25", "0.40"],
+            ["", "Levene's F", "Equality of Means", ""],
+            ["A", "2.31", "20", "0.10"],
+        ],
+        source="native",
+    )
+    from app.checks.forensics.extract import table_layout, table_statistical_cells_complete
+
+    assert _rows_by_label(extract_descriptive_stats([table]))["A"]["n"] == ["10"]
+    assert table_layout(table).ends_at_new_block
+    assert not table_statistical_cells_complete(table)
+
+
+def test_a_header_printed_again_starts_a_second_block_that_is_still_read():
+    from app.checks.forensics.checks import evaluate_grim_grimmer
+    from app.checks.forensics.extract import table_statistical_cells_complete
+
+    table = TableBlock(
+        page=4,
+        rows=[
+            ["Group", "N", "Mean", "SD"],
+            ["Pre A", "10", "3.45", "0.50"],
+            ["Pre B", "11", "3.21", "0.40"],
+            ["Group", "N", "Mean", "SD"],
+            ["Post A", "12", "3.47", "0.50"],
+            ["Post B", "13", "3.11", "0.40"],
+        ],
+        source="native",
+    )
+    stats = extract_descriptive_stats([table])
+    assert sorted(_rows_by_label(stats)) == ["Post A", "Post B", "Pre A", "Pre B"]
+    # Both blocks reach GRIM: a mean of 3.45 cannot come from 10 integer
+    # answers, nor 3.11 from 13.
+    flagged = [f.evidence_excerpt for f in evaluate_grim_grimmer(stats).flags]
+    assert any(e.endswith("(Pre A)") for e in flagged)
+    assert any(e.endswith("(Post B)") for e in flagged)
+    # Two blocks are not one list of parts.
+    assert not table_statistical_cells_complete(table)
+
+
+def test_a_note_with_a_header_word_in_a_remarks_column_does_not_cut_the_table():
+    table = TableBlock(
+        page=5,
+        rows=[
+            ["Indicator", "N", "Mean", "SD", "Remarks"],
+            ["Item 1", "10", "3.40", "0.50", "Agree"],
+            ["Note", "", "", "", "Valid"],
+            ["Item 2", "10", "3.50", "0.50", "Agree"],
+        ],
+        source="native",
+    )
+    assert _rows_by_label(extract_descriptive_stats([table]))["Item 2"]["n"] == ["10"]
+
+
+def test_split_label_rows_are_grouped_for_grim_exactly_as_before():
+    # Rows are still keyed on the first cell; only Total/Missing detection
+    # reads the second label column.
+    from app.checks.forensics.checks import evaluate_grim_grimmer
+
+    table = TableBlock(
+        page=6,
+        rows=[
+            ["", "", "N", "Mean", "SD"],
+            ["Grade", "11", "10", "3.40", "0.50"],
+            ["", "12", "12", "3.25", "0.40"],
+            ["", "Total", "22", "3.32", "0.45"],
+        ],
+        source="native",
+    )
+    stats = extract_descriptive_stats([table])
+    assert [(s.group_label, s.stub_label) for s in stats if s.stat_name == "n"] == [
+        ("Grade", "Grade"),
+        (None, "12"),
+        (None, "Total"),
+    ]
+    excerpts = [f.evidence_excerpt for f in evaluate_grim_grimmer(stats).flags]
+    assert excerpts == ["n=10, M=3.40, SD=0.50 (Grade)", "n=22, M=3.32, SD=0.45"]
+
+
+_YEAR_LEVELS = [
+    ["Group", "N", "Mean", "SD"],
+    ["First year", "", "", ""],
+    ["Male", "10", "3.45", "0.50"],
+    ["Female", "12", "3.25", "0.40"],
+    ["Second year", "", "", ""],
+    ["Male", "11", "3.21", "0.40"],
+    ["Female", "13", "3.11", "0.40"],
+]
+
+
+def test_labels_repeated_under_sub_headings_are_each_checked_in_their_own_block():
+    from app.checks.forensics.checks import evaluate_grim_grimmer
+    from app.checks.forensics.extract import table_layout
+
+    table = TableBlock(page=8, rows=_YEAR_LEVELS, source="native")
+    # The "Second year" sub-heading closes the first block.
+    assert table_layout(table).row_blocks == [0, 0, 0, 0, 1, 1]
+    stats = extract_descriptive_stats([table])
+    pairs = sorted((s.block_index, s.group_label, s.raw_text) for s in stats if s.stat_name == "n")
+    assert pairs == [(0, "Female", "12"), (0, "Male", "10"), (1, "Female", "13"), (1, "Male", "11")]
+    # 3.45 from 10 answers is impossible (first block) and so is 3.21 from 11
+    # (second block): both pairs reach GRIM, and N stays with its own block.
+    flagged = [f.evidence_excerpt for f in evaluate_grim_grimmer(stats).flags]
+    assert any(e.startswith("n=10, M=3.45") for e in flagged)
+    assert any(e.startswith("n=11, M=3.21") for e in flagged)
+    assert not any(e.startswith("n=10, M=3.21") or e.startswith("n=11, M=3.45") for e in flagged)
+
+
+def test_a_repeated_label_block_that_is_not_the_same_list_is_cut_off():
+    from app.checks.forensics.extract import table_layout
+
+    # A test printed under the data with only a title in the label column:
+    # its first column is a t value, never a whole count, so it is not read.
+    rows = [
+        ["Group", "N", "Mean", "SD"],
+        ["Male", "10", "3.40", "0.50"],
+        ["Female", "12", "3.25", "0.40"],
+        ["Independent samples test", "", "", ""],
+        ["Male", "2.31", "20", ".03"],
+        ["Female", "2.29", "19", ".03"],
+    ]
+    table = TableBlock(page=8, rows=rows, source="native")
+    layout = table_layout(table)
+    assert layout.ends_at_new_block and len(layout.data_rows) == 3
+    ns = [s.raw_text for s in extract_descriptive_stats([table]) if s.stat_name == "n"]
+    assert ns == ["10", "12"]

@@ -42,7 +42,7 @@ export const PROBLEM_LABEL: Partial<Record<string, string>> = {
   orphan_in_text_citation: "In-text citation may be missing from the reference list",
   outside_recency_window: "Source older than the recency window",
   p_value_decision_error: "Reported p-value may change the significance decision",
-  percentage_sum_off: "Table percentages may not sum to 100%",
+  percentage_sum_off: "Table percentages may not add up to 100% (or to the table's own valid subtotal)",
   group_count_exceeds_total: "Group sample sizes may not match the stated total",
   reuse_same_instructor_resubmission: "Possible resubmission of your own Library work",
 };

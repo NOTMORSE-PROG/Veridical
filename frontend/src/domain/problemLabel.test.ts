@@ -82,4 +82,12 @@ describe("problemLabel", () => {
       expect(lowered).not.toContain("cheat");
     }
   });
+
+  it("names both wholes a percentage finding can be measured against", () => {
+    // Shares are held to 100%, or to the table's own valid subtotal when its
+    // Missing row makes up the rest, so the label must not claim only 100%.
+    const label = problemLabel("percentage_sum_off") ?? "";
+    expect(label).toContain("100%");
+    expect(label).toContain("valid subtotal");
+  });
 });

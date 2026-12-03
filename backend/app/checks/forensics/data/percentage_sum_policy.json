@@ -1,5 +1,5 @@
 {
-  "version": "percentage_sum_v3",
+  "version": "percentage_sum_v4",
   "_comment": [
     "When a table's percentages may be held to 'sum to 100%'. Percentages",
     "are only parts of a whole when the table shows it; independent rates",
@@ -22,5 +22,29 @@
     "decrease",
     "index"
   ],
-  "max_part_percent": 100.0
+  "max_part_percent": 100.0,
+  "_comment_rounding": [
+    "How far a correct table's shares may miss their whole through rounding",
+    "alone. Each printed share can be off by half of its last digit (0.5 for",
+    "a whole percent, 0.05 for one decimal), so the allowance is that half",
+    "unit summed over the shares, plus the same for a printed valid subtotal",
+    "below 100. It never goes below the minimum (the earlier flat 1 point).",
+    "The maximum keeps long tables honest: 20 whole-percent rows would",
+    "otherwise allow 10 points and hide a table that sums to 92. In 200,000",
+    "simulated correctly rounded distributions per size, a drift of 8 points",
+    "or more came up 0 times in 16 rows, 1 in 200,000 in 20 rows, 2 in 10,000",
+    "in 25 and 15 in 10,000 in 30, so 7.5 flags a drift of 8 and keeps",
+    "rounding-only alarms negligible up to about 25 rows."
+  ],
+  "rounding_unit_fraction": 0.5,
+  "minimum_allowance_points": 1.0,
+  "maximum_allowance_points": 7.5,
+  "_comment_missing": [
+    "Row labels that mark answers left blank. A Total below 100 is used as",
+    "the whole only when such a row is printed and, with the Total, makes up",
+    "100; then the answered shares are compared with that valid subtotal.",
+    "Otherwise the shares are compared with 100. Missing rows are also left",
+    "out of the groups whose sizes are added up against a stated total."
+  ],
+  "missing_row_labels": ["missing", "missing system", "no answer", "no response", "did not answer", "not answered"]
 }

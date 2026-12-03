@@ -15,6 +15,19 @@ class ForensicsKeywords:
     sd_headers: frozenset[str]
     percentage_headers: frozenset[str]
     total_labels: frozenset[str]
+    max_title_rows_above_header: int = 0
+    block_header_cues: frozenset[str] = frozenset()
+
+    @property
+    def header_cues(self) -> frozenset[str]:
+        """Every cell text that reads as a column header rather than data."""
+        return (
+            self.n_headers
+            | self.mean_headers
+            | self.sd_headers
+            | self.percentage_headers
+            | self.block_header_cues
+        )
 
 
 def load_keywords(path: Path | None = None) -> ForensicsKeywords:
@@ -29,4 +42,6 @@ def load_keywords(path: Path | None = None) -> ForensicsKeywords:
         sd_headers=frozenset(h.casefold() for h in raw["sd_headers"]),
         percentage_headers=frozenset(h.casefold() for h in raw["percentage_headers"]),
         total_labels=frozenset(h.casefold() for h in raw["total_labels"]),
+        max_title_rows_above_header=int(raw.get("max_title_rows_above_header", 0)),
+        block_header_cues=frozenset(h.casefold() for h in raw.get("block_header_cues", [])),
     )

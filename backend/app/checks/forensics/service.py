@@ -138,12 +138,19 @@ def _compute_forensics_findings(extraction: ExtractionResult) -> _ForensicsCompu
     )
     if any(record["state"] != "assessed" for record in percentage_records):
         outcome = ResultOutcome.escalated
+    group_count_records = []
+    group_count_flags = evaluate_group_counts(
+        stats, tables=extraction.tables, assessment_records=group_count_records
+    )
+    coverage["group_count_assessments"] = group_count_records
+    if any(record["state"] != "assessed" for record in group_count_records):
+        outcome = ResultOutcome.escalated
     flag_drafts: list[ForensicsFlagDraft] = [
         *grim_grimmer.flags,
         *prose.flags,
         *p_flags,
         *percentage_flags,
-        *evaluate_group_counts(stats),
+        *group_count_flags,
     ]
     return _ForensicsComputation(
         n_inferential=len(inferential),
