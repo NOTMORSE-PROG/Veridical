@@ -23,8 +23,16 @@ def clean_settings_cache(monkeypatch):
     """Settings are lru_cached; tests that touch env vars need a fresh read.
 
     Tests run under the code's default grading policy, as CI does, even when a
-    developer's .env selects "decide"; tests of that policy set it themselves."""
+    developer's .env selects "decide"; tests of that policy set it themselves.
+
+    The pipeline worker's periodic polling is off too, as in CI and the quality
+    gate. A developer .env that turns it on makes every TestClient start a
+    worker that immediately reads check_run joined to manuscript on its own
+    connection, while the test's seed fixture runs TRUNCATE ... CASCADE on
+    another. The two take their table locks in opposite orders and Postgres
+    kills one of them as a deadlock. Tests of autostart set it themselves."""
     monkeypatch.setenv("GRADING_DECISION_POLICY", "escalate")
+    monkeypatch.setenv("PIPELINE_WORKER_AUTOSTART", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
