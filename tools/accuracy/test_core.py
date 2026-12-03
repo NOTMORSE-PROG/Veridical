@@ -2,7 +2,13 @@
 
 import json
 
-from tools.accuracy.core import MODEL_RATERS, cluster_bootstrap, rate_row, real_precision_rows
+from tools.accuracy.core import (
+    MODEL_RATERS,
+    _markdown,
+    cluster_bootstrap,
+    rate_row,
+    real_precision_rows,
+)
 
 
 def test_clustered_interval_is_wider_than_the_case_count_suggests():
@@ -48,3 +54,19 @@ def test_the_judgments_file_names_who_judged_only_when_every_item_agrees(tmp_pat
         {"finding": "y", "rater_a": "correct", "rater_b": "correct"},
     ]
     assert _judged(tmp_path, judged).extra["raters"] == MODEL_RATERS
+
+
+def test_the_report_header_names_the_seeds_a_lane_actually_draws_from():
+    payload = {
+        "header": "h",
+        "generated_at": "t",
+        "code_commit": "abc",
+        "seed": 1,
+        "scopes": {"f6": "s"},
+        "rows": [],
+        "details": {"f6": {"seeds_drawn": {"plants": 2, "declared plants": 3}}, "f5": {}},
+    }
+    text = _markdown(payload)
+    assert "run seed 1" in text
+    assert "Seeds drawn by f6: plants 2, declared plants 3." in text
+    assert "Seeds drawn by f5" not in text

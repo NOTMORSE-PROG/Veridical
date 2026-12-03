@@ -279,10 +279,17 @@ def _markdown(payload: dict) -> str:
         "",
         f"> {payload['header']}",
         "",
-        f"Code {payload['code_commit']}, seed {payload['seed']}, "
+        f"Code {payload['code_commit']}, run seed {payload['seed']}, "
         f"generated {payload['generated_at']}.",
         "",
     ]
+    # A lane with its own seeds says so, so the header never credits the cases
+    # to a seed the lane does not draw from.
+    for lane, detail in payload.get("details", {}).items():
+        seeds = detail.get("seeds_drawn") if isinstance(detail, dict) else None
+        if seeds:
+            drawn = ", ".join(f"{name} {value}" for name, value in seeds.items())
+            lines += [f"Seeds drawn by {lane}: {drawn}.", ""]
     if payload["code_commit"].endswith("+uncommitted"):
         lines += [
             "**Measured on code with uncommitted changes: these figures cannot be "
