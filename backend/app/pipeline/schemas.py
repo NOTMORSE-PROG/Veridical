@@ -101,6 +101,11 @@ class RerunEstimateItem(BaseModel):
     integrity_checks_included: bool = False
     integrity_calls_allowance: int = 0
     integrity_calls_allowance_worst_case: int = 0
+    # Calls for reading this manuscript's images at upload, in the numbers
+    # only while it is still being prepared (zero once preparation finished,
+    # since they are spent by then).
+    upload_image_calls_allowance: int = 0
+    upload_image_calls_allowance_worst_case: int = 0
     predicted_calls_typical: int = 0
     predicted_calls_worst_case: int = 0
 
@@ -174,6 +179,12 @@ class RerunEstimateOut(BaseModel):
     integrity_calls_allowance: int = 0
     integrity_calls_allowance_worst_case: int = 0
     manuscripts_without_integrity_calls: int = 0
+    # The part of the typical and worst-case numbers set aside for reading
+    # images at upload: the one manuscript priced when none is named, plus
+    # any named manuscript still being prepared. Zero when every named
+    # manuscript has finished preparing.
+    upload_image_calls_allowance: int = 0
+    upload_image_calls_allowance_worst_case: int = 0
     # None when today's remaining calls could not be read. The fit is then
     # unknown, never assumed.
     calls_remaining: int | None = None

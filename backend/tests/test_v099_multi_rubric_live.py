@@ -1041,6 +1041,16 @@ def _batch_typical(criteria: int) -> int:
     )
 
 
+def _upload_allowance() -> tuple[int, int]:
+    """(typical, worst) calls set aside for reading a manuscript's images at
+    upload, from the configured median and the preparation caps."""
+    settings = get_settings()
+    worst = settings.ingest_vision_max_images + 2 * settings.ingest_figure_max_images * int(
+        settings.ingest_figure_reading_enabled
+    )
+    return min(settings.check_run_estimate_upload_image_calls, worst), worst
+
+
 async def test_estimate_prices_each_rubric_and_leaves_presentation_criteria_out(session_factory):
     async with session_factory() as session:
         instructor = await _instructor(session)
@@ -1109,8 +1119,11 @@ async def test_estimate_leaves_the_fit_unknown_when_remaining_calls_are_not_give
         estimate = await estimate_rerun_calls(session, instructor.id, [], rubric_ids=[rubric.id])
 
         assert estimate.fits_remaining_quota is None
+        # No manuscript named: its image reading at upload is still ahead.
         assert estimate.predicted_calls == (
-            _batch_typical(1) + get_settings().check_run_estimate_integrity_calls
+            _batch_typical(1)
+            + get_settings().check_run_estimate_integrity_calls
+            + _upload_allowance()[0]
         )
 
 
@@ -1680,7 +1693,8 @@ async def test_estimate_worst_case_counts_every_call_the_grading_code_allows(ses
         instructor = await _instructor(session)
         rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}, {"text": "b"}])
         settings = get_settings()
-        typical = _batch_typical(2) + settings.check_run_estimate_integrity_calls
+        upload, upload_worst = _upload_allowance()
+        typical = _batch_typical(2) + settings.check_run_estimate_integrity_calls + upload
 
         estimate = await estimate_rerun_calls(
             session, instructor.id, [], rubric_ids=[rubric.id], calls_remaining=typical
@@ -1688,22 +1702,111 @@ async def test_estimate_worst_case_counts_every_call_the_grading_code_allows(ses
 
         # One batch of two criteria: each pass may spend its validation
         # attempts and a repair per criterion; then a tie-break per criterion
-        # and the support call. No manuscript is named, so the one priced has
-        # no earlier check and gets the integrity allowance as well.
+        # and the support call and its re-ask. No manuscript is named, so the
+        # one priced has no earlier check and its images are still to be read:
+        # it gets the integrity and upload allowances as well.
         allowance_worst = settings.check_run_estimate_integrity_calls_worst_case
         expected = (
             settings.check_run_estimate_grading_passes
             * (settings.semantic_batch_validation_attempts + 2)
             + 2
             + settings.check_run_estimate_support_calls_per_batch
+            + settings.semantic_support_reask_max_calls
         )
-        assert expected == 11
-        assert estimate.predicted_calls_worst_case == expected + allowance_worst
+        assert expected == 12
+        assert estimate.predicted_calls_worst_case == expected + allowance_worst + upload_worst
         assert estimate.predicted_calls_typical == typical
         # Exactly the typical number is left: it fits, the worst case does
         # not, and the worst case decides.
         assert estimate.fits_typical is True
         assert estimate.fits_remaining_quota is False
+
+
+async def test_estimate_adds_image_reading_only_before_a_manuscript_is_prepared(
+    session_factory,
+):
+    """A first check of one rubric of nine criteria, with every estimate
+    setting pinned to its measured default."""
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        prepared = await _manuscript(session, instructor)
+        preparing = await _manuscript(session, instructor)
+        preparing.ingest_status = IngestStatus.processing
+        waiting = await _manuscript(session, instructor)
+        waiting.ingest_status = IngestStatus.pending
+        failed = await _manuscript(session, instructor)
+        failed.ingest_status = IngestStatus.failed
+        await session.commit()
+        rubric, _ = await _rubric(
+            session,
+            instructor,
+            "Paper",
+            [{"text": f"criterion {i}", "levels": SCALE} for i in range(9)],
+        )
+        settings = get_settings().model_copy(
+            update={
+                "check_run_estimate_grading_passes": 2,
+                "check_run_estimate_support_calls_per_batch": 1,
+                "check_run_estimate_extra_calls_per_criterion": 0.45,
+                "semantic_batch_max_criteria": 20,
+                "semantic_batch_validation_attempts": 2,
+                "semantic_item_recovery_max_criteria": 20,
+                "semantic_support_reask_max_calls": 1,
+                "level_explanation_enabled": True,
+                "level_explanation_batch_max_criteria": 20,
+                "level_explanation_validation_attempts": 2,
+                "check_run_estimate_integrity_calls": 3,
+                "check_run_estimate_integrity_calls_worst_case": 8,
+                "check_run_estimate_upload_image_calls": 12,
+                "ingest_vision_max_images": 12,
+                "ingest_figure_max_images": 2,
+                "ingest_figure_reading_enabled": True,
+            }
+        )
+
+        async def price(manuscript_ids):
+            return await estimate_rerun_calls(
+                session, instructor.id, manuscript_ids, rubric_ids=[rubric.id], settings=settings
+            )
+
+        unnamed = await price([])
+        named = await price([prepared.id])
+        still_preparing = await price([preparing.id])
+        not_started = await price([waiting.id])
+        not_prepared = await price([failed.id])
+
+        # Grading 8 (worst 33, with one evidence re-ask), explanation 1 (2),
+        # integrity 3 (8); before an upload, image reading 12 (12 + 2 x 2).
+        assert (unnamed.predicted_calls_typical, unnamed.predicted_calls_worst_case) == (24, 59)
+        assert (
+            unnamed.upload_image_calls_allowance,
+            unnamed.upload_image_calls_allowance_worst_case,
+        ) == (12, 16)
+        # Prepared already: its images were read at upload and are not counted.
+        assert (named.predicted_calls_typical, named.predicted_calls_worst_case) == (12, 43)
+        assert named.upload_image_calls_allowance == 0
+        assert named.upload_image_calls_allowance_worst_case == 0
+        assert named.items[0].upload_image_calls_allowance == 0
+        # Named but still being prepared: priced like the upload not yet made.
+        assert (
+            still_preparing.predicted_calls_typical,
+            still_preparing.predicted_calls_worst_case,
+        ) == (24, 59)
+        (item,) = still_preparing.items
+        assert (
+            item.upload_image_calls_allowance,
+            item.upload_image_calls_allowance_worst_case,
+        ) == (12, 16)
+        assert still_preparing.upload_image_calls_allowance_worst_case == 16
+        # Queued for preparation but not started yet: the same.
+        assert (
+            not_started.predicted_calls_typical,
+            not_started.predicted_calls_worst_case,
+        ) == (24, 59)
+        assert not_started.items[0].upload_image_calls_allowance_worst_case == 16
+        # Preparation failed: no image reading is still ahead of it.
+        assert not_prepared.upload_image_calls_allowance_worst_case == 0
+        assert not_prepared.predicted_calls_worst_case == 43
 
 
 # --- the re-run picker -------------------------------------------------------

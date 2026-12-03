@@ -390,3 +390,30 @@ async def test_full_context_overflow_makes_no_grading_call(runner):
     assert result.outcome == ResultOutcome.escalated and result.score is None
     assert client.calls == []
     assert "silently omitted" in result.detail["reason"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("runner", [run_semantic_checks, run_semantic_checks_with_consistency])
+async def test_a_criterion_the_review_skipped_is_answered_by_its_re_ask(runner):
+    class SkipsOnce(Client):
+        async def complete(self, prompt_type, prompt, **context):
+            response = await super().complete(prompt_type, prompt, **context)
+            support_calls = sum(1 for call in self.calls if call[0] == "semantic_support")
+            if prompt_type == "semantic_support" and support_calls == 1:
+                return {"items": []}
+            return response
+
+    item = criterion()
+    # Wording no scope guard reacts to, so a supported answer keeps the grade.
+    item.text = "The paper names the source of its reference format"
+    item.levels[-1]["descriptor"] = "The source is named"
+    client = SkipsOnce("supported")
+    settings = Settings(semantic_support_reask_max_calls=1)
+    result = (await runner(Session(), 1, [item], extraction(), client, settings))[0]
+
+    support_calls = [call for call in client.calls if call[0] == "semantic_support"]
+    assert len(support_calls) == 2
+    assert support_calls[1][2]["recovery_phase"] == "support_reask"
+    assert result.outcome == ResultOutcome.passed
+    assert result.detail["support_check"]["status"] == "supported"
+    assert result.detail["support_check"]["support_reask"] == "answered"

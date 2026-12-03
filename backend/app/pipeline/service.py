@@ -23,6 +23,7 @@ from app.checks.levels import is_levelled
 from app.checks.router import route_criteria
 from app.config import Settings, get_settings
 from app.errors import ConflictError, NotFoundError, RubricSelectionError
+from app.ingest.figures import FIGURE_PROMPT_TYPES
 from app.llm import get_quota_status_for
 from app.models.audit import AuditLog
 from app.models.enums import CheckKind, CheckRunStatus, IngestStatus, LLMMode, ManuscriptOrigin
@@ -446,7 +447,9 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
     The graded criteria go in batches. The typical figure is the grading
     passes and the evidence support call of each batch, plus the measured
     share of re-asks and tie-breaks per criterion; the worst case lets every
-    batch use every call the grading code allows."""
+    batch use every call the grading code allows, the evidence review's
+    re-asks included. The typical figure leaves those re-asks out: they are
+    rarely needed (see `semantic_support_reask_max_calls`)."""
     gradable = paper_criteria(rubric)
     semantic_ids = {
         decision.criterion_id
@@ -478,6 +481,8 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
         # One tie-break call for each criterion the passes disagree on.
         + criteria
         + settings.check_run_estimate_support_calls_per_batch
+        # Asking the evidence review again about criteria it left unanswered.
+        + settings.semantic_support_reask_max_calls
         for criteria in batch_sizes
     )
     return RubricCallEstimate(
@@ -490,6 +495,20 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
         predicted_explanation_calls=explained,
         predicted_explanation_calls_worst_case=explained_worst,
     )
+
+
+def _upload_image_allowance(settings: Settings) -> tuple[int, int]:
+    """(typical, worst case) calls spent reading a manuscript's images while
+    it is prepared, before any check can start. The worst case follows from
+    the preparation caps; the typical figure is a measured setting that never
+    exceeds it."""
+    figure_calls = (
+        settings.ingest_figure_max_images * len(FIGURE_PROMPT_TYPES)
+        if settings.ingest_figure_reading_enabled
+        else 0
+    )
+    worst = settings.ingest_vision_max_images + figure_calls
+    return min(settings.check_run_estimate_upload_image_calls, worst), worst
 
 
 def _predicted_explanation(levelled: int, settings: Settings) -> tuple[int, int]:
@@ -556,7 +575,9 @@ async def estimate_rerun_calls(
     covered by its count; each other rubric adds its predicted grading calls,
     since the integrity checks run once per check. A manuscript with no such
     run is priced from the rubrics' criteria, plus a once-per-check allowance
-    for the integrity checks' calls. `calls_remaining` is what
+    for the integrity checks' calls. With no manuscript named, or for a
+    named one still being prepared, an allowance for reading its images at
+    upload is added as well. `calls_remaining` is what
     is left of today's budget (`remaining_calls_today`); without it the fit
     is reported as unknown.
     """
@@ -586,10 +607,11 @@ async def estimate_rerun_calls(
         for i in selected
     ]
 
-    owned_manuscript_ids = set(
-        (
-            await session.scalars(
-                select(Manuscript.id).where(
+    ingest_status_by_manuscript = {
+        manuscript_id: status
+        for manuscript_id, status in (
+            await session.execute(
+                select(Manuscript.id, Manuscript.ingest_status).where(
                     Manuscript.id.in_(manuscript_ids),
                     Manuscript.instructor_id == instructor_id,
                     Manuscript.origin == ManuscriptOrigin.check_upload,
@@ -597,7 +619,8 @@ async def estimate_rerun_calls(
                 )
             )
         ).all()
-    )
+    }
+    owned_manuscript_ids = set(ingest_status_by_manuscript)
 
     latest_done_by_manuscript: dict[int, int] = {}
     # Families the measured run already graded: its calls cover them, so a
@@ -664,11 +687,22 @@ async def estimate_rerun_calls(
     # takes the higher one so the start gate does not under-count.
     integrity_allowance = settings.check_run_estimate_integrity_calls
     integrity_allowance_worst = settings.check_run_estimate_integrity_calls_worst_case
+    # A manuscript still being prepared (or not yet uploaded) has its image
+    # reading ahead of it, paid from the same daily budget.
+    upload_allowance, upload_allowance_worst = _upload_image_allowance(settings)
+    upload_typical_total = 0
+    upload_worst_total = 0
     typical = 0
     worst = 0
     for manuscript_id in manuscript_ids:
         if manuscript_id not in owned_manuscript_ids:
             continue
+        preparing = ingest_status_by_manuscript[manuscript_id] in (
+            IngestStatus.pending,
+            IngestStatus.processing,
+        )
+        item_upload = upload_allowance if preparing else 0
+        item_upload_worst = upload_allowance_worst if preparing else 0
         run_id = latest_done_by_manuscript.get(manuscript_id)
         calls = call_counts_by_run.get(run_id) if run_id is not None else None
         if calls is None:
@@ -698,8 +732,10 @@ async def estimate_rerun_calls(
             )
         # Every check explains its automatic levels after grading, whether
         # the grading itself was measured or modelled.
-        item_typical += explain_typical
-        item_worst += explain_worst
+        item_typical += explain_typical + item_upload
+        item_worst += explain_worst + item_upload_worst
+        upload_typical_total += item_upload
+        upload_worst_total += item_upload_worst
         typical += item_typical
         worst += item_worst
         items.append(
@@ -710,6 +746,8 @@ async def estimate_rerun_calls(
                 integrity_checks_included=calls is not None or item_allowance_worst > 0,
                 integrity_calls_allowance=item_allowance,
                 integrity_calls_allowance_worst_case=item_allowance_worst,
+                upload_image_calls_allowance=item_upload,
+                upload_image_calls_allowance_worst_case=item_upload_worst,
                 predicted_calls_typical=item_typical,
                 predicted_calls_worst_case=item_worst,
             )
@@ -717,9 +755,10 @@ async def estimate_rerun_calls(
     unnamed = not items
     if unnamed:
         # No manuscript priced (the picker before an upload): price one, which
-        # has no earlier check either.
-        typical = modelled_typical + explain_typical + integrity_allowance
-        worst = modelled_worst + explain_worst + integrity_allowance_worst
+        # has no earlier check either and whose images are still to be read.
+        upload_typical_total, upload_worst_total = upload_allowance, upload_allowance_worst
+        typical = modelled_typical + explain_typical + integrity_allowance + upload_allowance
+        worst = modelled_worst + explain_worst + integrity_allowance_worst + upload_allowance_worst
     modelled_count = 1 if unnamed else no_estimate
     # Either allowance being set means the integrity calls are priced; the
     # worst-case one is never below the typical one.
@@ -737,6 +776,8 @@ async def estimate_rerun_calls(
         integrity_calls_allowance=modelled_count * integrity_allowance,
         integrity_calls_allowance_worst_case=modelled_count * integrity_allowance_worst,
         manuscripts_without_integrity_calls=without_integrity,
+        upload_image_calls_allowance=upload_typical_total,
+        upload_image_calls_allowance_worst_case=upload_worst_total,
         calls_remaining=calls_remaining,
         daily_limit=daily_limit,
         fits_remaining_quota=(worst <= calls_remaining if calls_remaining is not None else None),

@@ -32,9 +32,12 @@ def _criterion(criterion_id):
 
 class AnswersOnlyTheFirst:
     """A batched reply that holds an answer for the first criterion and none
-    for the second, as when the reply skips an item."""
+    for the second, as when the reply skips an item. Asked again about the
+    second, it skips it once more."""
 
     async def complete(self, prompt_type, prompt, **context):
+        if context.get("recovery_phase") == "support_reask":
+            return {"items": []}
         return {
             "items": [
                 {

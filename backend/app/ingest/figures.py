@@ -15,6 +15,9 @@ from app.ingest.schemas import FigureSource
 from app.llm.base import LLMNotConfiguredError
 
 _PROMPTS = Path(__file__).parent / "prompts"
+# A selected figure costs at most one call per prompt: one reads it, the next
+# checks that reading against the same image. Quota estimates count from this.
+FIGURE_PROMPT_TYPES = ("figure_reading", "figure_support")
 
 
 def _raster(path, result, index, source_hash, settings):
@@ -60,7 +63,7 @@ async def read_figures(
         try:
             calls += 1
             raw = await llm.complete(
-                "figure_reading",
+                FIGURE_PROMPT_TYPES[0],
                 (_PROMPTS / "figure_reading_v1.txt").read_text(encoding="utf-8"),
                 prompt_version="v1",
                 images=[png],
@@ -85,7 +88,7 @@ async def read_figures(
             calls += 1
             support = VisualSupport.model_validate(
                 await llm.complete(
-                    "figure_support",
+                    FIGURE_PROMPT_TYPES[1],
                     (_PROMPTS / "figure_support_v1.txt").read_text(encoding="utf-8")
                     + json.dumps(observation.model_dump(), ensure_ascii=False),
                     prompt_version="v1",

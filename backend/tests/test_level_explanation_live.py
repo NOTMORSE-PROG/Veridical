@@ -280,14 +280,20 @@ async def test_the_rerun_estimate_prices_the_explanation_step(
         assert by_rubric[plain[0].id].predicted_explanation_calls == 0
         grading = sum(e.predicted_grading_calls for e in modelled.rubrics)
         grading_worst = sum(e.predicted_grading_calls_worst_case for e in modelled.rubrics)
-        # No manuscript named: the one priced has no earlier check, so the
-        # integrity allowance is in both figures as well.
+        # No manuscript named: the one priced has no earlier check and its
+        # images are still to be read, so the integrity and upload allowances
+        # are in both figures as well.
         allowance = modelled.integrity_calls_allowance
         assert allowance == get_settings().check_run_estimate_integrity_calls
-        assert modelled.predicted_calls_typical == grading + 1 + allowance
+        upload = modelled.upload_image_calls_allowance
+        assert modelled.predicted_calls_typical == grading + 1 + allowance + upload
         allowance_worst = modelled.integrity_calls_allowance_worst_case
         assert allowance_worst == get_settings().check_run_estimate_integrity_calls_worst_case
-        assert modelled.predicted_calls_worst_case == grading_worst + 2 + allowance_worst
+        upload_worst = modelled.upload_image_calls_allowance_worst_case
+        assert upload_worst >= upload
+        assert modelled.predicted_calls_worst_case == (
+            grading_worst + 2 + allowance_worst + upload_worst
+        )
 
         run = await _check(session, instructor, manuscript, settings, [paper[0]], Counting())
         # A measured run: five grading calls and one explanation call audited.

@@ -176,7 +176,7 @@ class Settings(BaseSettings):
     # --- vision pass over embedded images (F1.3 / V-007) --------------------
     # Hard cap on Gemini vision calls per manuscript (quota is the currency,
     # D-001: cap × ~20 groups/day must stay well inside the free-tier RPD).
-    ingest_vision_max_images: int = 12
+    ingest_vision_max_images: int = Field(default=12, ge=0)
     ingest_figure_reading_enabled: bool = True
     ingest_figure_max_images: int = Field(default=2, ge=0)
     ingest_figure_caption_lookahead: int = Field(default=4, ge=0, le=50)
@@ -395,6 +395,12 @@ class Settings(BaseSettings):
     semantic_batch_max_criteria: int = Field(default=20, ge=1)
     semantic_batch_validation_attempts: int = Field(default=2, ge=1, le=2)
     semantic_item_recovery_max_criteria: int = Field(default=20, ge=0)
+    # The evidence review answers a whole grading batch in one call. When its
+    # reply leaves some criteria without a usable answer, they are asked about
+    # again, together, in at most this many further calls per batch. Each one
+    # holds only the criteria still unanswered. 0 turns the re-ask off. A
+    # first call that failed outright (outage, quota) is never re-asked.
+    semantic_support_reask_max_calls: int = Field(default=1, ge=0)
     # An evidence proposal that only adds a leading/trailing omission mark or
     # differs from the source only by rendering (ligatures, case, line-break
     # spacing) is stored as the source's own text when the remaining core is
@@ -635,7 +641,10 @@ class Settings(BaseSettings):
     )
     # The worst case instead lets every pass use `semantic_batch_validation_attempts`
     # batch calls and up to `semantic_item_recovery_max_criteria` single
-    # criterion repairs, plus one tie-break per criterion.
+    # criterion repairs, plus one tie-break per criterion, plus
+    # `semantic_support_reask_max_calls` evidence re-asks per batch. The
+    # typical figure leaves the re-ask out: it was needed for 4 of 135
+    # evidence answers, all in one of three grading repeats.
     #
     # The integrity checks (agreement pairing, citation claim support) spend
     # model calls once per check, from the same daily budget. A manuscript with
@@ -649,6 +658,23 @@ class Settings(BaseSettings):
     # caps the number of objective and outcome statements a paper can pair.
     check_run_estimate_integrity_calls: int = Field(default=3, ge=0)
     check_run_estimate_integrity_calls_worst_case: int = Field(default=8, ge=0)
+    # Image reading at upload (tables and equations in page images, figure
+    # readings) spends calls from the same daily budget before a check can
+    # start. The estimate shown before an upload, or while a named manuscript
+    # is still being prepared, adds this many as the typical figure. Its worst
+    # case is not a setting: it follows from `ingest_vision_max_images` and
+    # `ingest_figure_max_images` (two calls per figure).
+    # Counted 2026-12-03 from image and figure call records in two local
+    # development databases that used the real model: 49 finished uploads,
+    # 25 distinct documents. Per upload: 0-26, median 12 (the 26 is above the
+    # caps; the records carry no manuscript, so calls were matched to the
+    # upload made just before them, and two uploads overlapped there).
+    # Text-only and Word controls read no
+    # images; full thesis PDFs reached the caps (12 image readings, up to 4
+    # figure calls). The median over distinct documents is lower (1) because
+    # most of those are small synthetic controls, so the per-upload median is
+    # used. Never above the worst case.
+    check_run_estimate_upload_image_calls: int = Field(default=12, ge=0)
     # --- Weight importance display (D-023, BUG-051/052/098) ------------------
     # Criterion weight is a RELATIVE value (no required total), so it's
     # bucketed into a Low/Medium/High scale rather than shown as a bare

@@ -9,7 +9,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.checks.levels import match_level
-from app.errors import ApiDownError
+from app.config import Settings, get_settings
+from app.errors import ApiDownError, InvalidApiKeyError, QuotaExhaustedError
+from app.llm.resolution import AIUnavailableError
 from app.models.enums import ResultOutcome
 
 PROMPT_TYPE = "semantic_support"
@@ -262,21 +264,89 @@ def _scope_failure(batch, criterion, detail):
     return None
 
 
+REASK_PHASE = "support_reask"
+# Failures of a re-ask that leave the first call's answers standing. The
+# first call itself is never caught here, so its outage and quota handling
+# stays with the pipeline.
+_REASK_UNAVAILABLE = (ApiDownError, QuotaExhaustedError, InvalidApiKeyError, AIUnavailableError)
+REASK_CAUSE = "support_reask_cause"
+
+
 async def check_support(
     batch: Any,
     candidates: list[tuple[Any, dict[str, Any]]],
     llm: Any,
     *,
     check_run_id: int | None,
+    settings: Settings | None = None,
 ) -> dict[int, dict[str, Any]]:
-    """One bounded call per batch; missing/ambiguous items fail closed individually.
+    """One call per batch, then a bounded re-ask for criteria the reply left
+    out; anything still unusable fails closed individually.
 
-    Provider/quota exceptions propagate unchanged so the pipeline retains its
-    availability/recovery policy. The grader's explanation is deliberately absent.
-    Context and task data enter the response-cache key through the full prompt.
+    A re-ask happens only when the reply holds no item list at all (then
+    every criterion is asked again), or when every item in it is well formed
+    and some criterion simply has no item (then only those are). A reply with
+    any stray item (not an object, or an index that is not an in-range whole
+    number) is not re-asked at all: a doubt in it cannot be placed on a
+    criterion, so everything stays incomplete. An item that was given but
+    failed validation stays incomplete and is never asked again: asking until
+    a cleaner answer comes back could clear a doubt the first answer raised.
+
+    Exceptions from the first call propagate unchanged so the pipeline keeps
+    its availability/recovery policy. A re-ask that fails leaves the answers
+    already given in place and the rest incomplete, with the reason recorded.
+    The grader's explanation is deliberately absent. Context and task data
+    enter the response-cache key through the full prompt; a re-ask also
+    carries its phase and attempt, so a repeat of an identical request is
+    served from the cache.
     """
     if not candidates:
         return {}
+    settings = settings or get_settings()
+    results, skipped = await _review(batch, candidates, llm, check_run_id=check_run_id)
+    for attempt in range(settings.semantic_support_reask_max_calls):
+        pending = [(c, d) for c, d in candidates if c.id in skipped]
+        if not pending:
+            break
+        try:
+            retried, skipped = await _review(
+                batch,
+                pending,
+                llm,
+                check_run_id=check_run_id,
+                recovery_phase=REASK_PHASE,
+                reask_attempt=attempt,
+            )
+        except _REASK_UNAVAILABLE as exc:
+            cause = getattr(exc, "code", None) or getattr(exc, "cause", None)
+            for criterion, _detail in pending:
+                results[criterion.id] = {
+                    **results[criterion.id],
+                    REASK_PHASE: "unavailable",
+                    REASK_CAUSE: cause or type(exc).__name__,
+                }
+            break
+        for criterion, _detail in pending:
+            answer = retried[criterion.id]
+            usable = answer.get("status") != "incomplete"
+            results[criterion.id] = {
+                **(answer if usable else results[criterion.id]),
+                REASK_PHASE: "answered" if usable else "unusable",
+            }
+    return results
+
+
+async def _review(
+    batch: Any,
+    candidates: list[tuple[Any, dict[str, Any]]],
+    llm: Any,
+    *,
+    check_run_id: int | None,
+    **call_context: Any,
+) -> tuple[dict[int, dict[str, Any]], set[int]]:
+    """One evidence-review call over `candidates`, indexed from 0 in the
+    order given: its per-criterion results, and the ids of the criteria that
+    may be asked again (see `check_support`)."""
     items = []
     obligations = []
     for index, (criterion, detail) in enumerate(candidates):
@@ -319,27 +389,39 @@ async def check_support(
         "{task_json}", json.dumps(task, ensure_ascii=False)
     )
     response = await llm.complete(
-        PROMPT_TYPE, prompt, prompt_version=PROMPT_VERSION, check_run_id=check_run_id
+        PROMPT_TYPE,
+        prompt,
+        prompt_version=PROMPT_VERSION,
+        check_run_id=check_run_id,
+        **call_context,
     )
     raw_items = response.get("items") if isinstance(response, dict) else None
-    if not isinstance(raw_items, list) or any(
+    unreadable = {
+        c.id: _incomplete("The evidence-support response could not be read.") for c, _ in candidates
+    }
+    if not isinstance(raw_items, list):
+        return unreadable, set(unreadable)
+    if any(
         not isinstance(raw, dict)
         or type(raw.get("index")) is not int
         or not 0 <= raw["index"] < len(candidates)
         for raw in raw_items
     ):
-        return {
-            c.id: _incomplete("The evidence-support response could not be read.")
-            for c, _ in candidates
-        }
+        # A stray item makes the whole reply untrustworthy, and a doubt it
+        # holds may belong to any criterion, so nothing is accepted and nothing
+        # is asked again.
+        return unreadable, set()
     by_index: dict[int, list[dict]] = {}
     for raw in raw_items:
         if isinstance(raw, dict) and type(raw.get("index")) is int:
             by_index.setdefault(raw["index"], []).append(raw)
     results = {}
+    skipped = set()
     for index, (criterion, detail) in enumerate(candidates):
         matches = by_index.get(index, [])
         failure = "The evidence-support response was missing, ambiguous or incomplete."
+        if not matches:
+            skipped.add(criterion.id)
         if len(matches) != 1:
             results[criterion.id] = _incomplete(failure)
             continue
@@ -400,14 +482,15 @@ async def check_support(
             # on a result the body-scope guard rejected for another reason
             # (a quote that only identifies a source).
             results[criterion.id]["advisory_body_evidence"] = True
-    return results
+    return results, skipped
 
 
 async def check_support_available(batch: Any, candidates: list, llm: Any, **context: Any) -> dict:
     """Attribute a failed shared review only to its submitted proposals.
 
     Quota and cancellation retain the caller's existing cohort/resume policy.
-    No additional remote attempts are made here.
+    When the first call fails no re-ask follows: no additional remote
+    attempts are made here.
     """
     try:
         return await check_support(batch, candidates, llm, **context)

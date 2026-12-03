@@ -1743,6 +1743,10 @@ export interface RerunEstimateOut {
   predicted_calls_worst_case?: number;
   integrity_checks_included?: boolean;
   manuscripts_without_integrity_calls?: number;
+  /** Calls set aside for reading images at upload: non-zero only when no
+   * manuscript is named or a named one is still being prepared. */
+  upload_image_calls_allowance?: number;
+  upload_image_calls_allowance_worst_case?: number;
   /** Null when today's remaining calls could not be read. */
   calls_remaining?: number | null;
   daily_limit?: number | null;

@@ -599,7 +599,9 @@ async def vote_batch(
         and v.detail.get("verdict")
         and not v.detail.get("injection_suspected")
     ]
-    support = await check_support_available(batch, candidates, llm, check_run_id=check_run_id)
+    support = await check_support_available(
+        batch, candidates, llm, check_run_id=check_run_id, settings=settings
+    )
     decide = settings.grading_decision_policy == "decide"
     return [
         VotedCriterion(

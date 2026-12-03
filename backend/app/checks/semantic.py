@@ -1097,7 +1097,9 @@ async def _grade_batch(
                     },
                 )
             )
-    support = await check_support_available(batch, candidates, llm, check_run_id=check_run_id)
+    support = await check_support_available(
+        batch, candidates, llm, check_run_id=check_run_id, settings=settings
+    )
     results: list[CheckResult] = []
     for criterion in batch_criteria:
         g = graded[criterion.id]
