@@ -242,7 +242,12 @@ class TableLayout:
 
 
 def _is_title_row(row: list[str]) -> bool:
-    return sum(bool(cell.strip()) for cell in row) <= 1
+    """A line of text only: no figures, and one text at most (a title in a
+    merged cell may come out repeated in every cell it spans). A caption
+    such as "Table 4.2 Respondents by age" has a digit, so it does not
+    qualify and the table is left unread rather than guessed at."""
+    texts = {cell.strip() for cell in row if cell.strip()}
+    return len(texts) <= 1 and not any(char.isdigit() for text in texts for char in text)
 
 
 def _has_number(row: list[str]) -> bool:
@@ -270,8 +275,9 @@ def table_layout(
     keywords = keywords or load_keywords()
     rows = table.rows
     header_index = None
-    # A header may sit under a few title lines (one filled cell each), as in
-    # a frequency table that prints its survey question inside the grid.
+    # A header may sit right under a title line (words only, one text), as in
+    # a frequency table that prints its survey question inside the grid. The
+    # first row that is neither a title nor the header stops the search.
     for index, row in enumerate(rows[: keywords.max_title_rows_above_header + 1]):
         if _match_columns(row, keywords):
             header_index = index

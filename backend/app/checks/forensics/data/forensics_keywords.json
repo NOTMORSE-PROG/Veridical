@@ -12,14 +12,13 @@
   "percentage_headers": ["%", "percent", "percentage", "pct", "percentage (%)", "percent (%)", "percentage(%)", "percent(%)"],
   "total_labels": ["total", "overall", "all", "combined", "grand total"],
   "_comment_title_rows": [
-    "How many title lines (rows with at most one filled cell, such as a",
-    "survey question printed inside the grid) may sit above a table's",
-    "statistics header. 0 means the header must be the first row. Kept at",
-    "0 until group-size sums are checked per table rather than per page:",
-    "frequency tables read this way share pages, and their counts would",
-    "otherwise be added across tables."
+    "How many title lines may sit above a table's statistics header, such as",
+    "a survey question printed inside the grid of a frequency table. A title",
+    "line has no digits and one text at most, and the row right after the",
+    "last one must be a recognised header. 0 means the header must be the",
+    "first row; 1 reads the usual statistics-package frequency table."
   ],
-  "max_title_rows_above_header": 0,
+  "max_title_rows_above_header": 1,
   "_comment_block_header_cues": [
     "Column-header words that are not checked statistics but still mark a",
     "header line. A row with no numbers and one of these (or a statistic",

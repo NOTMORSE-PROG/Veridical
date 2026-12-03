@@ -521,42 +521,105 @@ _FREQUENCY_COMPLETE = [
 ]
 
 
-def _title_row_keywords(rows):
+def test_one_title_line_is_allowed_by_the_packaged_keywords():
+    # One line is what a statistics-package frequency table needs; more would
+    # only widen the room for mistaking a caption or a data row for a title.
+    assert load_keywords().max_title_rows_above_header == 1
+
+
+def test_title_line_frequency_tables_are_not_read_with_the_switch_off():
     import dataclasses
 
-    return dataclasses.replace(load_keywords(), max_title_rows_above_header=rows)
-
-
-def test_title_line_frequency_tables_are_not_read_while_the_switch_is_off():
+    keywords = dataclasses.replace(load_keywords(), max_title_rows_above_header=0)
     table = TableBlock(page=40, rows=_FREQUENCY_COMPLETE)
-    assert extract_descriptive_stats([table]) == []
+    assert extract_descriptive_stats([table], keywords) == []
 
 
 def test_title_line_frequency_table_is_read_with_its_own_labels():
-    keywords = _title_row_keywords(3)
     table = TableBlock(page=40, rows=_FREQUENCY_COMPLETE)
-    stats = extract_descriptive_stats([table], keywords)
+    stats = extract_descriptive_stats([table])
     shares = [(s.stub_label, s.raw_text) for s in stats if s.stat_name == "percentage"]
     assert shares == [("no", "35.0"), ("Valid", "65.0"), ("Total", "100.0")]
     records = []
-    flags = evaluate_percentage_sums(
-        stats, tables=[table], keywords=keywords, assessment_records=records
-    )
+    flags = evaluate_percentage_sums(stats, tables=[table], assessment_records=records)
     assert flags == [] and records[0]["state"] == "assessed"
+    counts = []
+    assert evaluate_group_counts(stats, tables=[table], assessment_records=counts) == []
+    assert counts[0]["state"] == "assessed"
 
 
 def test_title_line_frequency_table_with_missing_answers_stays_quiet():
-    keywords = _title_row_keywords(3)
     table = TableBlock(page=41, rows=_FREQUENCY_WITH_MISSING)
-    stats = extract_descriptive_stats([table], keywords)
+    stats = extract_descriptive_stats([table])
     records = []
-    flags = evaluate_percentage_sums(
-        stats, tables=[table], keywords=keywords, assessment_records=records
-    )
+    flags = evaluate_percentage_sums(stats, tables=[table], assessment_records=records)
     # The answered Total (87.5) and the overall Total (100.0) are nested
     # wholes; the check does not guess which parts belong to which.
     assert flags == []
     assert records[0]["reason"] == "multiple_totals"
+    counts = []
+    assert evaluate_group_counts(stats, tables=[table], assessment_records=counts) == []
+    assert counts[0]["reason"] == "multiple_totals"
+
+
+def test_title_line_frequency_table_that_does_not_add_up_is_still_flagged():
+    rows = [list(row) for row in _FREQUENCY_COMPLETE]
+    rows[3] = ["", "no", "18", "45.0", "45.0", "45.0"]
+    table = TableBlock(page=42, rows=rows)
+    stats = extract_descriptive_stats([table])
+    [share_flag] = evaluate_percentage_sums(stats, tables=[table])
+    assert "sum to 110.0%" in share_flag.detail["reason"]
+    [count_flag] = evaluate_group_counts(stats, tables=[table])
+    assert "sum to 44 but the stated total is 40" in count_flag.detail["reason"]
+
+
+def test_title_line_merged_across_the_grid_counts_as_one_title():
+    # A merged title cell can come out repeated in every column it spans.
+    rows = [list(row) for row in _FREQUENCY_COMPLETE]
+    rows[0] = ["Do you use the mobile app?"] * 6
+    stats = extract_descriptive_stats([TableBlock(page=40, rows=rows)])
+    assert [s.raw_text for s in stats if s.stat_name == "n"] == ["14", "26", "40"]
+
+
+def test_caption_with_a_number_above_the_header_is_not_taken_as_a_title():
+    rows = [list(row) for row in _FREQUENCY_COMPLETE]
+    rows[0] = ["Table 4.2 Respondents by age", "", "", "", "", ""]
+    assert extract_descriptive_stats([TableBlock(page=40, rows=rows)]) == []
+
+
+def test_title_line_must_be_followed_by_the_header_itself():
+    # A data row between the title and the header: nothing is read rather
+    # than guessing where the header is.
+    rows = [list(row) for row in _FREQUENCY_COMPLETE]
+    rows.insert(1, ["", "maybe", "3", "7.5", "7.5", "7.5"])
+    assert extract_descriptive_stats([TableBlock(page=40, rows=rows)]) == []
+    # Nor a second line of words in two different cells.
+    rows = [list(row) for row in _FREQUENCY_COMPLETE]
+    rows.insert(1, ["Asked of all offices", "Second wave", "", "", "", ""])
+    assert extract_descriptive_stats([TableBlock(page=40, rows=rows)]) == []
+
+
+def test_two_title_lines_are_more_than_the_packaged_limit():
+    rows = [list(row) for row in _FREQUENCY_COMPLETE]
+    rows.insert(0, ["Section B. Use of the system", "", "", "", "", ""])
+    assert extract_descriptive_stats([TableBlock(page=40, rows=rows)]) == []
+
+
+def test_a_real_header_in_the_first_row_stays_the_header_above_a_row_of_words():
+    table = TableBlock(
+        page=43,
+        rows=[
+            ["Group", "N", "Mean", "SD"],
+            ["(office type)", "persons", "points", "points"],
+            ["Control", "10", "3.40", "0.50"],
+            ["Treatment", "12", "3.50", "0.40"],
+            ["Total", "22", "", ""],
+        ],
+    )
+    stats = extract_descriptive_stats([table])
+    read = [(s.stat_name, s.group_label, s.raw_text) for s in stats]
+    assert ("mean", "Control", "3.40") in read and ("n", "Treatment", "12") in read
+    assert evaluate_group_counts(stats, tables=[table]) == []
 
 
 def test_blank_mean_cells_on_the_total_row_do_not_block_the_group_size_check():
