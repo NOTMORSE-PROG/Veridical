@@ -120,6 +120,10 @@
   --signal-workspace-steps-height: 0px;
   /* Set while the bulk selection bar is fixed to the screen (V-089). */
   --signal-bulk-bar-height: 0px;
+  /* The score sheet's pinned submit bar: one control row and its padding.
+     Replaced at runtime with the measured height, which differs only when
+     zoom makes the bar wrap. */
+  --signal-score-sheet-bar-height: calc(var(--signal-control-height) + 2 * var(--signal-space-2) + var(--signal-border-hairline));
   /* Set while the uploads tray is on screen (BUG-558). */
   --signal-upload-tray-height: 0px;
   --signal-prose-width: 72ch;

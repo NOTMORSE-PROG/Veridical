@@ -225,6 +225,66 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     expect(await screen.findByText("Prof. Reyes's score sheet was reopened.")).toBeInTheDocument();
   });
 
+  it("says before reopening that the answers stay and the panelist is not told automatically", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen Prof. Reyes's sheet" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reopen Prof. Reyes's score sheet?" });
+    expect(within(dialog).getByText("Prof. Reyes's levels and reasons stay on the sheet. They change what is needed and submit it again.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/VERIDICAL does not notify Prof\. Reyes\. Tell them yourself/)).toBeInTheDocument();
+  });
+
+  it("marks a reopened sheet's column as reopened, not as never started", async () => {
+    const reopened = { ...CRUZ, state: "reopened" as const };
+    renderPage({ "/check-runs/5/panel": { ...DATA, panelists: [REYES, SANTOS, reopened] } });
+    const table = await screen.findByRole("table");
+    const head = within(table).getByRole("columnheader", { name: /Prof\. Cruz/ });
+    expect(within(head).getByText("Reopened")).toBeInTheDocument();
+    expect(head).toHaveTextContent("Back with the panelist");
+    expect(within(table).getAllByText("Reopened, not in yet").length).toBeGreaterThan(0);
+    expect(within(table).queryByText("Not in yet")).toBeNull();
+  });
+
+  it("draws a mean of only some sheets as provisional, in words and shape", async () => {
+    renderPage();
+    const bars = (await screen.findByRole("heading", { name: "Points against the pass mark" })).closest("section") as HTMLElement;
+    const mean = within(bars).getAllByRole("listitem").at(-1)!;
+    expect(within(mean).getByText("Provisional: 2 of 3 sheets")).toBeInTheDocument();
+    expect(mean.querySelector(".signal-vis-track")).toHaveClass("signal-vis-track--provisional");
+    // A sheet's own bar is final and keeps the solid fill.
+    expect(within(bars).getAllByRole("listitem")[0].querySelector(".signal-vis-track")).not.toHaveClass("signal-vis-track--provisional");
+  });
+
+  it("drops the provisional mark once every sheet is in", async () => {
+    renderPage({ "/check-runs/5/panel": { ...DATA, panelists: [REYES, SANTOS], sections: [{ ...DATA.sections[0], meets_pass_mark_by_panel_mean: false }] } });
+    const bars = (await screen.findByRole("heading", { name: "Points against the pass mark" })).closest("section") as HTMLElement;
+    expect(within(bars).queryByText(/Provisional/)).toBeNull();
+    expect(bars.querySelector(".signal-vis-track--provisional")).toBeNull();
+  });
+
+  it("says the table scrolls sideways when its columns do not fit, and keeps it keyboard reachable", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1400);
+    const shown = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+    try {
+      renderPage();
+      const region = await screen.findByRole("region", { name: "Panel comparison table" });
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(region).toHaveAttribute("data-overflow", "true");
+      const note = screen.getByText("More columns: scroll sideways, or focus the table and use the arrow keys");
+      expect(region).toHaveAttribute("aria-describedby", note.id);
+    } finally {
+      wide.mockRestore();
+      shown.mockRestore();
+    }
+  });
+
+  it("shows no scroll note when the table fits", async () => {
+    renderPage();
+    const region = await screen.findByRole("region", { name: "Panel comparison table" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).not.toHaveAttribute("data-overflow");
+    expect(screen.queryByText(/scroll sideways/)).toBeNull();
+  });
+
   it("says when nobody is on the group's panel", async () => {
     renderPage({ "/check-runs/5/panel": { ...DATA, panelists: [], sections: [] } });
     expect(await screen.findByText("No panelists are assigned to this group")).toBeInTheDocument();

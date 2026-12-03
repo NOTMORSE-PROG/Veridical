@@ -108,16 +108,19 @@ export function IconChip({ icon, tone = "neutral", label, className, children }:
  * the D-038 form ("Pass mark: 75 out of 100 (9 of 12 points)") and is what
  * a screen reader gets; the track itself is a picture of it.
  */
-export function PassMarkTrack({ passMark, value, text, size = "md", className }: {
+export function PassMarkTrack({ passMark, value, text, size = "md", provisional = false, className }: {
   passMark: number;
   // The rating reached, on the same scale of 100. Left out for a bare pass mark.
   value?: number;
   text: ReactNode;
   size?: "sm" | "md";
+  // A value that is not final yet (a mean of only some of the sheets): the
+  // fill is drawn as a dashed outline, so it does not read as a settled bar.
+  provisional?: boolean;
   className?: string;
 }) {
   return (
-    <span className={cx("signal-vis-track", size === "sm" && "signal-vis-track--sm", className)}>
+    <span className={cx("signal-vis-track", size === "sm" && "signal-vis-track--sm", provisional && "signal-vis-track--provisional", className)}>
       <span className="signal-vis-track__scale" aria-hidden="true">
         <span className="signal-vis-track__end">0</span>
         <svg className="signal-vis-track__svg" focusable="false">

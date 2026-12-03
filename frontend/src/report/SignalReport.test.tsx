@@ -1426,7 +1426,7 @@ describe("rubric sections on the report (V-108)", () => {
     expect(within(findings).getByText("Medium severity").closest(".signal-severity-band")).toHaveTextContent("Medium severity0");
     expect(within(findings).getByText("Low severity").closest(".signal-severity-band")).toHaveTextContent("Low severity1");
     const sheets = within(summary).getByText("Panel score sheets").closest("div")!;
-    expect(sheets.querySelector(".signal-chart-legend")).toHaveTextContent(/submitted.*in draft.*not started/);
+    expect(sheets.querySelector(".signal-chart-legend")).toHaveTextContent(/submitted.*started.*not started/);
     expect(within(within(summary).getByText("Instructor decision").closest("div")!).getByText("Not recorded")).toBeVisible();
     expect(summary).not.toHaveTextContent("%");
   });

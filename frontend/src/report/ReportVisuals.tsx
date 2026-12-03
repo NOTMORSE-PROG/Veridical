@@ -187,9 +187,11 @@ export function CriteriaProgressBar({ model, label, className }: {
   );
 }
 
-const PANEL_SERIES = { submitted: "a", draft: "c", not_started: "b" } as const;
+// The same pattern for each state as the Panel page's sheet bars, so a
+// started sheet never looks like an unstarted one on the other screen.
+const PANEL_SERIES = { submitted: "a", draft: "b", not_started: "c" } as const;
 
-/** Score sheets in, in draft and not started, as one bar. */
+/** Score sheets submitted, started and not started, as one bar. */
 export function PanelProgressBar({ model, className }: { model: PanelProgressModel; className?: string }) {
   return (
     <div className={cx("signal-rv-progress", className)}>

@@ -10,6 +10,7 @@ import { isUncountedRecencyNote } from "../domain/findingSummary";
 import { isLegacyUndecided } from "../domain/undecidedPairs";
 import { formatPoints, passMarkText } from "../rubric/rubricFacts";
 import { clusterFlagFindings } from "./flagClusters";
+import { SHEET_STATE_WORD } from "../panel/panelWords";
 
 /** A share of a bar as an SVG attribute. Geometry only: never shown as text. */
 function share(value: number, whole: number): string {
@@ -194,7 +195,8 @@ export interface PanelProgressModel {
   spoken: string;
 }
 
-/** Score sheets: in, started, not started. */
+/** Score sheets: in, started, not started, in the same words the Panel page
+ * uses for a sheet's state. */
 export function panelProgress(summary: Pick<PanelSummaryOut, "assigned" | "submitted" | "drafts">): PanelProgressModel {
   const assigned = Math.max(0, summary.assigned);
   const submitted = Math.min(assigned, Math.max(0, summary.submitted));
@@ -202,9 +204,9 @@ export function panelProgress(summary: Pick<PanelSummaryOut, "assigned" | "submi
   const notStarted = Math.max(0, assigned - submitted - drafts);
   return {
     segments: [
-      { id: "submitted", label: "submitted", value: submitted },
-      { id: "draft", label: "in draft", value: drafts },
-      { id: "not_started", label: "not started", value: notStarted },
+      { id: "submitted", label: SHEET_STATE_WORD.submitted.toLowerCase(), value: submitted },
+      { id: "draft", label: SHEET_STATE_WORD.draft.toLowerCase(), value: drafts },
+      { id: "not_started", label: SHEET_STATE_WORD.not_started.toLowerCase(), value: notStarted },
     ],
     spoken: `${submitted} of ${assigned} score ${assigned === 1 ? "sheet" : "sheets"} submitted`,
   };

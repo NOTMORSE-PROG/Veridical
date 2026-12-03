@@ -3,7 +3,7 @@
 // their own recorded level and each panelist's submitted level side by side,
 // with the server's mean, spread and disagreement flag. Rubric points only
 // (D-038): no readiness band and no percentage appear here.
-import { Fragment, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { ComparisonCriterionOut, ComparisonPanelistOut, ComparisonSectionOut } from "../api/types";
@@ -28,7 +28,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { Disclosure } from "../ui/Disclosure";
 import { cx } from "../ui/cx";
 import { Avatar, IconChip, PassMarkTrack, SetupIcon } from "../ui/SetupVisuals";
-import { ratingOutOf100 } from "./panelVisuals";
+import { ratingOutOf100, SHEET_STATE_LOOK } from "./panelVisuals";
 import {
   type AgreementLook, agreementLook, commentCounts, comparisonCsv, dotStripLevels, entryFor, INSTRUCTOR_NOT_RECORDED, isChanged, isIn, isUnsureProposal, passBars, submittedCount, totalFor,
   UNSURE_COLUMN_NOTE, UNSURE_COLUMN_SHORT,
@@ -154,7 +154,7 @@ export function PanelComparisonPage() {
           <span>Show only where panelists disagree</span>
         </label>
       </div>
-      {section && <PassMarkBars section={section} columns={columns} />}
+      {section && <PassMarkBars section={section} columns={columns} counts={counts} />}
       {section && <ComparisonTable section={section} criteria={criteria} columns={columns} fraction={data.disagreement_spread_fraction}
         comments={comments.data ? commentCounts(comments.data.items) : null} commentsPath={commentsPath} onReopen={setReopening} />}
       <Disclosure summary="How to read this table">
@@ -189,10 +189,21 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
   // A sheet that has not started has no sheet id, and a removed account no
   // panelist id, so a column's key carries its position as well.
   const keys = columns.map((panelist, column) => `${column}-${panelist.panelist_id ?? "none"}-${panelist.sheet_id ?? "none"}`);
+  const { ref: scrollRef, overflows } = useOverflowsSideways<HTMLDivElement>(columns.length);
+  const scrollNoteId = `${rowIds}-scroll-note`;
   return (
     <Panel flush title={section.title} headingLevel={2}>
       {criteria.some(isUnsureProposal) && <p className="signal-field-hint signal-comparison-note">{UNSURE_COLUMN_SHORT}</p>}
-      <div className="signal-points-table__scroll signal-comparison-scroll" role="region" aria-label="Panel comparison table" tabIndex={0}>
+      {overflows && (
+        <p id={scrollNoteId} className="signal-comparison-scroll-note">
+          <SignalIcon name="chevron-left" size={16} />
+          More columns: scroll sideways, or focus the table and use the arrow keys
+          <SignalIcon name="chevron-right" size={16} />
+        </p>
+      )}
+      {/* Focusable so a keyboard can scroll it; its label names it for that. */}
+      <div ref={scrollRef} className="signal-points-table__scroll signal-comparison-scroll" role="region" aria-label="Panel comparison table"
+        aria-describedby={overflows ? scrollNoteId : undefined} data-overflow={overflows ? "true" : undefined} tabIndex={0}>
         <table className="signal-points-table signal-comparison-table">
           <caption className="signal-visually-hidden">Panel comparison for {section.title}</caption>
           <thead>
@@ -210,8 +221,12 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
                     <span className="signal-comparison-table__name" title={panelist.display_name}>
                       <span className="signal-vis-person"><Avatar initials={initials[column]} />{panelist.display_name}</span>
                     </span>
+                    {/* A reopened sheet was submitted once and is back with its
+                        panelist: a chip says so, so the column does not read
+                        like a sheet that was never started. */}
+                    {panelist.state === "reopened" && <span className="signal-comparison-table__state"><ReopenedChip /></span>}
                     <span className="signal-panel-table__detail">
-                      {SHEET_STATE_WORD[panelist.state]}{!panelist.on_panel ? ", not on the panel" : ""}
+                      {panelist.state === "reopened" ? "Back with the panelist" : SHEET_STATE_WORD[panelist.state]}{!panelist.on_panel ? ", not on the panel" : ""}
                       {panelist.submitted_at ? `, ${formatDateTime(panelist.submitted_at)}` : ""}
                     </span>
                     {count !== null && (count > 0
@@ -252,7 +267,7 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
                     <td rowSpan={2}>{criterion.instructor_level ? `${criterion.instructor_level.level_name}, ${points(criterion.instructor_level.points)}` : INSTRUCTOR_NOT_RECORDED}</td>
                     {columns.map((panelist, column) => {
                       const key = `${criterion.criterion_id}-${keys[column]}`;
-                      if (!isIn(panelist)) return <td key={key} rowSpan={2} className="signal-comparison-table__out">Not in yet</td>;
+                      if (!isIn(panelist)) return <td key={key} rowSpan={2} className="signal-comparison-table__out">{notInWords(panelist)}</td>;
                       const entry = entryFor(criterion, panelist);
                       if (!entry?.level_name) return <td key={key} rowSpan={2}>Not scored</td>;
                       const text = `${entry.level_name}, ${points(entry.points ?? 0)}`;
@@ -311,7 +326,7 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
                 const total = totalFor(section, panelist);
                 // Only the number keeps to one line; the reopen action under it may wrap.
                 return <td key={`total-${keys[column]}`} className={isIn(panelist) ? undefined : "signal-comparison-table__out"}>
-                  {isIn(panelist) && total ? <span className="signal-comparison-table__number">{points(total.total_points)} of {points(total.max_points)}</span> : "Not in yet"}
+                  {isIn(panelist) && total ? <span className="signal-comparison-table__number">{points(total.total_points)} of {points(total.max_points)}</span> : notInWords(panelist)}
                   {/* The sheet's own action sits with its totals, not in the column head. */}
                   {isIn(panelist) && panelist.on_panel && panelist.panelist_id !== null && panelist.sheet_id !== null && (
                     <div><Button variant="quiet" onClick={() => onReopen(panelist)} aria-label={`Reopen ${panelist.display_name}'s sheet`}>Reopen this sheet</Button></div>
@@ -339,6 +354,36 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
   );
 }
 
+/** A cell of a sheet that is not in. A reopened one says so, since it was
+ * submitted once and its panelist is changing it. */
+function notInWords(panelist: ComparisonPanelistOut): string {
+  return panelist.state === "reopened" ? "Reopened, not in yet" : "Not in yet";
+}
+
+function ReopenedChip() {
+  const look = SHEET_STATE_LOOK.reopened;
+  return <IconChip icon={look.icon} tone={look.tone}>{SHEET_STATE_WORD.reopened}</IconChip>;
+}
+
+/** Whether a scroll box is wider inside than it shows, kept up to date as the
+ * window or the table changes size. */
+function useOverflowsSideways<T extends HTMLElement>(contentKey: unknown) {
+  const ref = useRef<T>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const measure = () => setOverflows(box.scrollWidth > box.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, [contentKey]);
+  return { ref, overflows };
+}
+
 /** The agreement word with its own icon, so it never rests on colour. */
 function AgreementChip({ look }: { look: AgreementLook }) {
   switch (look.kind) {
@@ -352,9 +397,16 @@ function AgreementChip({ look }: { look: AgreementLook }) {
 /** Each sheet's points and the panel mean on the scale of 100, beside the
  * rubric's pass mark, so who is above and below it is seen before the table
  * is read. Every bar's numbers are printed beside it. */
-function PassMarkBars({ section, columns }: { section: ComparisonSectionOut; columns: ComparisonPanelistOut[] }) {
+function PassMarkBars({ section, columns, counts }: {
+  section: ComparisonSectionOut;
+  columns: ComparisonPanelistOut[];
+  counts: { submitted: number; onPanel: number } | null;
+}) {
   const bars = passBars(section, columns);
   const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
+  // A mean of only some of the sheets can still move, so it is drawn and
+  // labelled as provisional until every sheet is in.
+  const meanProvisional = section.panel_mean_total !== null && section.meets_pass_mark_by_panel_mean === null;
   return (
     <Panel title="Points against the pass mark" headingLevel={2} count={<span className="signal-field-hint">{passMarkText(section.pass_mark, section.max_points)}</span>}>
       <ul className="signal-vis-pass-bars signal-vis-list">
@@ -363,8 +415,13 @@ function PassMarkBars({ section, columns }: { section: ComparisonSectionOut; col
             <span className="signal-vis-person">
               {index < columns.length ? <Avatar initials={initials[index]} /> : <span className="signal-vis-avatar signal-vis-avatar--more" aria-hidden="true">M</span>}
               <strong>{bar.name}</strong>
+              {bar.key === "mean" && meanProvisional && (
+                <IconChip icon="clock" tone="warning">
+                  {counts ? `Provisional: ${counts.submitted} of ${plural(counts.onPanel, "sheet", "sheets")}` : "Provisional"}
+                </IconChip>
+              )}
             </span>
-            <PassMarkTrack size="sm" passMark={section.pass_mark}
+            <PassMarkTrack size="sm" passMark={section.pass_mark} provisional={bar.key === "mean" && meanProvisional}
               value={bar.points === null ? undefined : ratingOutOf100(bar.points, bar.maxPoints)} text={bar.text} />
           </li>
         ))}
@@ -395,7 +452,12 @@ function ReopenDialog({ checkRunId, panelist, onClose, onDone }: { checkRunId: n
       </>}
     >
       {reopen.error && <Alert title={reopen.error instanceof ApiError ? reopen.error.message : "The sheet was not reopened. Try again."} tone="error" role="alert" />}
-      <p>{panelist.display_name} can change it and must submit it again. Until then it is left out of the means and totals. The reopening is recorded in the activity log.</p>
+      <ul className="signal-reopen-facts">
+        <li><SetupIcon name="check" /><span>{panelist.display_name}'s levels and reasons stay on the sheet. They change what is needed and submit it again.</span></li>
+        <li><SetupIcon name="minus" /><span>Until then the sheet is left out of the means and totals.</span></li>
+        <li><SetupIcon name="warning" /><span>VERIDICAL does not notify {panelist.display_name}. Tell them yourself; their score sheet list shows it as reopened.</span></li>
+      </ul>
+      <p className="signal-field-hint">The reopening is recorded in the activity log.</p>
     </Dialog>
   );
 }

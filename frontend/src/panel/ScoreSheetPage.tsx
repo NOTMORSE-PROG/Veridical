@@ -5,7 +5,7 @@
 // row, or one explicit "accept all" for the pre-filled paper rows. Nothing
 // is submitted for them, and what the instructor recorded stays hidden
 // until they submit.
-import { useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { PanelSheetOut, SheetEntryOut } from "../api/types";
@@ -33,8 +33,9 @@ import { useCommentWorkspace } from "./comments/useCommentWorkspace";
 import { passMarkText } from "../rubric/rubricFacts";
 import { points } from "./panelWords";
 import { SheetRow } from "./SheetRow";
+import { SignalIcon } from "../ui/icons";
 import {
-  blockingReasons, confirmedPoints, hasDecidedSuggestion, type PendingChange, progressSentence, sheetProgress, submitSummary, submitSummaryLines, unsureLeftOut,
+  type BlockingReason, blockingReasons, confirmedPoints, hasDecidedSuggestion, type PendingChange, progressSentence, sheetProgress, submitSummary, submitSummaryLines, unsureLeftOut,
 } from "./sheetLogic";
 import {
   useAcceptAllSuggestions, usePanelistParagraphs, usePanelistReport, usePanelistViewer, useScoreSheet, useSetSheetEntry, useSubmitSheet,
@@ -76,6 +77,12 @@ export function ScoreSheetPage() {
   const [confirmingAccept, setConfirmingAccept] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [status, setStatus] = useState("");
+  const saving = useRef(false);
+  const queuedRef = useRef<Map<number, string>>(new Map());
+  const [queued, setQueued] = useState<ReadonlyMap<number, string>>(new Map());
+  // The level whose save is running, shown as chosen until the save answers.
+  const [inFlight, setInFlight] = useState<{ criterionId: number; level: string } | null>(null);
+  const [dropped, setDropped] = useState<ReadonlyMap<number, string>>(new Map());
   const [jump, setJump] = useState<{ page: number | null; paragraph: number | null; attempt: number }>({ page: null, paragraph: null, attempt: 0 });
 
   const showManuscriptView = () => { if (!layout.split) setView("manuscript"); };
@@ -100,17 +107,59 @@ export function ScoreSheetPage() {
     setSave({ state: "failed", retry });
   }
 
-  function write(entry: SheetEntryOut, level: string | null, reason: string | null) {
-    if (!data) return;
-    const attempt = () => write(entry, level, reason);
+  function updateQueue(next: Map<number, string>) {
+    queuedRef.current = next;
+    setQueued(next);
+  }
+
+  function forgetDropped(criterionId: number) {
+    setDropped((current) => { if (!current.has(criterionId)) return current; const copy = new Map(current); copy.delete(criterionId); return copy; });
+  }
+
+  // A save that failed takes the choices made behind it down with it. They
+  // are named on their rows instead of vanishing, so nobody believes a level
+  // was saved when the radio has quietly gone back.
+  function dropQueue() {
+    const lost = queuedRef.current;
+    if (lost.size === 0) return;
+    setDropped((current) => { const copy = new Map(current); for (const [criterionId, level] of lost) copy.set(criterionId, level); return copy; });
+    updateQueue(new Map());
+  }
+
+  // Applies the choices made while the last save was running, one row at a
+  // time, against the revision that save returned.
+  function drainQueue(next: PanelSheetOut) {
+    const rows = next.sections.flatMap((section) => section.entries);
+    while (queuedRef.current.size > 0) {
+      const [criterionId, level] = queuedRef.current.entries().next().value as [number, string];
+      const rest = new Map(queuedRef.current);
+      rest.delete(criterionId);
+      updateQueue(rest);
+      const fresh = rows.find((row) => row.criterion_id === criterionId);
+      if (!fresh || (fresh.level_name === level && fresh.confirmed)) continue;
+      if (choose(fresh, level, next.revision)) return;
+    }
+  }
+
+  function write(entry: SheetEntryOut, level: string | null, reason: string | null, revision = data?.revision) {
+    if (revision === undefined) return;
+    const attempt = () => write(entry, level, reason, revision);
+    saving.current = true;
+    setInFlight(level === null ? null : { criterionId: entry.criterion_id, level });
     setSave({ state: "saving" });
-    setEntry.mutate({ criterionId: entry.criterion_id, body: { level_name: level, override_reason: reason, expected_revision: data.revision } }, {
+    setEntry.mutate({ criterionId: entry.criterion_id, body: { level_name: level, override_reason: reason, expected_revision: revision } }, {
       onSuccess: (next) => {
+        saving.current = false;
+        setInFlight(null);
         setSave({ state: "saved", at: next.sections.flatMap((section) => section.entries).find((row) => row.criterion_id === entry.criterion_id)?.updated_at ?? new Date().toISOString() });
         setPending((current) => { const copy = new Map(current); copy.delete(entry.criterion_id); return copy; });
         setReasonErrors((current) => { const copy = new Map(current); copy.delete(entry.criterion_id); return copy; });
+        drainQueue(next);
       },
       onError: (error) => {
+        saving.current = false;
+        setInFlight(null);
+        dropQueue();
         if (error instanceof ApiError && error.code === "panel_entry_invalid") {
           setSave({ state: "idle" });
           setReasonErrors((current) => new Map(current).set(entry.criterion_id, error.message));
@@ -121,16 +170,26 @@ export function ScoreSheetPage() {
     });
   }
 
-  function choose(entry: SheetEntryOut, level: string) {
+  // Returns whether a save was started.
+  function choose(entry: SheetEntryOut, level: string, revision?: number): boolean {
+    forgetDropped(entry.criterion_id);
+    // A level picked while another save is running waits for it, newest
+    // choice per row winning, so the radio the panelist ends on is the one
+    // that gets saved.
+    if (saving.current) {
+      updateQueue(new Map(queuedRef.current).set(entry.criterion_id, level));
+      return false;
+    }
     // Only a decided suggestion asks for a reason: a level the system was
     // unsure of was never pre-filled, so choosing another is not a change.
     if (hasDecidedSuggestion(entry) && level !== entry.ai_level_name) {
       // A changed level waits here until its reason is written.
       setPending((current) => new Map(current).set(entry.criterion_id, { level, reason: current.get(entry.criterion_id)?.reason ?? "" }));
-      return;
+      return false;
     }
     setPending((current) => { const copy = new Map(current); copy.delete(entry.criterion_id); return copy; });
-    write(entry, level, null);
+    write(entry, level, null, revision);
+    return true;
   }
 
   function saveChange(entry: SheetEntryOut) {
@@ -148,6 +207,8 @@ export function ScoreSheetPage() {
     setConflict(null);
     setPending(new Map());
     setReasonErrors(new Map());
+    setDropped(new Map());
+    updateQueue(new Map());
     setIncomplete(null);
     void sheet.refetch();
   }
@@ -313,6 +374,7 @@ export function ScoreSheetPage() {
                       return (
                         <SheetRow key={entry.criterion_id} entry={entry} number={rowNumber} editable={data.editable}
                           pending={pending.get(entry.criterion_id)} busy={busy} reasonError={reasonErrors.get(entry.criterion_id) ?? null}
+                          queuedLevel={queued.get(entry.criterion_id) ?? (inFlight?.criterionId === entry.criterion_id ? inFlight.level : undefined)} droppedLevel={dropped.get(entry.criterion_id)}
                           onChoose={(level) => choose(entry, level)}
                           onKeep={() => entry.ai_level_name && write(entry, entry.ai_level_name, null)}
                           onReasonChange={(reason) => {
@@ -327,22 +389,14 @@ export function ScoreSheetPage() {
                   </section>
                 ))}
                 <PanelistReport checkRunId={id} report={report} sheet={data} />
-                <div className="signal-score-sheet__footer">
-                  {submitted ? (
+                {submitted ? (
+                  <SheetFooter>
                     <ActionLink to="/my-sheets" variant="secondary" direction="back">Back to my score sheets</ActionLink>
-                  ) : <>
-                    {blocked ? (
-                      <ul className="signal-score-sheet__blockers" aria-label="Before you can submit">
-                        {blockers.map((reason) => <li key={reason.text}>
-                          {reason.criterionId !== null
-                            ? <button type="button" className="signal-link-button" onClick={() => scrollToRow(reason.criterionId)}>{reason.text}</button>
-                            : <span className="signal-field-hint">{reason.text}</span>}
-                        </li>)}
-                      </ul>
-                    ) : <p className="signal-field-hint">Every row is confirmed.</p>}
-                    <Button variant="brand" disabled={blocked || busy || !data.editable} onClick={() => setSubmitOpen(true)}>Submit score sheet</Button>
-                  </>}
-                </div>
+                  </SheetFooter>
+                ) : (
+                  <SubmitBar blockers={blockers} remaining={progress.total - progress.scored}
+                    disabled={blocked || busy || !data.editable} onSubmit={() => setSubmitOpen(true)} />
+                )}
               </>}
             </div>
           </aside>
@@ -367,6 +421,148 @@ export function ScoreSheetPage() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** The bar pinned to the bottom of the sheet. Its height is measured and
+ * shared as a custom property, so the page keeps that much room when it
+ * scrolls a focused control into view, even when browser zoom makes the bar
+ * wrap. Browsers do not always honour that room when focus moves (a
+ * scripted focus, or Tab onto a control that is already partly in view), so
+ * a control that still ends up under the bar is scrolled clear of it. */
+function SheetFooter({ children, onKeyDown, onLeave }: {
+  children: ReactNode;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  // Focus or a click went somewhere outside the bar.
+  onLeave?: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    // A hidden bar measures nothing; the token's one-line height stands in.
+    const measure = () => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      if (height > 0) root.style.setProperty(SHEET_BAR_HEIGHT_VAR, `${height}px`);
+      else root.style.removeProperty(SHEET_BAR_HEIGHT_VAR);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    measure();
+    return () => { observer.disconnect(); root.style.removeProperty(SHEET_BAR_HEIGHT_VAR); };
+  }, []);
+  useEffect(() => {
+    const node = ref.current;
+    const sheet = node?.parentElement;
+    if (!node || !sheet) return;
+    let frame = 0;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || node.contains(target)) return;
+      cancelAnimationFrame(frame);
+      // After the browser's own scroll for the focus move.
+      frame = requestAnimationFrame(() => keepClearOfBar(target, node));
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !node.contains(event.target)) leave.current?.();
+    };
+    sheet.addEventListener("focusin", onFocusIn);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      sheet.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, []);
+  return (
+    <div ref={ref} className="signal-score-sheet__footer" onKeyDown={onKeyDown}
+      onBlur={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) onLeave?.(); }}>
+      {children}
+    </div>
+  );
+}
+
+const SHEET_BAR_HEIGHT_VAR = "--signal-score-sheet-bar-height";
+
+/** Scrolls a focused control up until it, and room for its focus ring, sit
+ * above the pinned bar. The room is the bar's own scroll-margin-top, so it
+ * comes from the stylesheet's tokens rather than a number here. */
+function keepClearOfBar(target: HTMLElement, bar: HTMLElement) {
+  const barTop = bar.getBoundingClientRect().top;
+  const clearance = parseFloat(getComputedStyle(bar).scrollMarginTop) || 0;
+  // A level option draws its focus ring on the whole option, not the hidden radio.
+  const shown = target.closest(".signal-level-option") ?? target;
+  const overlap = shown.getBoundingClientRect().bottom + clearance - barTop;
+  if (overlap <= 0) return;
+  scrollerOf(target).scrollBy({ top: overlap });
+}
+
+function scrollerOf(element: HTMLElement): Element {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const overflow = getComputedStyle(parent).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && parent.scrollHeight > parent.clientHeight) return parent;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
+
+/** One line: where the sheet stands and the submit button. What is still
+ * missing opens on demand above the bar, so the bar itself stays short and
+ * does not cover the rows being scored. The list closes as soon as focus or
+ * a click goes elsewhere, so it never sits over the control being used. */
+function SubmitBar({ blockers, remaining, disabled, onSubmit }: {
+  blockers: readonly BlockingReason[];
+  // Rows not yet confirmed by the panelist.
+  remaining: number;
+  disabled: boolean;
+  onSubmit: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const blocked = blockers.length > 0;
+  const showList = open && blocked;
+  const summary = remaining > 0 ? `${remaining} ${remaining === 1 ? "criterion" : "criteria"} left` : "Not ready to submit";
+
+  function jump(criterionId: number | null) {
+    setOpen(false);
+    scrollToRow(criterionId);
+  }
+
+  return (
+    <SheetFooter onLeave={() => setOpen(false)} onKeyDown={(event) => {
+      if (event.key === "Escape" && showList) {
+        event.stopPropagation();
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
+    }}>
+      {blocked ? (
+        <button ref={toggleRef} type="button" className="signal-score-sheet__left" aria-expanded={showList} aria-controls={listId}
+          onClick={() => setOpen((value) => !value)}>
+          <SignalIcon name="warning" size={16} />
+          <span>{summary}</span>
+          <span className="signal-visually-hidden">, show what is left before you can submit</span>
+          <SignalIcon name={showList ? "chevron-down" : "chevron-up"} size={16} />
+        </button>
+      ) : (
+        <p className="signal-score-sheet__ready"><SignalIcon name="check-circle" size={16} />Every row is confirmed</p>
+      )}
+      {blocked && (
+        <div id={listId} className="signal-score-sheet__blockers-pop" hidden={!showList}>
+          <ul className="signal-score-sheet__blockers" aria-label="Before you can submit">
+            {blockers.map((reason) => <li key={reason.text}>
+              {reason.criterionId !== null
+                ? <button type="button" className="signal-link-button" onClick={() => jump(reason.criterionId)}>{reason.text}</button>
+                : <span>{reason.text}</span>}
+            </li>)}
+          </ul>
+        </div>
+      )}
+      <Button variant="brand" disabled={disabled} onClick={onSubmit}>Submit score sheet</Button>
+    </SheetFooter>
   );
 }
 
@@ -439,7 +635,11 @@ function SubmitLevels({ sections }: { sections: PanelSheetOut["sections"] }) {
             number += 1;
             return (
               <tr key={entry.criterion_id}>
-                <th scope="row" className="signal-sheet-submit-table__criterion">{number}. {entry.text}</th>
+                <th scope="row" className="signal-sheet-submit-table__criterion">
+                  <span className="signal-sheet-submit-table__text">{number}. {entry.text}</span>
+                  {/* Same marker as on the sheet row: scored from the defense, not the paper. */}
+                  {entry.scope === "presentation" && <StatusChip tone="neutral" icon="panel">Presentation</StatusChip>}
+                </th>
                 <td>{entry.level_name ? <span className="signal-score-chip">{entry.level_name}</span> : "Not scored"}</td>
                 <td className="signal-comparison-table__number">{entry.points === null ? "None" : `${points(entry.points)} of ${points(entry.max_points)}`}</td>
               </tr>

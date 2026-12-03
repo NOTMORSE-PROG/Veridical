@@ -153,7 +153,7 @@ describe("open findings by severity", () => {
 });
 
 describe("panel score sheets", () => {
-  it("splits the assigned sheets into submitted, in draft and not started", () => {
+  it("splits the assigned sheets into submitted, started and not started", () => {
     const model = panelProgress({ assigned: 3, submitted: 1, drafts: 1 });
     expect(model.segments.map((segment) => [segment.id, segment.value])).toEqual([["submitted", 1], ["draft", 1], ["not_started", 1]]);
     expect(model.spoken).toBe("1 of 3 score sheets submitted");

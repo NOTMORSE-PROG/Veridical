@@ -84,6 +84,18 @@
     fill: var(--color-signal-foundation);
   }
 
+  /* Not final yet: an outline with gaps instead of a solid fill. The outline
+     is drawn a little taller than the rail and thin, so each dash shows
+     whole instead of being half hidden by the rail's edge. */
+  .signal-vis-track--provisional .signal-vis-track__fill {
+    y: var(--signal-space-1);
+    height: calc(100% - 2 * var(--signal-space-1));
+    fill: var(--color-signal-surface);
+    stroke: var(--color-signal-foundation);
+    stroke-width: var(--signal-border-emphasis);
+    stroke-dasharray: var(--signal-space-2) var(--signal-space-1);
+  }
+
   .signal-vis-track__tick {
     stroke: var(--color-signal-ink);
     stroke-width: var(--signal-focus-ring-width);

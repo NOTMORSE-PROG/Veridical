@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../test/renderWithProviders";
@@ -336,6 +336,109 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     expect(screen.queryByText("Ungrouped")).not.toBeInTheDocument();
   });
 
+  it("gives the latest check's row the same counts as the group's sheet bar", async () => {
+    // The comparison was read before two panelists were assigned; the group's
+    // own summary is current, and the row must not contradict the bar above it.
+    const overview = { items: [{ group_id: 1, group_name: "Group Alpha",
+      panelists: [{ panelist_id: 9, display_name: "Prof. Ana Cruz", deactivated_at: null }, { panelist_id: 10, display_name: "Dr. Ben Reyes", deactivated_at: null }],
+      latest_check: { check_run_id: 7, finished_at: "2026-12-03T00:00:00Z", sheets: [{ panelist_id: 10, state: "reopened" }] } }], total: 1, page: 1, page_size: 200 };
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": overview,
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+      "/check-runs": [{ id: 7, status: "done", finished_at: "2026-12-03T00:00:00Z" }],
+      "/check-runs/7/panel": { check_run_id: 7, group_id: 1, group_name: "Group Alpha", disagreement_spread_fraction: 0.25, panelists: [], sections: [] },
+    }).fetcher);
+    renderPanel();
+    expect(await screen.findByRole("group", { name: "Latest check 7: 0 of 2 sheets submitted" })).toBeInTheDocument();
+    const row = screen.getByRole("link", { name: "Open panel comparison for check 7" }).closest("li")!;
+    await waitFor(() => expect(row).toHaveTextContent("0 of 2 sheets submitted, 1 started"));
+  });
+
+  it("says an invite made without a group put the panelist on no panel, and clears that message on another group", async () => {
+    const overview = { items: [
+      { group_id: 1, group_name: "Group Alpha", panelists: [], latest_check: null },
+      { group_id: 2, group_name: "Group Beta", panelists: [], latest_check: null },
+    ], total: 2, page: 1, page_size: 200 };
+    const panelist = { id: 9, email: "cruz@example.edu", display_name: "Prof. Ana Cruz", created_at: "2026-11-28T00:00:00Z", deactivated_at: null, has_password: false, invite_state: "pending", invite_expires_at: "2026-12-01T00:00:00Z" };
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": overview,
+      "/panelists": { items: [], total: 0, page: 1, page_size: 200 },
+      "POST /panelists": [201, { panelist, invite_url: link.url, invite_expires_at: link.expiresAt }],
+    }).fetcher);
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite panelist" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Prof. Ana Cruz" } });
+    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "cruz@example.edu" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite" }));
+    const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Prof. Ana Cruz" });
+    fireEvent.copy(within(linkDialog).getByRole("textbox", { name: "One-time invite link" }));
+    fireEvent.click(within(linkDialog).getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Prof. Ana Cruz was invited. They are not on any group's panel yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button").find((button) => button.textContent?.includes("Group Beta") && button.classList.contains("signal-panel-groups__item"))!);
+    await waitFor(() => expect(screen.queryByText(/Prof\. Ana Cruz was invited/)).not.toBeInTheDocument());
+  });
+
+  it("says why no one new can join the No group bucket, and which earlier panelists can still sign in", async () => {
+    const account = (id: number, name: string, over: Record<string, unknown>) => ({
+      id, email: `p${id}@example.edu`, display_name: name, created_at: "2026-11-28T00:00:00Z", deactivated_at: null,
+      has_password: true, invite_state: "accepted", invite_expires_at: null, ...over,
+    });
+    const bucket = (ids: number[]) => ({ items: [{ group_id: 1, group_name: "Ungrouped",
+      panelists: ids.map((id) => ({ panelist_id: id, display_name: `P${id}`, deactivated_at: null })), latest_check: null }], total: 1, page: 1, page_size: 200 });
+    const accounts = [
+      account(9, "P9", {}),
+      account(10, "P10", { has_password: false, invite_state: "expired", invite_expires_at: "2026-11-30T00:00:00Z" }),
+      account(11, "P11", { deactivated_at: "2026-12-01T00:00:00Z" }),
+    ];
+    vi.stubGlobal("fetch", routeFetch({ "/panel-overview": bucket([9, 10, 11]), "/panelists": { items: accounts, total: 3, page: 1, page_size: 200 } }).fetcher);
+    renderPanel();
+    // An invite not accepted yet and a switched-off account cannot sign in, and are named apart.
+    await waitFor(() => expect(screen.getByText(/no one new can be assigned to them here/)).toHaveTextContent(
+      "The 3 panelists below were assigned earlier. 1 can sign in and open these score sheets until you remove them. "
+      + "1 has not accepted their invite yet, so cannot sign in. 1 is switched off and cannot sign in."));
+    expect(screen.queryByRole("button", { name: /Assign panelist/ })).toBeNull();
+    cleanup();
+
+    vi.stubGlobal("fetch", routeFetch({ "/panel-overview": bucket([10]), "/panelists": { items: accounts, total: 3, page: 1, page_size: 200 } }).fetcher);
+    renderPanel();
+    await waitFor(() => expect(screen.getByText(/no one new can be assigned to them here/)).toHaveTextContent(
+      "The panelist below was assigned earlier. They have not accepted their invite yet, so they cannot sign in or open these score sheets."));
+    cleanup();
+
+    vi.stubGlobal("fetch", routeFetch({ "/panel-overview": bucket([11]), "/panelists": { items: accounts, total: 3, page: 1, page_size: 200 } }).fetcher);
+    renderPanel();
+    await waitFor(() => expect(screen.getByText(/no one new can be assigned to them here/)).toHaveTextContent(
+      "The panelist below was assigned earlier. Their account is switched off, so they cannot sign in or open these score sheets."));
+  });
+
+  it("shows an account that has a password as able to sign in, whatever its latest link says", async () => {
+    const account = (id: number, name: string, over: Record<string, unknown>) => ({
+      id, email: `p${id}@example.edu`, display_name: name, created_at: "2026-11-28T00:00:00Z", deactivated_at: null,
+      has_password: true, invite_state: "accepted", invite_expires_at: null, ...over,
+    });
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": { items: [{ group_id: 1, group_name: "Group Alpha", panelists: [], latest_check: null }], total: 1, page: 1, page_size: 200 },
+      "/panelists": { items: [
+        // Signed up, then a reset link was sent and ran out unused.
+        account(9, "Prof. Ana Cruz", { invite_state: "expired", invite_expires_at: "2026-11-30T00:00:00Z" }),
+        account(10, "Dr. Ben Reyes", { invite_state: "pending", invite_expires_at: "2026-12-09T00:00:00Z" }),
+        account(11, "Dr. Carla Lim", { has_password: false, invite_state: "expired", invite_expires_at: "2026-11-30T00:00:00Z" }),
+        account(12, "Dr. Dan Sy", { deactivated_at: "2026-12-01T00:00:00Z" }),
+      ], total: 4, page: 1, page_size: 200 },
+    }).fetcher);
+    renderPanel();
+    fireEvent.click(await screen.findByRole("tab", { name: /Panelists/ }));
+    const table = await screen.findByRole("table");
+    const inviteCell = (name: string) => within(table).getByRole("rowheader", { name: new RegExp(name) }).closest("tr")!.querySelectorAll("td")[1] as HTMLElement;
+    await waitFor(() => expect(inviteCell("Ana Cruz")).toHaveTextContent("AcceptedCan sign in"));
+    expect(inviteCell("Ana Cruz")).not.toHaveTextContent("Expired");
+    expect(inviteCell("Ben Reyes")).toHaveTextContent(/^AcceptedCan sign in\. A new link works until/);
+    // Only an account that never set a password shows its link as expired.
+    expect(inviteCell("Carla Lim")).toHaveTextContent(/^Expired/);
+    expect(inviteCell("Dan Sy")).toHaveTextContent("DeactivatedSwitched off, cannot sign in");
+  });
+
   it("never offers the bucket of ungrouped manuscripts as a group to invite into", async () => {
     vi.stubGlobal("fetch", routeFetch({
       "/panel-overview": { items: [
@@ -347,7 +450,7 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
     const select = within(await screen.findByRole("dialog", { name: "Invite panelist" })).getByLabelText("Assign to group (optional)");
-    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["No group", "Group Alpha"]);
+    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Do not assign a group yet", "Group Alpha"]);
   });
 
   it("shows the server's email-in-use refusal under the Email field", async () => {

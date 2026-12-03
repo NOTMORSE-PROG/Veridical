@@ -132,6 +132,11 @@ describe("score sheet rules (V-109)", () => {
   });
 });
 
+/** The submit bar keeps what is missing behind one button. */
+function openWhatIsLeft() {
+  fireEvent.click(screen.getByRole("button", { name: /left, show what is left before you can submit/ }));
+}
+
 describe("score sheet screen (V-109, 4.14)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -157,6 +162,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(points).toHaveTextContent("Your points so far: 4 of 12 (including presentation criteria)");
     expect(points).toHaveTextContent("With the suggestion you have not confirmed yet: 7 of 12");
     expect(screen.getByText(/1 of 3 scored\. 1 suggestion is not confirmed yet\. 1 presentation criterion needs your score\./)).toBeInTheDocument();
+    openWhatIsLeft();
     expect(screen.getByRole("button", { name: "1 suggestion is not confirmed yet." })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "1 presentation criterion still needs a score." })).toBeInTheDocument();
   });
@@ -204,7 +210,9 @@ describe("score sheet screen (V-109, 4.14)", () => {
     const picker = screen.getAllByRole("group").find((group) => group.textContent?.startsWith("Your level for criterion 1"))!;
     fireEvent.click(within(picker).getByRole("radio", { name: /Developing/ }));
     expect(screen.getByText("You are changing this from Proficient to Developing. Give a reason, then save it.")).toBeInTheDocument();
+    openWhatIsLeft();
     expect(screen.getByRole("button", { name: /1 changed level needs a reason/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /criteria? left, show what is left/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save change" }));
     expect(await screen.findByText("Give a reason for changing the suggested level.")).toBeInTheDocument();
     expect(requests.some((request) => request.method === "PUT")).toBe(false);
@@ -258,10 +266,141 @@ describe("score sheet screen (V-109, 4.14)", () => {
     renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]) });
     await screen.findAllByText("System sure");
     expect(screen.getByRole("button", { name: "Submit score sheet" })).toBeDisabled();
+    openWhatIsLeft();
     fireEvent.click(screen.getByRole("button", { name: "1 suggestion is not confirmed yet." }));
     expect(document.activeElement?.id).toBe("sheet-row-1");
     expect(scrollIntoView).toHaveBeenCalled();
     scrollIntoView.mockRestore();
+  });
+
+  it("keeps the submit bar to one line and opens what is missing on demand", async () => {
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), entry(2), PRESENTATION]) });
+    await screen.findAllByText("System sure");
+    const bar = document.querySelector(".signal-score-sheet__footer") as HTMLElement;
+    const toggle = within(bar).getByRole("button", { name: "3 criteria left, show what is left before you can submit" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // The list is in the bar's markup but closed, so it takes no room there.
+    expect(within(bar).queryByRole("list", { name: "Before you can submit" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const list = within(bar).getByRole("list", { name: "Before you can submit" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    // Escape closes it and puts focus back on the button that opened it.
+    fireEvent.keyDown(within(list).getAllByRole("button")[0], { key: "Escape" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+    // Choosing a reason closes the list and moves to that row.
+    fireEvent.click(toggle);
+    fireEvent.click(within(bar).getByRole("button", { name: "1 presentation criterion still needs a score." }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement?.id).toBe("sheet-row-3");
+  });
+
+  it("closes the open list when focus leaves the bar or a click lands outside it", async () => {
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), entry(2), PRESENTATION]) });
+    await screen.findAllByText("System sure");
+    const bar = document.querySelector(".signal-score-sheet__footer") as HTMLElement;
+    const toggle = within(bar).getByRole("button", { name: /show what is left/ });
+    // Moving inside the bar keeps it open.
+    fireEvent.click(toggle);
+    const item = within(bar).getAllByRole("button", { name: /not confirmed yet|still needs/ })[0];
+    fireEvent.blur(toggle, { relatedTarget: item });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    // Shift+Tab back up the sheet: focus leaves the bar, so the list closes.
+    const report = screen.getByRole("button", { name: "The instructor's report for this manuscript (read only)" });
+    fireEvent.blur(toggle, { relatedTarget: report });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // A click anywhere outside the bar closes it too.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.pointerDown(document.getElementById("sheet-row-1")!);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // A click inside the bar does not.
+    fireEvent.click(toggle);
+    fireEvent.pointerDown(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  // Every PUT is held open until the test answers it, so choices can be made
+  // while a save is still running.
+  async function renderHeldSaves() {
+    const puts: { body: { level_name: string | null; expected_revision: number }; answer: (response: Response) => void }[] = [];
+    const stubbed = routeFetch({
+      "/panel/check-runs/5/sheet": sheet([PRESENTATION]),
+      "/panel/check-runs/5/report": REPORT, "/panel/check-runs/5/document": VIEWER,
+      "/panel/check-runs/5/comments": { items: [], total: 0, page: 1, page_size: 200 },
+    });
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => (init?.method ?? "GET").toUpperCase() === "PUT"
+      ? new Promise<Response>((resolve) => { puts.push({ body: JSON.parse(String(init?.body)), answer: resolve }); })
+      : stubbed.fetcher(input, init)));
+    renderWithProviders(<ScoreSheetPage />, { route: "/my-sheets/5", path: "/my-sheets/:checkRunId", authInstructorId: 9 });
+    const row = await waitFor(() => {
+      const found = document.getElementById("sheet-row-3");
+      if (!found) throw new Error("sheet not loaded yet");
+      return found;
+    });
+    const radio = (name: string) => within(row).getByRole("radio", { name: new RegExp(name) });
+    const pick = (name: string) => { radio(name).focus(); fireEvent.click(radio(name)); };
+    const savedAs = (level: string, revision: number) => new Response(JSON.stringify(
+      sheet([{ ...PRESENTATION, level_name: level, points: LEVELS.find((item) => item.name === level)!.points, confirmed: true }], { revision })), { status: 200 });
+    return { row, puts, radio, pick, savedAs };
+  }
+
+  it("saves the last level chosen while an earlier save was running, and keeps focus on it", async () => {
+    const { row, puts, radio, pick, savedAs } = await renderHeldSaves();
+    pick("Exemplary");
+    await waitFor(() => expect(puts).toHaveLength(1));
+    // Two quick changes while the first save runs: the radios stay focusable,
+    // and the one the panelist ends on is checked and focused.
+    for (const item of within(row).getAllByRole("radio")) expect(item).not.toBeDisabled();
+    pick("Proficient");
+    pick("Developing");
+    expect(radio("Developing")).toHaveFocus();
+    expect(radio("Developing")).toBeChecked();
+    expect(puts).toHaveLength(1);
+    // The first save ends: only the last choice is sent, on the new revision.
+    puts[0].answer(savedAs("Exemplary", 4));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1].body).toMatchObject({ level_name: "Developing", expected_revision: 4 });
+    expect(radio("Developing")).toBeChecked();
+    puts[1].answer(savedAs("Developing", 5));
+    await waitFor(() => expect(screen.getByText(/^Saved/)).toBeInTheDocument());
+    // At rest the checked radio, the focused one and the saved level agree.
+    expect(radio("Developing")).toBeChecked();
+    expect(radio("Developing")).toHaveFocus();
+    expect(puts).toHaveLength(2);
+  });
+
+  it("names a choice that was dropped because the save before it failed", async () => {
+    const { puts, radio, pick } = await renderHeldSaves();
+    pick("Exemplary");
+    await waitFor(() => expect(puts).toHaveLength(1));
+    pick("Proficient");
+    puts[0].answer(new Response(JSON.stringify({ detail: { code: "server_error", message: "Boom" } }), { status: 500 }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Proficient was not saved because the save before it did not go through. Choose it again.");
+    // Nothing was sent for the dropped choice, and the radio no longer claims it.
+    expect(puts).toHaveLength(1);
+    expect(radio("Proficient")).not.toBeChecked();
+    // Choosing again clears the note and saves.
+    pick("Proficient");
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(screen.queryByText(/was not saved because the save before it/)).not.toBeInTheDocument();
+  });
+
+  it("says in the bar when every row is confirmed", async () => {
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true })]) });
+    const bar = (await screen.findByText("Every row is confirmed")).closest(".signal-score-sheet__footer") as HTMLElement;
+    expect(within(bar).getByRole("button", { name: "Submit score sheet" })).toBeEnabled();
+    expect(within(bar).queryByRole("button", { name: /show what is left/ })).toBeNull();
+  });
+
+  it("keeps the Presentation marker on a presentation row in the submit dialog", async () => {
+    renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true }), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Submit score sheet" }));
+    const levels = within(await screen.findByRole("dialog", { name: "Submit your score sheet?" })).getByRole("table", { name: "The level you are submitting for each criterion" });
+    const presentationRow = within(levels).getByRole("row", { name: /2\. Criterion text 3/ });
+    expect(within(presentationRow).getByText("Presentation")).toBeInTheDocument();
+    expect(within(within(levels).getByRole("row", { name: /1\. Criterion text 1/ })).queryByText("Presentation")).toBeNull();
   });
 
   it("on a 422 from submit says what is missing and moves to the first row the server named", async () => {

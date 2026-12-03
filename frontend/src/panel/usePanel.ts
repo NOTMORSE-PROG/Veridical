@@ -40,8 +40,10 @@ export function groupPanelKey(groupId: number) {
   return ["panel", "group", groupId] as const;
 }
 
+const COMPARISON_PREFIX = ["panel", "comparison"] as const;
+
 export function comparisonKey(checkRunId: number) {
-  return ["panel", "comparison", checkRunId] as const;
+  return [...COMPARISON_PREFIX, checkRunId] as const;
 }
 
 export function sheetKey(checkRunId: number) {
@@ -78,6 +80,9 @@ function useRefreshPanel() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: PANELISTS_KEY });
     void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
+    // A comparison names who is on the panel now, so a changed panel or
+    // account makes every cached comparison out of date.
+    void queryClient.invalidateQueries({ queryKey: COMPARISON_PREFIX });
   };
 }
 

@@ -2,13 +2,13 @@
 // instructor organises groups and their panelists, invites panelists with a
 // one-time link, and follows who has submitted a score sheet. Nothing here
 // shows a panelist's levels: those live on the comparison page.
-import { type FormEvent, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import { GroupEditButton, GroupEditDialog } from "../check/GroupDetailsEdit";
 import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
 import { formatDate } from "../domain/localDate";
-import { groupDisplayName, isNoGroupName, NO_GROUP_LABEL } from "../domain/manuscriptLabel";
+import { groupDisplayName, isNoGroupName } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
@@ -90,6 +90,11 @@ export function PanelPage() {
   // on the page, with a retry, after the dialogs close.
   const [assignFailure, setAssignFailure] = useState<AssignFailure | null>(null);
 
+  // A message is about the group or tab it was made on; moving to another
+  // one clears it, so it is never read as news about the new selection.
+  const selectedGroupParam = params.get("group");
+  useEffect(() => { setStatus(""); }, [selectedGroupParam, tab]);
+
   const groups = useMemo(() => overview.data?.items ?? [], [overview.data]);
   const accounts = useMemo(() => panelists.data?.items ?? [], [panelists.data]);
   const byId = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
@@ -151,7 +156,9 @@ export function PanelPage() {
           onCreated={(out, groupName, failedGroup) => {
             setTask(null);
             setLink(issued(out, false));
-            setStatus(`${out.panelist.display_name} was invited${groupName ? ` and assigned to ${groupName}` : ""}.`);
+            setStatus(groupName
+              ? `${out.panelist.display_name} was invited and assigned to ${groupName}.`
+              : `${out.panelist.display_name} was invited. They are not on any group's panel yet.`);
             if (failedGroup) setAssignFailure({ panelistId: out.panelist.id, name: out.panelist.display_name, ...failedGroup });
           }} />
       )}
@@ -296,7 +303,12 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
         </>}
       >
         {editing && <GroupEditDialog groupId={group.group_id} onClose={() => setEditing(false)} />}
-        {isNoGroup(group) && <p>These manuscripts have no confirmed group, so no panel can be assigned to them. Confirm each manuscript's group under Manuscripts first.</p>}
+        {isNoGroup(group) && (
+          <p>
+            These manuscripts have no confirmed group, so no one new can be assigned to them here. Confirm each manuscript's group under Manuscripts first.
+            {group.panelists.length > 0 && ` ${earlierPanelText(group.panelists.map((member) => byId.get(member.panelist_id)))}`}
+          </p>
+        )}
         <p className="signal-vis-chips">
           {latest
             ? <IconChip icon="check" tone="success">Latest finished check: Check {latest.check_run_id}{latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}</IconChip>
@@ -340,30 +352,56 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
                   { label: SHEET_STATE_WORD.not_started, value: counts.notStarted, series: "c" },
                 ]}
               />
-              <CheckSheetList latestId={latest.check_run_id} checks={checks} pending={checksPending} allInLatest={allIn} panelistCount={group.panelists.length} />
+              <CheckSheetList latestId={latest.check_run_id} checks={checks} pending={checksPending} allInLatest={allIn}
+                latestCounts={{ onPanel: group.panelists.length, submitted: counts.submitted, drafts: counts.started }} />
             </>}
       </Panel>
     </section>
   );
 }
 
+/** Who on the "No group" bucket's old panel can still open its sheets. Only
+ * an account with a password set that is not switched off can sign in. An
+ * invite not accepted yet and a switched-off account are named apart: the
+ * first may still sign in later, the second only after it is reactivated.
+ * Says nothing it cannot know while the accounts are not loaded. */
+function earlierPanelText(accounts: readonly (PanelistOut | undefined)[]): string {
+  const total = accounts.length;
+  const lead = total === 1 ? "The panelist below was assigned earlier." : `The ${total} panelists below were assigned earlier.`;
+  if (accounts.some((account) => account === undefined)) return lead;
+  const switchedOff = accounts.filter((account) => account?.deactivated_at).length;
+  const canSignIn = accounts.filter((account) => account?.has_password && !account.deactivated_at).length;
+  const notAccepted = total - canSignIn - switchedOff;
+  if (canSignIn === total) return `${lead} ${total === 1 ? "They can" : "They can each"} open these score sheets until you remove them.`;
+  if (total === 1) {
+    return switchedOff
+      ? `${lead} Their account is switched off, so they cannot sign in or open these score sheets.`
+      : `${lead} They have not accepted their invite yet, so they cannot sign in or open these score sheets.`;
+  }
+  const parts = [lead];
+  if (canSignIn > 0) parts.push(`${canSignIn} can sign in and open these score sheets until you remove them.`);
+  if (notAccepted > 0) parts.push(`${notAccepted} ${notAccepted === 1 ? "has" : "have"} not accepted their invite yet, so cannot sign in.`);
+  if (switchedOff > 0) parts.push(`${switchedOff} ${switchedOff === 1 ? "is" : "are"} switched off and cannot sign in.`);
+  return parts.join(" ");
+}
+
 /** Every finished check of the group that has score sheets, newest first,
  * with its counts and a way to its comparison. The latest check is listed
  * even before anyone opens a sheet. */
-function CheckSheetList({ latestId, checks, pending, allInLatest, panelistCount }: {
+function CheckSheetList({ latestId, checks, pending, allInLatest, latestCounts }: {
   latestId: number;
   checks: CheckSheetCounts[];
   pending: boolean;
   allInLatest: boolean;
-  // The group's panel now, for a latest check whose sheets were not read.
-  panelistCount: number;
+  // The latest check's counts as the group's own summary gives them. The
+  // latest row reads these, so it always agrees with the bar above it.
+  latestCounts: Pick<CheckSheetCounts, "onPanel" | "submitted" | "drafts">;
 }) {
-  const shown = checks.filter((check) => check.checkRunId === latestId || check.sheets > 0);
-  // The latest check is listed before its sheets are read; until then its
-  // counts are unknown, not zero, so the row says it is loading.
-  const unread = !shown.some((check) => check.checkRunId === latestId);
-  if (unread) {
-    shown.unshift({ checkRunId: latestId, finishedAt: null, onPanel: panelistCount, submitted: 0, drafts: 0, sheets: 0 });
+  const shown = checks
+    .filter((check) => check.checkRunId === latestId || check.sheets > 0)
+    .map((check) => check.checkRunId === latestId ? { ...check, ...latestCounts } : check);
+  if (!shown.some((check) => check.checkRunId === latestId)) {
+    shown.unshift({ checkRunId: latestId, finishedAt: null, sheets: 0, ...latestCounts });
   }
   return (
     <>
@@ -374,9 +412,7 @@ function CheckSheetList({ latestId, checks, pending, allInLatest, panelistCount 
             <span className="signal-panel-checks__name">
               Check {check.checkRunId}{check.checkRunId === latestId ? " (latest)" : ""}{check.finishedAt ? `, ${formatDate(check.finishedAt)}` : ""}
             </span>
-            {unread && pending && check.checkRunId === latestId
-              ? <span role="status">Loading score sheets</span>
-              : <span>{check.submitted} of {check.onPanel} {check.onPanel === 1 ? "sheet" : "sheets"} submitted{check.drafts > 0 ? `, ${check.drafts} started` : ""}</span>}
+            <span>{check.submitted} of {check.onPanel} {check.onPanel === 1 ? "sheet" : "sheets"} submitted{check.drafts > 0 ? `, ${check.drafts} ${SHEET_STATE_WORD.draft.toLowerCase()}` : ""}</span>
             <ActionLink to={`/panel/checks/${check.checkRunId}`} variant={check.checkRunId === latestId && allInLatest ? "primary" : "secondary"}
               aria-label={`Open panel comparison for check ${check.checkRunId}`}>
               Open panel comparison
@@ -573,7 +609,7 @@ function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
           <div className="signal-field">
             <label htmlFor={`${ids}-group`}>Assign to group (optional)</label>
             <select id={`${ids}-group`} className="signal-input" value={groupId} onChange={(event) => setGroupId(event.target.value ? Number(event.target.value) : "")}>
-              <option value="">{NO_GROUP_LABEL}</option>
+              <option value="">Do not assign a group yet</option>
               {/* "No group" is where manuscripts without a group wait; it is not a group to assign. */}
               {groups.filter((item) => !isNoGroup(item)).map((item) => <option key={item.group_id} value={item.group_id}>{item.group_name}</option>)}
             </select>

@@ -103,11 +103,15 @@ function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: Sh
   );
 }
 
-export function SheetRow({ entry, number, editable, pending, busy, onChoose, onKeep, onReasonChange, onSaveChange, onUndo, onOpenEvidence, reasonError }: {
+export function SheetRow({ entry, number, editable, pending, queuedLevel, droppedLevel, busy, onChoose, onKeep, onReasonChange, onSaveChange, onUndo, onOpenEvidence, reasonError }: {
   entry: SheetEntryOut;
   number: number;
   editable: boolean;
   pending?: PendingChange;
+  /** A level chosen but not saved yet: being saved now, or waiting for an earlier save. */
+  queuedLevel?: string;
+  /** A queued level that was never saved because the save before it failed. */
+  droppedLevel?: string;
   busy: boolean;
   onChoose: (level: string) => void;
   onKeep: () => void;
@@ -120,7 +124,7 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
   const ids = useId();
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const state = rowState(entry, pending);
-  const chosen = pending?.level ?? entry.level_name;
+  const chosen = queuedLevel ?? pending?.level ?? entry.level_name;
   const presentation = entry.scope === "presentation";
   const hasSuggestion = hasDecidedSuggestion(entry);
   const unsure = hasUnsureSuggestion(entry);
@@ -160,7 +164,11 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
               const suggested = level.name === entry.ai_level_name;
               return (
                 <label key={level.name} className={checked ? "signal-level-option is-checked" : "signal-level-option"}>
-                  <input type="radio" name={`${ids}-level`} value={level.name} checked={checked} disabled={busy}
+                  {/* Not disabled while a level saves: disabling the focused
+                      radio drops keyboard focus to the page, so every arrow
+                      key would throw the panelist out of the group. A choice
+                      made during a save is held and saved right after it. */}
+                  <input type="radio" name={`${ids}-level`} value={level.name} checked={checked}
                     onChange={() => {
                       onChoose(level.name);
                       // A different level from the suggestion needs its reason next.
@@ -189,7 +197,14 @@ export function SheetRow({ entry, number, editable, pending, busy, onChoose, onK
         <span>{rowStateLine(entry, state, pending)}</span>
       </p>
 
-      {!editable && entry.override_reason && <p><strong>Your reason:</strong> {entry.override_reason}</p>}
+      {editable && droppedLevel && (
+        <p className="signal-sheet-row__state signal-field__error" role="alert">
+          <SignalIcon name="warning" size={16} />
+          <span>{droppedLevel} was not saved because the save before it did not go through. Choose it again.</span>
+        </p>
+      )}
+
+      {!editable && entry.override_reason &&<p><strong>Your reason:</strong> {entry.override_reason}</p>}
 
       {editable && showReason && (
         <div className="signal-field">

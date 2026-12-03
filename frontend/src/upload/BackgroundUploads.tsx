@@ -1,7 +1,7 @@
 // V-090: large manuscripts upload and prepare in the background, so the
 // instructor can keep working instead of waiting on the upload dialog.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
 import { directManuscriptUpload, UploadRefusedError, type UploadStatus } from "../api/directManuscriptUpload";
 import { UPLOAD_REFUSAL_COPY } from "../domain/uploadRefusal";
@@ -13,7 +13,7 @@ import { traySummary } from "./traySummary";
 import { ActionLink } from "../ui/ActionLink";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import type { TitlePageProposal } from "../api/types";
+import type { CheckRun, TitlePageProposal } from "../api/types";
 import { GroupAssignmentFields } from "../check/GroupAssignmentFields";
 import { needsGroup } from "./needsGroup";
 
@@ -321,11 +321,27 @@ function ChooseGroupDialog({ item, onClose, onDone }: { item: BackgroundUpload; 
   </Dialog>;
 }
 
-function UploadTray({ uploads, canRetry, onDismiss, onDismissAll, onRetry, onGroupConfirmed }: {
+/** A ready upload whose check was started somewhere else (from Manuscripts,
+ * or in another tab) reads as started here too, so the tray never keeps
+ * offering to start a check that is already running. The check list is
+ * read only while such an upload is in the tray. */
+function useChecksStartedElsewhere(uploads: readonly BackgroundUpload[]): (item: BackgroundUpload) => BackgroundUpload {
+  const waiting = uploads.some((item) => item.phase === "done" && item.checkRunId === undefined && item.manuscriptId !== undefined);
+  const runs = useQuery({ queryKey: ["check-runs"], queryFn: () => api.get<CheckRun[]>("/check-runs"), enabled: waiting });
+  return (item) => {
+    if (item.phase !== "done" || item.checkRunId !== undefined || item.manuscriptId === undefined || !Array.isArray(runs.data)) return item;
+    const newest = runs.data.filter((run) => run.manuscript_id === item.manuscriptId).sort((a, b) => b.id - a.id)[0];
+    return newest ? { ...item, checkRunId: newest.id, checkStartError: undefined } : item;
+  };
+}
+
+function UploadTray({ uploads: listed, canRetry, onDismiss, onDismissAll, onRetry, onGroupConfirmed }: {
   uploads: BackgroundUpload[]; canRetry: (id: string) => boolean; onDismiss: (id: string) => void;
   onDismissAll: (ids: readonly string[]) => void; onRetry: (id: string) => void;
   onGroupConfirmed: (id: string, label: string | undefined) => void;
 }) {
+  const withStartedChecks = useChecksStartedElsewhere(listed);
+  const uploads = listed.map(withStartedChecks);
   const [choosingGroup, setChoosingGroup] = useState<string | null>(null);
   const choosing = uploads.find((item) => item.id === choosingGroup);
   const listId = useId();

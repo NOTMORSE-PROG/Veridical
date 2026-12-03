@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithUploadProviders } from "../test/renderWithUploadProviders";
 import { BackgroundUploadsProvider, useBackgroundUploads } from "./BackgroundUploads";
@@ -14,6 +15,12 @@ const SUMMARY = {
 function Starter() {
   const background = useBackgroundUploads();
   return <input type="file" aria-label="Manuscript" onChange={event => { const file = event.currentTarget.files?.[0]; if (file) background?.start(file); }} />;
+}
+
+/** Stands in for another screen that started a check and refreshed the list. */
+function CheckListRefresh() {
+  const queryClient = useQueryClient();
+  return <button type="button" onClick={() => { void queryClient.invalidateQueries({ queryKey: ["check-runs"] }); }}>Refresh check list</button>;
 }
 
 function choose(name = "large-thesis.pdf") {
@@ -47,6 +54,26 @@ describe("background uploads", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close uploads and clear 1 finished upload" }));
     expect(screen.queryByRole("complementary", { name: "Uploads in progress" })).not.toBeInTheDocument();
     window.localStorage.clear();
+  });
+
+  it("stops offering to start a check once one was started for that manuscript elsewhere", async () => {
+    let started = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (/\/check-runs(\?|$)/.test(url)) {
+        return new Response(JSON.stringify(started ? [{ id: 77, manuscript_id: 42, status: "queued" }] : []), { status: 200 });
+      }
+      return new Response(JSON.stringify(SUMMARY), { status: 200 });
+    }));
+    await renderWithUploadProviders(<BackgroundUploadsProvider><Starter /><CheckListRefresh /></BackgroundUploadsProvider>);
+    choose();
+    expect(await screen.findByRole("link", { name: "Start a check" })).toBeInTheDocument();
+    // The check is started from Manuscripts, which refreshes the check list.
+    started = true;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh check list" }));
+    expect(await screen.findByRole("link", { name: "Open the check" })).toHaveAttribute("href", "/checks/77");
+    expect(screen.queryByRole("link", { name: "Start a check" })).not.toBeInTheDocument();
+    expect(screen.getByText("Ready. The check has started.")).toBeInTheDocument();
   });
 
   it("takes an upload out of the tray once its check is started from it", async () => {

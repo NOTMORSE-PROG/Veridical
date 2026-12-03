@@ -25,9 +25,19 @@ interface InviteLook {
 }
 
 /** The account's invite state as the instructor reads it. A switched-off
- * account outranks its link: it cannot sign in whatever the link says. */
+ * account outranks its link: it cannot sign in whatever the link says. An
+ * account with a password can sign in whatever happened to a later link
+ * (a new link sent for a forgotten password, say), so an expired or revoked
+ * link only shows for someone who never set one. */
 export function inviteLook(panelist: PanelistOut): InviteLook {
-  if (panelist.deactivated_at) return { tone: "neutral", icon: "minus", word: "Deactivated", detail: "Cannot sign in" };
+  if (panelist.deactivated_at) return { tone: "neutral", icon: "minus", word: "Deactivated", detail: "Switched off, cannot sign in" };
+  if (panelist.has_password) {
+    const openLink = panelist.invite_state === "pending" && panelist.invite_expires_at;
+    return {
+      tone: "success", icon: "check-circle", word: "Accepted",
+      detail: openLink ? `Can sign in. A new link works until ${formatDate(openLink)}` : "Can sign in",
+    };
+  }
   switch (panelist.invite_state) {
     case "pending":
       return {
