@@ -2372,6 +2372,7 @@ export interface PanelistSectionOut {
   is_current: boolean;
   needs_review: boolean;
   achieved_points?: number | null;
+  rating_basis?: RatingBasis | null;
   rating_basis_label?: string | null;
   meets_pass_mark?: boolean | null;
   n_decided?: number | null;

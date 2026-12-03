@@ -292,6 +292,7 @@
   --signal-comparison-row-gap: var(--signal-space-3);
   --signal-comparison-marker-size: var(--signal-review-marker-size);
   --signal-comparison-page-gap: var(--signal-space-2);
+  --signal-comparison-criterion-width: 19rem;
   --signal-review-selected-ring-width: var(--signal-focus-ring-width);
   --signal-review-detail-measure: 42rem;
   /* Adviser check panel: pair cards, count tiles, labelled fact rows. */

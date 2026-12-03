@@ -33,6 +33,26 @@ describe("panelist home (V-109, 4.13)", () => {
     expect(await screen.findByText("No submitted score sheets")).toBeInTheDocument();
   });
 
+  it("opens on Submitted when nothing is left to score, and points there from an empty To score tab", async () => {
+    const done = { ...HOME, items: [{ ...HOME.items[0], checks: [{ ...HOME.items[0].checks[0], sheet_state: "submitted" }] }], to_score: 0, submitted: 1 };
+    vi.stubGlobal("fetch", routeFetch({ "/panel/home": done }).fetcher);
+    renderWithProviders(<PanelistHomePage />, { route: "/my-sheets" });
+    expect(await screen.findByRole("link", { name: "View sheet, Group Alpha, check 12" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Submitted/ })).toHaveAttribute("aria-selected", "true");
+    // Choosing To score on purpose stays there, with a way back to the sheets.
+    fireEvent.click(screen.getByRole("tab", { name: /To score/ }));
+    expect(await screen.findByText("Everything is scored")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show submitted sheets (1)" }));
+    expect(await screen.findByRole("link", { name: "View sheet, Group Alpha, check 12" })).toBeInTheDocument();
+  });
+
+  it("shows the bucket of ungrouped manuscripts as No group", async () => {
+    vi.stubGlobal("fetch", routeFetch({ "/panel/home": { ...HOME, items: [{ ...HOME.items[0], group_name: "Ungrouped" }] } }).fetcher);
+    renderWithProviders(<PanelistHomePage />, { route: "/my-sheets" });
+    expect(await screen.findByText("No group")).toBeInTheDocument();
+    expect(screen.queryByText("Ungrouped")).not.toBeInTheDocument();
+  });
+
   it("explains an empty home without offering anything to do", async () => {
     vi.stubGlobal("fetch", routeFetch({ "/panel/home": { items: [], total: 0, page: 1, page_size: 200, to_score: 0, submitted: 0 } }).fetcher);
     renderWithProviders(<PanelistHomePage />, { route: "/my-sheets" });

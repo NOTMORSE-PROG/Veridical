@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ComparisonPanelistOut, ComparisonSectionOut, SheetState } from "../api/types";
 import { passBars } from "./comparisonView";
-import { groupSheetCounts, ratingOutOf100, rowChip, sheetCountParts, sheetProgressParts } from "./panelVisuals";
+import { groupSheetCounts, orderGroups, passPosition, ratingOutOf100, rowChip, sheetCountParts, sheetProgressParts } from "./panelVisuals";
 import type { RowState, SheetProgress } from "./sheetLogic";
 
 function progress(patch: Partial<SheetProgress>): SheetProgress {
@@ -102,5 +102,35 @@ describe("comparison pass mark bars", () => {
 
   it("writes no percent sign anywhere", () => {
     for (const bar of passBars(section(), columns)) expect(bar.text).not.toContain("%");
+  });
+});
+
+describe("where a total sits against the pass mark", () => {
+  it("says above, at or below, with a total exactly on the mark read as at", () => {
+    expect(passPosition(9, 75, 12)).toBe("at");
+    expect(passPosition(10, 75, 12)).toBe("above");
+    expect(passPosition(7.5, 75, 12)).toBe("below");
+    // 6.4 of 8 is 80 out of 100 exactly, whatever the floating point says.
+    expect(passPosition(6.4, 80, 8)).toBe("at");
+    expect(passPosition(3, 75, 0)).toBeNull();
+  });
+});
+
+describe("group order on the Panel page", () => {
+  const member = (id: number) => ({ panelist_id: id, display_name: `P${id}`, deactivated_at: null });
+  it("puts sheets still out first, then groups with panelists, then older sheets only, keeping the server's order within each", () => {
+    const empty = { group_id: 1, group_name: "A", panelists: [], latest_check: null };
+    const allIn = { group_id: 2, group_name: "B", panelists: [member(1)], latest_check: { check_run_id: 9, finished_at: null, sheets: [{ panelist_id: 1, state: "submitted" as const }] } };
+    const waiting = { group_id: 3, group_name: "C", panelists: [member(2)], latest_check: { check_run_id: 8, finished_at: null, sheets: [] } };
+    const olderOnly = { group_id: 4, group_name: "D", panelists: [], latest_check: null };
+    const empty2 = { group_id: 5, group_name: "E", panelists: [], latest_check: null };
+    const ordered = orderGroups([empty, allIn, waiting, olderOnly, empty2], (group) => (group.group_id === 4 ? 2 : 0));
+    expect(ordered.map((group) => group.group_id)).toEqual([3, 2, 4, 1, 5]);
+  });
+
+  it("always puts the No group bucket last, even with sheets still out", () => {
+    const noGroup = { group_id: 7, group_name: "Ungrouped", panelists: [member(3)], latest_check: { check_run_id: 5, finished_at: null, sheets: [] } };
+    const empty = { group_id: 1, group_name: "A", panelists: [], latest_check: null };
+    expect(orderGroups([noGroup, empty], () => 0).map((group) => group.group_id)).toEqual([1, 7]);
   });
 });

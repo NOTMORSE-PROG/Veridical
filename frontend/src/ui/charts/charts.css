@@ -401,7 +401,9 @@
   /* One equal column per level, with no gap so the axis reads as one line. */
   .signal-chart-dotstrip__scale {
     display: grid;
-    grid-auto-columns: minmax(0, 1fr);
+    /* A column is never narrower than its longest word, so a level's name
+       wraps between words and is never cut in the middle of one. */
+    grid-auto-columns: minmax(min-content, 1fr);
     grid-auto-flow: column;
     margin: 0;
     padding: 0;
@@ -476,7 +478,8 @@
   .signal-chart-dotstrip__level-name {
     color: var(--color-signal-ink-secondary);
     text-align: center;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
+    hyphens: manual;
   }
 
   /* View as table --------------------------------------------------------- */

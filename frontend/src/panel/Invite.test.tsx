@@ -187,6 +187,19 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     Object.defineProperty(document, "execCommand", { value: undefined, configurable: true });
   });
 
+  it("shows the link shortened so it reads as a link, and the whole link on request", () => {
+    render(<InviteLinkDialog link={link} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog");
+    // The site and path stay readable; only the token's middle is elided.
+    expect(within(dialog).getByText(`http://localhost:5173/invite/${TOKEN.slice(0, 6)}…${TOKEN.slice(-6)}`)).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: "Copy link" })[0]).toHaveFocus();
+    const field = screen.getByRole("textbox", { name: "One-time invite link" });
+    expect(field).toHaveClass("signal-visually-hidden");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show the whole link" }));
+    expect(field).not.toHaveClass("signal-visually-hidden");
+    expect(field).toHaveValue(link.url);
+  });
+
   it("moves focus to the closing choice when the warning replaces Done", () => {
     render(<InviteLinkDialog link={link} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -293,11 +306,34 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     expect(screen.queryByRole("link", { name: "Open panel comparison for check 1" })).not.toBeInTheDocument();
     // The group's card: who is on the panel, the latest check's sheets as a
     // split with its counts in words, and that earlier checks have sheets.
-    const card = screen.getByText("Sheets on 1 earlier check").closest("button") as HTMLElement;
+    const card = screen.getByText("1 earlier check also has score sheets").closest("button") as HTMLElement;
     expect(card).toHaveAttribute("aria-current", "true");
-    expect(within(card).getByText("Sheets on 1 earlier check")).toBeInTheDocument();
+    expect(within(card).getByText("1 earlier check also has score sheets")).toBeInTheDocument();
     expect(within(card).getByText("1 panelist")).toBeInTheDocument();
     expect(card).toHaveTextContent(/0 submitted.*0 started.*1 not started/);
+  });
+
+  it("lists the ungrouped bucket last as No group, and names it for what it holds on the Panelists tab", async () => {
+    const panelist = { id: 9, email: "cruz@example.edu", display_name: "Prof. Ana Cruz", created_at: "2026-11-28T00:00:00Z", deactivated_at: null, has_password: true, invite_state: "accepted", invite_expires_at: null };
+    vi.stubGlobal("fetch", routeFetch({
+      "/panel-overview": { items: [
+        { group_id: 2, group_name: "Group Alpha", panelists: [], latest_check: null },
+        { group_id: 1, group_name: "Ungrouped", panelists: [{ panelist_id: 9, display_name: "Prof. Ana Cruz", deactivated_at: null }],
+          latest_check: { check_run_id: 3, finished_at: "2026-11-28T00:00:00Z", sheets: [{ panelist_id: 9, state: "draft" }] } },
+      ], total: 2, page: 1, page_size: 200 },
+      "/panelists": { items: [panelist], total: 1, page: 1, page_size: 200 },
+    }).fetcher);
+    renderPanel();
+    // The bucket is not a group a panel scores, so it comes last even with a sheet still out.
+    expect(await screen.findByRole("heading", { level: 2, name: "Group Alpha" })).toBeInTheDocument();
+    const cards = screen.getAllByRole("button").filter((button) => button.classList.contains("signal-panel-groups__item"));
+    expect(cards.map((card) => card.querySelector(".signal-panel-groups__name")?.textContent)).toEqual(["Group Alpha", "No group"]);
+    expect(cards[0]).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("tab", { name: /Panelists/ }));
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("Manuscripts not yet in a group")).toBeInTheDocument();
+    expect(within(table).queryByText("No group")).toBeNull();
+    expect(screen.queryByText("Ungrouped")).not.toBeInTheDocument();
   });
 
   it("never offers the bucket of ungrouped manuscripts as a group to invite into", async () => {
@@ -311,7 +347,7 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Invite panelist" }));
     const select = within(await screen.findByRole("dialog", { name: "Invite panelist" })).getByLabelText("Assign to group (optional)");
-    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["No group yet", "Group Alpha"]);
+    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["No group", "Group Alpha"]);
   });
 
   it("shows the server's email-in-use refusal under the Email field", async () => {

@@ -3,6 +3,7 @@
 // section's points on the scale of 100 beside its pass mark. Counts only;
 // nothing here reads another panelist's levels.
 import type { OverviewGroupOut, SheetState } from "../api/types";
+import { isNoGroupName } from "../domain/manuscriptLabel";
 import type { SetupIconName, SplitPart } from "../ui/SetupVisuals";
 import type { StatusChipTone } from "../ui/StatusChip";
 import { SHEET_STATE_WORD } from "./panelWords";
@@ -78,4 +79,44 @@ export function rowChip(state: RowState): { icon: SetupIconName; tone: StatusChi
 export function ratingOutOf100(points: number, maxPoints: number): number {
   if (!(maxPoints > 0) || !Number.isFinite(points)) return 0;
   return Math.min(100, Math.max(0, (points / maxPoints) * 100));
+}
+
+export type PassPosition = "above" | "at" | "below";
+
+/** Where a points total sits against a pass mark that is out of 100 of the
+ * section's points. Compared as points x 100 against pass mark x maximum so
+ * no rounding moves a total that sits exactly on the mark. Null when the
+ * section has no points to earn. */
+export function passPosition(points: number, passMark: number, maxPoints: number): PassPosition | null {
+  if (!(maxPoints > 0) || !Number.isFinite(points)) return null;
+  const difference = points * 100 - passMark * maxPoints;
+  if (Math.abs(difference) < 1e-9) return "at";
+  return difference > 0 ? "above" : "below";
+}
+
+export const PASS_POSITION_LOOK: Record<PassPosition, { icon: SetupIconName; word: string }> = {
+  above: { icon: "arrow-up", word: "above the pass mark" },
+  at: { icon: "check", word: "at the pass mark" },
+  below: { icon: "arrow-down", word: "below the pass mark" },
+};
+
+/** Groups in the order the instructor works them: sheets still out on the
+ * latest check first, then groups with panelists, then groups that only
+ * have sheets on older checks, then the rest. The "No group" bucket always
+ * comes last, whatever it holds, because it is not a group a panel scores.
+ * The order within each kind is the server's. */
+export function orderGroups<T extends Pick<OverviewGroupOut, "group_id" | "group_name" | "panelists" | "latest_check">>(
+  groups: readonly T[], olderChecksWithSheets: (group: T) => number,
+): T[] {
+  const rank = (group: T) => {
+    if (isNoGroupName(group.group_name)) return 4;
+    const counts = groupSheetCounts(group);
+    if (group.latest_check && counts.started + counts.notStarted > 0) return 0;
+    if (group.panelists.length > 0) return 1;
+    if (olderChecksWithSheets(group) > 0) return 2;
+    return 3;
+  };
+  return groups.map((group, index) => ({ group, index, rank: rank(group) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((item) => item.group);
 }

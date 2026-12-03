@@ -137,6 +137,12 @@ function criterionAnchorRegion(anchor: string | null): FlagRegionOut | null {
   return null;
 }
 
+/** The comment author a link asked for (?author=<account id>), if it is one. */
+function commentAuthorParam(value: string | null): number | undefined {
+  const id = Number(value);
+  return value && Number.isInteger(id) && id > 0 ? id : undefined;
+}
+
 function parseFilter(value: string | null): ReviewFilter {
   return value === "resolved" || value === "all" ? value : "open";
 }
@@ -1308,7 +1314,7 @@ export function SignalDocumentViewerPage() {
                   </nav>}
                 </div>
                 <div className="signal-workspace-tabpanel" {...(commentsOpen ? tabPanelProps(WORKSPACE_TABS_ID, "comments") : step ? tabPanelProps(WORKSPACE_TABS_ID, step) : {})}>
-                {commentsOpen ? <CommentsRail workspace={commentWorkspace} /> : <>
+                {commentsOpen ? <CommentsRail workspace={commentWorkspace} initialAuthorId={commentAuthorParam(searchParams.get("author"))} /> : <>
                 {!isExploring && !isDecision && !selectedFinding && <div className="signal-document-module-overview">
                   <IntegrityModuleNavigation selected={selectedModule} controls="workspace-module-records" modules={reportQuery.data?.integrity_modules}
                     stateLabels={originalityCoverageNote(reportQuery.data) ? { originality_reuse: originalityCoverageNote(reportQuery.data)!.tag } : undefined}

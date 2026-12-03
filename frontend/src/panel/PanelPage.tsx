@@ -8,7 +8,7 @@ import { ApiError } from "../api/client";
 import { GroupEditButton, GroupEditDialog } from "../check/GroupDetailsEdit";
 import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
 import { formatDate } from "../domain/localDate";
-import { isNoGroupName, NO_GROUP_LABEL } from "../domain/manuscriptLabel";
+import { groupDisplayName, isNoGroupName, NO_GROUP_LABEL } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
@@ -25,8 +25,8 @@ import { tabPanelProps } from "../ui/tabIds";
 import { InviteLinkDialog, type IssuedLink } from "./InviteLinkDialog";
 import { EmailText } from "./EmailText";
 import { InviteChip } from "./InviteChip";
-import { inviteLinkForThisSite, inviteLook, plural, SHEET_STATE_WORD, sheetStateLine, uniqueInitials } from "./panelWords";
-import { groupSheetCounts, SHEET_STATE_LOOK, sheetCountParts } from "./panelVisuals";
+import { inviteLinkForThisSite, inviteLook, PANEL_NO_GROUP_MEMBER, plural, SHEET_STATE_WORD, sheetStateLine, uniqueInitials } from "./panelWords";
+import { groupSheetCounts, orderGroups, SHEET_STATE_LOOK, sheetCountParts } from "./panelVisuals";
 import { Disclosure } from "../ui/Disclosure";
 import { Avatar, AvatarRow, IconChip, SetupIcon, SplitBar } from "../ui/SetupVisuals";
 import {
@@ -49,6 +49,20 @@ type Task =
  * so its sheets stay visible, but never offered as a group to choose. */
 function isNoGroup(group: OverviewGroupOut): boolean {
   return isNoGroupName(group.group_name);
+}
+
+/** The groups a panelist sits on. The "No group" bucket is named for what it
+ * holds, in hint style, so it cannot be read as a group that holds a panel. */
+function PanelistGroups({ groups }: { groups: readonly OverviewGroupOut[] }) {
+  const named = groups.filter((group) => !isNoGroup(group)).map((group) => group.group_name);
+  const bucket = groups.some(isNoGroup);
+  if (!named.length && !bucket) return <>None</>;
+  return (
+    <>
+      {named.join(", ")}
+      {bucket && <span className={named.length ? "signal-panel-table__detail" : "signal-field-hint"}>{PANEL_NO_GROUP_MEMBER}</span>}
+    </>
+  );
 }
 
 function issued(out: PanelistInviteOut, reissued: boolean): IssuedLink {
@@ -198,11 +212,17 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
       </Panel>
     );
   }
+  // Earlier finished checks of the group that have score sheets, besides the latest.
+  const earlierWithSheets = (group: OverviewGroupOut) => (checks.byGroup.get(group.group_id) ?? [])
+    .filter((check) => check.checkRunId !== group.latest_check?.check_run_id && check.sheets > 0).length;
+  // Groups with sheets still out or panelists come first, so the page never
+  // opens on an empty group while another one has work waiting.
+  const ordered = orderGroups(groups, earlierWithSheets);
   const filtered = query.trim()
-    ? groups.filter((group) => group.group_name.toLowerCase().includes(query.trim().toLowerCase()))
-    : groups;
+    ? ordered.filter((group) => groupDisplayName(group.group_name).toLowerCase().includes(query.trim().toLowerCase()))
+    : ordered;
   const requested = Number(params.get("group"));
-  const selected = groups.find((group) => group.group_id === requested) ?? filtered[0] ?? groups[0];
+  const selected = groups.find((group) => group.group_id === requested) ?? filtered[0] ?? ordered[0];
 
   function select(groupId: number) {
     const next = new URLSearchParams(params);
@@ -223,14 +243,13 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
           <ul className="signal-panel-groups__items">
             {filtered.map((group) => {
               const counts = groupSheetCounts(group);
-              const earlierWithSheets = (checks.byGroup.get(group.group_id) ?? [])
-                .filter((check) => check.checkRunId !== group.latest_check?.check_run_id && check.sheets > 0).length;
+              const earlier = earlierWithSheets(group);
               const current = group.group_id === selected.group_id;
               const initials = uniqueInitials(group.panelists.map((member) => member.display_name));
               return (
                 <li key={group.group_id}>
                   <button type="button" className="signal-panel-groups__item signal-vis-group-card" aria-current={current ? "true" : undefined} onClick={() => select(group.group_id)}>
-                    <span className="signal-panel-groups__name">{isNoGroup(group) ? NO_GROUP_LABEL : group.group_name}</span>
+                    <span className="signal-panel-groups__name">{groupDisplayName(group.group_name)}</span>
                     {group.panelists.length === 0
                       ? <IconChip icon="person-off">No panelists yet</IconChip>
                       : <AvatarRow people={group.panelists.map((member, index) => ({ key: member.panelist_id, initials: initials[index] }))}
@@ -238,7 +257,7 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
                     {group.latest_check && group.panelists.length > 0 && (
                       <SplitBar parts={sheetCountParts(counts)} label={`Latest check: ${counts.submitted} of ${group.panelists.length} sheets submitted`} />
                     )}
-                    {earlierWithSheets > 0 && <span className="signal-vis-plain">Sheets on {plural(earlierWithSheets, "earlier check", "earlier checks")}</span>}
+                    {earlier > 0 && <span className="signal-vis-plain">{plural(earlier, "earlier check", "earlier checks")} also {earlier === 1 ? "has" : "have"} score sheets</span>}
                   </button>
                 </li>
               );
@@ -268,7 +287,7 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
   return (
     <section className="signal-panel-groups__detail signal-section-flow" aria-labelledby={`group-${group.group_id}-title`}>
       <Panel
-        title={isNoGroup(group) ? NO_GROUP_LABEL : group.group_name}
+        title={groupDisplayName(group.group_name)}
         headingId={`group-${group.group_id}-title`}
         headingLevel={2}
         actions={isNoGroup(group) ? undefined : <>
@@ -299,7 +318,7 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
                   {latest
                     ? <IconChip icon={look.icon} tone={look.tone}>{sheetStateLine(state)}</IconChip>
                     : <IconChip icon="clock">Sheet: opens after the check finishes</IconChip>}
-                  <Button variant="quiet" aria-label={`Remove ${member.display_name} from ${group.group_name}`}
+                  <Button variant="quiet" aria-label={`Remove ${member.display_name} from ${groupDisplayName(group.group_name)}`}
                     onClick={() => onTask({ kind: "remove", group, panelistId: member.panelist_id, name: member.display_name, state })}>
                     <SetupIcon name="person-off" />Remove
                   </Button>
@@ -426,7 +445,7 @@ function PanelistsTab({ panelists, groups, onTask }: {
                     <InviteChip panelist={panelist} />
                     {look.detail && <span className="signal-panel-table__detail">{look.detail}</span>}
                   </td>
-                  <td>{memberOf.length ? memberOf.map((group) => group.group_name).join(", ") : "None"}</td>
+                  <td><PanelistGroups groups={memberOf} /></td>
                   <td>
                     <div className="signal-control-cluster signal-panel-row-actions">
                       {panelist.deactivated_at ? (
@@ -554,8 +573,8 @@ function InviteDialog({ groups, initialGroupId, onClose, onCreated }: {
           <div className="signal-field">
             <label htmlFor={`${ids}-group`}>Assign to group (optional)</label>
             <select id={`${ids}-group`} className="signal-input" value={groupId} onChange={(event) => setGroupId(event.target.value ? Number(event.target.value) : "")}>
-              <option value="">No group yet</option>
-              {/* "Ungrouped" is where manuscripts without a group wait; it is not a group to assign. */}
+              <option value="">{NO_GROUP_LABEL}</option>
+              {/* "No group" is where manuscripts without a group wait; it is not a group to assign. */}
               {groups.filter((item) => !isNoGroup(item)).map((item) => <option key={item.group_id} value={item.group_id}>{item.group_name}</option>)}
             </select>
           </div>
@@ -692,13 +711,13 @@ function RemoveDialog({ group, panelistId, name, state, onClose, onDone }: {
       actions={<>
         <Button variant="secondary" onClick={onClose} disabled={assign.isPending}>Keep panelist</Button>
         <Button variant="danger" busy={assign.isPending}
-          onClick={() => assign.mutate(remaining, { onSuccess: () => onDone(`${name} was removed from ${group.group_name}.`) })}>
+          onClick={() => assign.mutate(remaining, { onSuccess: () => onDone(`${name} was removed from ${groupDisplayName(group.group_name)}.`) })}>
           Remove panelist
         </Button>
       </>}
     >
       {assign.error && <Alert title={errorMessage(assign.error) ?? ""} tone="error" role="alert" />}
-      <p>Remove {name} from {group.group_name}?{state !== "not_started" ? " Their score sheet is kept in the record." : ""}</p>
+      <p>Remove {name} from {groupDisplayName(group.group_name)}?{state !== "not_started" ? " Their score sheet is kept in the record." : ""}</p>
       <p>They can no longer open this group's score sheets. Assigning them again lets them carry on.</p>
     </Dialog>
   );

@@ -6,7 +6,7 @@ import { apiError, routeFetch } from "../test/routeFetch";
 import { ScoreSheetPage } from "./ScoreSheetPage";
 
 vi.mock("../document/PdfPane", () => ({ PdfPane: () => <div>PDF source</div> }));
-import { blockingReason, blockingReasons, confirmedPoints, progressSentence, rowState, sheetProgress, submitSummary } from "./sheetLogic";
+import { blockingReason, blockingReasons, confirmedPoints, progressSentence, rowState, sheetProgress, submitSummary, submitSummaryLines } from "./sheetLogic";
 
 const LEVELS = [
   { level: 4, name: "Exemplary", descriptor: "Complete.", points: 4 },
@@ -94,7 +94,7 @@ describe("score sheet rules (V-109)", () => {
     expect(sheetProgress(done, new Map())).toMatchObject({ total: 2, scored: 2, acceptable: 0 });
     const chosenRow = entry(5, { ai_level_name: null, ai_points: null, ai_snapshot: null, level_name: "Beginning", points: 1, confirmed: true });
     expect(submitSummary(sheet([entry(1, { confirmed: true }), entry(2, { level_name: "Exemplary", confirmed: true }), chosenRow])))
-      .toEqual({ accepted: 1, changed: 1, unsure: 0, chosen: 1, presentation: 0 });
+      .toEqual({ accepted: 1, acceptedUnsure: 0, changed: 1, chosen: 1, presentation: 0 });
   });
 
   it("counts as the panelist's points only rows they confirmed", () => {
@@ -115,8 +115,20 @@ describe("score sheet rules (V-109)", () => {
     expect(rowState({ ...unsure, level_name: "Proficient", confirmed: true })).toBe("used");
     expect(rowState({ ...unsure, level_name: "Exemplary", confirmed: true })).toBe("scored");
     const done = sheet([{ ...unsure, level_name: "Exemplary", points: 4, confirmed: true }]);
-    // Counted as chosen where the system was not sure, never as "no suggestion".
-    expect(submitSummary(done)).toMatchObject({ accepted: 0, changed: 0, unsure: 1, chosen: 0 });
+    // A different level from an unsure suggestion is a level chosen instead of it, never "no suggestion".
+    expect(submitSummary(done)).toMatchObject({ accepted: 0, acceptedUnsure: 0, changed: 1, chosen: 0 });
+  });
+
+  it("counts an unsure suggestion the panelist used as accepted, and says it was unsure", () => {
+    // Two "Use this suggestion" clicks on unsure rows and one different level.
+    const unsure = (id: number) => entry(id, { ai_confidence: "unsure", ai_level_name: "Developing", ai_points: 2, level_name: "Developing", points: 2, confirmed: true });
+    const counts = submitSummary(sheet([unsure(1), unsure(2), { ...unsure(4), level_name: "Exemplary", points: 4 }]));
+    expect(counts).toEqual({ accepted: 2, acceptedUnsure: 2, changed: 1, chosen: 0, presentation: 0 });
+    expect(submitSummaryLines(counts)).toEqual(["2 suggestions accepted (2 where the system was not sure)", "1 level you chose instead of the suggestion"]);
+    expect(submitSummaryLines({ accepted: 1, acceptedUnsure: 1, changed: 0, chosen: 1, presentation: 2 })).toEqual([
+      "1 suggestion accepted (the system was not sure)", "0 levels you chose instead of the suggestion",
+      "1 level you chose where there was no suggestion", "2 presentation criteria scored",
+    ]);
   });
 });
 
@@ -126,21 +138,21 @@ describe("score sheet screen (V-109, 4.14)", () => {
   it("labels the suggestion as a suggestion and asks before accepting every remaining one", async () => {
     const after = sheet([entry(1, { confirmed: true }), entry(2, { confirmed: true }), PRESENTATION], { revision: 4 });
     const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), entry(2), PRESENTATION]), "POST /panel/check-runs/5/sheet/accept-all": after });
-    expect(await screen.findAllByText("Not a decision")).toHaveLength(2);
-    expect(screen.getAllByText("Suggested level. Not confirmed by you yet.")).toHaveLength(2);
+    expect(await screen.findAllByText("System sure")).toHaveLength(2);
+    expect(screen.getAllByText("To confirm: the suggested level is filled in, but not confirmed by you yet.")).toHaveLength(2);
     expect(screen.getByText("Score this from the defense. No suggestion is given.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Accept 2 remaining suggestions" }));
     const confirm = screen.getByRole("group", { name: "Accept the remaining suggestions" });
     expect(within(confirm).getByText(/Keep the suggested level for 2 paper criteria you have not reviewed yet/)).toBeInTheDocument();
     expect(requests.some((request) => request.path.endsWith("/accept-all"))).toBe(false);
     fireEvent.click(within(confirm).getByRole("button", { name: "Accept 2 suggestions" }));
-    await waitFor(() => expect(screen.getAllByText("You kept the suggested level.")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText("Confirmed: you kept the suggested level.")).toHaveLength(2));
     expect(requests.find((request) => request.path.endsWith("/accept-all"))?.body).toEqual({ expected_revision: 3 });
   });
 
   it("shows the panelist's own points apart from a total that includes unconfirmed suggestions", async () => {
     renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), entry(2, { confirmed: true, level_name: "Exemplary", points: 4 }), PRESENTATION]) });
-    await screen.findAllByText("Not a decision");
+    await screen.findAllByText("System sure");
     const points = document.querySelector(".signal-score-sheet__points")!;
     expect(points).toHaveTextContent("Your points so far: 4 of 12 (including presentation criteria)");
     expect(points).toHaveTextContent("With the suggestion you have not confirmed yet: 7 of 12");
@@ -149,19 +161,46 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(screen.getByRole("button", { name: "1 presentation criterion still needs a score." })).toBeInTheDocument();
   });
 
+  it("names unconfirmed report points as such and gives them no pass-mark position", async () => {
+    renderSheet({
+      "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true })], { status: "submitted", editable: false, submitted_at: "2026-11-28T08:00:00Z" }),
+      "/panel/check-runs/5/report": { ...REPORT, withheld_until_submitted: false, report: { ...REPORT.report, rubric_sections: [{
+        ...REPORT.report.rubric_sections[0], achieved_points: 7, max_points: 8, rating_basis: "automatic", meets_pass_mark: null,
+        rating_basis_label: "Suggested points from automatic grades, not yet confirmed by the instructor",
+      }] } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "The instructor's report for this manuscript (read only)" }));
+    const report = (await screen.findByRole("heading", { name: "Capstone Manuscript Format", level: 4 })).closest("section") as HTMLElement;
+    expect(within(report).getByText("Instructor's report, not yet confirmed")).toBeInTheDocument();
+    expect(within(report).getByText("Report: 7 of 8 points, not yet confirmed")).toBeInTheDocument();
+    expect(report).not.toHaveTextContent(/Report: 7 of 8 points, (above|below|at) the pass mark/);
+    // The sheet's own points still say where they sit.
+    expect(within(report).getByText("You: 3 of 4 points, at the pass mark")).toBeInTheDocument();
+  });
+
   it("labels the report's points as paper only once recorded grades show", async () => {
     renderSheet({
       "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true })], { status: "submitted", editable: false, submitted_at: "2026-11-28T08:00:00Z" }),
       "/panel/check-runs/5/report": { ...REPORT, withheld_until_submitted: false, report: { ...REPORT.report, rubric_sections: [{ ...REPORT.report.rubric_sections[0], achieved_points: 7, max_points: 8 }] } },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "The report for this manuscript (read only)" }));
-    expect(await screen.findByText(/Points on the report: 7 of 8\s*\(paper criteria only\)/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "The instructor's report for this manuscript (read only)" }));
+    const report = (await screen.findByRole("heading", { name: "Capstone Manuscript Format", level: 4 })).closest("section") as HTMLElement;
+    // Whose numbers are whose, each against the pass mark, in words beside the bar.
+    expect(within(report).getByText("Instructor's report")).toBeInTheDocument();
+    expect(within(report).getByText("Report: 7 of 8 points, above the pass mark")).toBeInTheDocument();
+    expect(within(report).getByText("Your sheet")).toBeInTheDocument();
+    expect(within(report).getByText("You: 3 of 4 points, at the pass mark")).toBeInTheDocument();
+    expect(within(report).getByText("Report: paper criteria only")).toBeInTheDocument();
+    // A criterion with no recorded level says so instead of leaving a blank.
+    expect(within(report).getByText("Report: no level recorded yet")).toBeInTheDocument();
+    expect(within(report).getByText(/You: Proficient · 3 of 4/)).toBeInTheDocument();
+    expect(report).not.toHaveTextContent("%");
   });
 
   it("requires a reason before a changed level is saved", async () => {
     const changed = sheet([entry(1, { level_name: "Developing", points: 2, confirmed: true, override_reason: "Cites but does not compare.", overrides_suggestion: true }), PRESENTATION], { revision: 4 });
     const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), PRESENTATION]), "PUT /panel/check-runs/5/sheet/entries/1": changed });
-    await screen.findAllByText("Not a decision");
+    await screen.findAllByText("System sure");
     const picker = screen.getAllByRole("group").find((group) => group.textContent?.startsWith("Your level for criterion 1"))!;
     fireEvent.click(within(picker).getByRole("radio", { name: /Developing/ }));
     expect(screen.getByText("You are changing this from Proficient to Developing. Give a reason, then save it.")).toBeInTheDocument();
@@ -171,7 +210,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(requests.some((request) => request.method === "PUT")).toBe(false);
     fireEvent.change(screen.getByLabelText("Reason for the change"), { target: { value: "Cites but does not compare." } });
     fireEvent.click(screen.getByRole("button", { name: "Save change" }));
-    expect(await screen.findByText("You changed this from Proficient to Developing.")).toBeInTheDocument();
+    expect(await screen.findByText("Confirmed: you changed this from Proficient to Developing.")).toBeInTheDocument();
     expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ level_name: "Developing", override_reason: "Cites but does not compare.", expected_revision: 3 });
   });
 
@@ -182,11 +221,16 @@ describe("score sheet screen (V-109, 4.14)", () => {
     });
     const used = sheet([entry(1), { ...unsure, level_name: "Developing", points: 2, confirmed: true }, PRESENTATION], { revision: 4 });
     const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), unsure, PRESENTATION]), "PUT /panel/check-runs/5/sheet/entries/2": used });
-    expect(await screen.findByText("The system was not sure about this level. Its suggestion is shown for reference.")).toBeInTheDocument();
-    expect(screen.getByText(/text addressed to an automated grader/)).toBeInTheDocument();
-    expect(screen.getByText("System suggestion, for reference")).toBeInTheDocument();
+    // The surface is one short line, and the disclosure does not say it again.
+    expect(await screen.findByText("Not filled in: the manuscript has text aimed at automatic graders, which may have affected this suggestion.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Why this suggestion: Criterion text 2" }));
+    expect(screen.getAllByText(/automatic graders|automated grader/)).toHaveLength(1);
+    expect(screen.getByText("Suggestion, for reference")).toBeInTheDocument();
     const row = document.getElementById("sheet-row-2")!;
-    expect(within(row).getByText("Needs your score.")).toBeInTheDocument();
+    // The level an unsure suggestion leaned to is named as that on screen, with its unit.
+    expect(within(row).getByText("Level it leaned to:")).toBeVisible();
+    expect(within(row).getByText("Developing · 2 of 4 points")).toBeInTheDocument();
+    expect(within(row).getByText("Not scored: choose a level.")).toBeInTheDocument();
     expect(within(row).queryByRole("radio", { checked: true })).toBeNull();
     // Accept-all covers the decided suggestion only, and says so.
     fireEvent.click(screen.getByRole("button", { name: "Accept 1 remaining suggestion" }));
@@ -204,7 +248,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     const used = sheet([{ ...unsure, level_name: "Developing", points: 2, confirmed: true }], { revision: 4 });
     const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([unsure]), "PUT /panel/check-runs/5/sheet/entries/2": used });
     fireEvent.click(await screen.findByRole("button", { name: "Use this suggestion: Developing, criterion 1" }));
-    expect(await screen.findByText("You chose the level the system suggested for reference.")).toBeInTheDocument();
+    expect(await screen.findByText("Confirmed: you used the suggestion.")).toBeInTheDocument();
     expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ level_name: "Developing", override_reason: null, expected_revision: 3 });
     expect(screen.queryByRole("button", { name: /Use this suggestion/ })).toBeNull();
   });
@@ -212,7 +256,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
   it("keeps Submit closed while a suggestion is unconfirmed, and jumps to the row", async () => {
     const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
     renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), { ...PRESENTATION, level_name: "Proficient", points: 3, confirmed: true }]) });
-    await screen.findAllByText("Not a decision");
+    await screen.findAllByText("System sure");
     expect(screen.getByRole("button", { name: "Submit score sheet" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "1 suggestion is not confirmed yet." }));
     expect(document.activeElement?.id).toBe("sheet-row-1");
@@ -231,6 +275,10 @@ describe("score sheet screen (V-109, 4.14)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Submit your score sheet?" });
     expect(within(dialog).getByText("2 suggestions accepted")).toBeInTheDocument();
     expect(within(dialog).getByText("0 levels you chose instead of the suggestion")).toBeInTheDocument();
+    // Each criterion's level as it will be submitted.
+    const levels = within(dialog).getByRole("table", { name: "The level you are submitting for each criterion" });
+    expect(within(levels).getByRole("row", { name: /1\. Criterion text 1\s*Proficient\s*3 of 4/ })).toBeInTheDocument();
+    expect(within(levels).getByRole("row", { name: /Capstone Manuscript Format\s*6 of 8/ })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Submit score sheet" }));
     expect(await screen.findByText("Confirm a level for every criterion before submitting. 1 not confirmed yet.")).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement?.id).toBe("sheet-row-2"));
@@ -241,7 +289,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
       "/panel/check-runs/5/sheet": sheet([entry(1), PRESENTATION]),
       "PUT /panel/check-runs/5/sheet/entries/1": apiError(409, "panel_sheet_changed", "This score sheet changed since you opened it. Reload it and check your entries before saving again.", { revision: 6 }),
     });
-    await screen.findAllByText("Not a decision");
+    await screen.findAllByText("System sure");
     fireEvent.click(screen.getByRole("button", { name: "Keep suggestion" }));
     expect(await screen.findByText("This score sheet changed")).toBeInTheDocument();
     const before = requests.filter((request) => request.path === "/panel/check-runs/5/sheet").length;
@@ -257,7 +305,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
     expect(document.querySelector(".signal-sheet-row__readonly")).toHaveTextContent("Your level: Proficient, 3 of 4 points");
     expect(screen.getByRole("link", { name: "Back to my score sheets" })).toHaveAttribute("href", "/my-sheets");
-    fireEvent.click(screen.getByRole("button", { name: "The report for this manuscript (read only)" }));
+    fireEvent.click(screen.getByRole("button", { name: "The instructor's report for this manuscript (read only)" }));
     expect(await screen.findByText("Recorded grades are hidden until you submit your sheet")).toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
   });
@@ -296,6 +344,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(points.querySelector(".signal-vis-track__tick")).toHaveAttribute("x1", "75%");
     expect(points.querySelector(".signal-vis-track__fill")).toHaveAttribute("width", "18.75%");
     expect(within(points).getByText("Pass mark: 75 out of 100 (12 of 16 points)")).toBeInTheDocument();
+    expect(within(points).getByText("So far: 3 of 16 points, below the pass mark")).toBeInTheDocument();
     expect(points.textContent).not.toContain("%");
   });
 

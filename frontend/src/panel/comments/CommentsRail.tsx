@@ -183,11 +183,21 @@ function CommentItem({ comment, number, workspace }: { comment: CommentOut; numb
   );
 }
 
-export function CommentsRail({ workspace, headingLevel = 2 }: { workspace: CommentWorkspace; headingLevel?: 2 | 3 }) {
+export function CommentsRail({ workspace, headingLevel = 2, initialAuthorId }: {
+  workspace: CommentWorkspace;
+  headingLevel?: 2 | 3;
+  /** Opens filtered to this author's comments (a link from the panel comparison). */
+  initialAuthorId?: number;
+}) {
   const [order, setOrder] = useState<Order>("place");
-  const [author, setAuthor] = useState<string>("everyone");
+  // Null until the reader picks a filter; until then the requested author
+  // applies, once their comments have loaded.
+  const [picked, setAuthor] = useState<string | null>(null);
   const ids = useId();
   const { query, comments, numbers } = workspace;
+  const requested = initialAuthorId === undefined || workspace.audience !== "instructor" ? undefined
+    : comments.find((comment) => !comment.is_mine && comment.author.id === initialAuthorId)?.author.display_name;
+  const author = picked ?? requested ?? "everyone";
   // Only the instructor sees other people's comments, so only they filter.
   const authors = workspace.audience === "instructor"
     ? [...new Map(comments.filter((comment) => !comment.is_mine).map((comment) => [comment.author.display_name, comment.author.display_name])).values()]

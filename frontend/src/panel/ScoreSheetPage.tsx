@@ -21,8 +21,8 @@ import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Disclosure } from "../ui/Disclosure";
 import { PageHeader } from "../ui/PageHeader";
-import { PassMarkTrack, SplitBar } from "../ui/SetupVisuals";
-import { ratingOutOf100, sheetProgressParts } from "./panelVisuals";
+import { IconChip, PassMarkTrack, SetupIcon, SplitBar } from "../ui/SetupVisuals";
+import { PASS_POSITION_LOOK, passPosition, ratingOutOf100, sheetProgressParts } from "./panelVisuals";
 import { Panel } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
@@ -33,7 +33,9 @@ import { useCommentWorkspace } from "./comments/useCommentWorkspace";
 import { passMarkText } from "../rubric/rubricFacts";
 import { points } from "./panelWords";
 import { SheetRow } from "./SheetRow";
-import { blockingReasons, confirmedPoints, hasDecidedSuggestion, type PendingChange, progressSentence, sheetProgress, submitSummary, unsureLeftOut } from "./sheetLogic";
+import {
+  blockingReasons, confirmedPoints, hasDecidedSuggestion, type PendingChange, progressSentence, sheetProgress, submitSummary, submitSummaryLines, unsureLeftOut,
+} from "./sheetLogic";
 import {
   useAcceptAllSuggestions, usePanelistParagraphs, usePanelistReport, usePanelistViewer, useScoreSheet, useSetSheetEntry, useSubmitSheet,
 } from "./usePanel";
@@ -324,7 +326,7 @@ export function ScoreSheetPage() {
                     })}
                   </section>
                 ))}
-                <PanelistReport checkRunId={id} report={report} />
+                <PanelistReport checkRunId={id} report={report} sheet={data} />
                 <div className="signal-score-sheet__footer">
                   {submitted ? (
                     <ActionLink to="/my-sheets" variant="secondary" direction="back">Back to my score sheets</ActionLink>
@@ -357,25 +359,10 @@ export function ScoreSheetPage() {
             <Button variant="primary" busy={submit.isPending} onClick={() => runSubmit(data)}>Submit score sheet</Button>
           </>}
         >
-          <table className="signal-points-table signal-sheet-submit-table">
-            <caption className="signal-visually-hidden">Your points per rubric</caption>
-            <thead><tr><th scope="col">Rubric</th><th scope="col">Your points</th></tr></thead>
-            <tbody>
-              {data.sections.map((section) => (
-                <tr key={section.rubric_id}><th scope="row">{section.title}</th><td>{points(section.total_points)} of {points(section.max_points)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-          {(() => {
-            const counts = submitSummary(data);
-            return <ul className="signal-score-sheet__summary-list">
-              <li>{counts.accepted} {counts.accepted === 1 ? "suggestion" : "suggestions"} accepted</li>
-              <li>{counts.changed} {counts.changed === 1 ? "level" : "levels"} you chose instead of the suggestion</li>
-              {counts.unsure > 0 && <li>{counts.unsure} {counts.unsure === 1 ? "level" : "levels"} you chose where the system was not sure</li>}
-              {counts.chosen > 0 && <li>{counts.chosen} {counts.chosen === 1 ? "level" : "levels"} you chose where there was no suggestion</li>}
-              <li>{counts.presentation} presentation {counts.presentation === 1 ? "criterion" : "criteria"} scored</li>
-            </ul>;
-          })()}
+          <ul className="signal-score-sheet__summary-list">
+            {submitSummaryLines(submitSummary(data)).map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          <SubmitLevels sections={data.sections} />
           <p>After you submit you cannot change this sheet unless the instructor reopens it.</p>
         </Dialog>
       )}
@@ -404,8 +391,63 @@ function SectionPoints({ section, pending }: { section: PanelSheetOut["sections"
       {/* The panelist's own confirmed points against the rubric's pass mark.
           A suggestion not yet confirmed is never drawn as theirs. */}
       <PassMarkTrack size="sm" passMark={section.pass_mark} value={ratingOutOf100(mine, section.max_points)}
-        text={<span className="signal-field-hint">{passMarkText(section.pass_mark, section.max_points)}</span>} />
+        text={<PassPositionText value={mine} passMark={section.pass_mark} maxPoints={section.max_points} lead={complete ? "Your points" : "So far"} />} />
     </div>
+  );
+}
+
+const REPORT_UNCONFIRMED_WORDS = "not yet confirmed";
+
+/** "So far: 6 of 12 points, below the pass mark" with an arrow, then the pass
+ * mark itself, so the bar's position is said in words and never by colour. */
+function PassPositionText({ value, passMark, maxPoints, lead, unconfirmed = false }: {
+  value: number; passMark: number; maxPoints: number; lead: string;
+  /** Points nobody has confirmed yet get no above/below wording: saying where
+   * they sit against the pass mark would read as a settled result. */
+  unconfirmed?: boolean;
+}) {
+  const position = unconfirmed ? null : passPosition(value, passMark, maxPoints);
+  const look = position ? PASS_POSITION_LOOK[position] : null;
+  const tail = unconfirmed ? `, ${REPORT_UNCONFIRMED_WORDS}` : look ? `, ${look.word}` : "";
+  return (
+    <span className="signal-pass-position">
+      <span className="signal-pass-position__value">
+        {look && <SetupIcon name={look.icon} size={14} />}
+        {unconfirmed && <SetupIcon name="warning" size={14} />}
+        {lead}: {points(value)} of {points(maxPoints)} points{tail}
+      </span>
+      <span className="signal-field-hint">{passMarkText(passMark, maxPoints)}</span>
+    </span>
+  );
+}
+
+/** What is being submitted, criterion by criterion: the level as a chip and
+ * its points, under each rubric's total. */
+function SubmitLevels({ sections }: { sections: PanelSheetOut["sections"] }) {
+  let number = 0;
+  return (
+    <table className="signal-points-table signal-sheet-submit-table">
+      <caption className="signal-visually-hidden">The level you are submitting for each criterion</caption>
+      <thead><tr><th scope="col">Criterion</th><th scope="col">Your level</th><th scope="col">Points</th></tr></thead>
+      {sections.map((section) => (
+        <tbody key={section.rubric_id}>
+          <tr className="signal-sheet-submit-table__section">
+            <th scope="colgroup" colSpan={2}>{section.title}</th>
+            <td className="signal-comparison-table__number">{points(section.total_points)} of {points(section.max_points)}</td>
+          </tr>
+          {section.entries.map((entry) => {
+            number += 1;
+            return (
+              <tr key={entry.criterion_id}>
+                <th scope="row" className="signal-sheet-submit-table__criterion">{number}. {entry.text}</th>
+                <td>{entry.level_name ? <span className="signal-score-chip">{entry.level_name}</span> : "Not scored"}</td>
+                <td className="signal-comparison-table__number">{entry.points === null ? "None" : `${points(entry.points)} of ${points(entry.max_points)}`}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      ))}
+    </table>
   );
 }
 
@@ -419,45 +461,111 @@ function SaveStatus({ line }: { line: SaveLine }) {
   );
 }
 
-function PanelistReport({ checkRunId, report }: { checkRunId: number; report: ReturnType<typeof usePanelistReport> }) {
+type SheetSection = PanelSheetOut["sections"][number];
+type ReportSection = NonNullable<ReturnType<typeof usePanelistReport>["data"]>["report"]["rubric_sections"][number];
+
+/** The sheet section a report section belongs to: the same rubric position,
+ * or failing that the same title. */
+function sheetSectionFor(section: ReportSection, sheet: PanelSheetOut): SheetSection | undefined {
+  return sheet.sections.find((item) => item.position === section.position && item.title === section.title)
+    ?? sheet.sections.find((item) => item.title === section.title);
+}
+
+function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; report: ReturnType<typeof usePanelistReport>; sheet: PanelSheetOut }) {
   return (
-    <Disclosure summary="The report for this manuscript (read only)" variant="boxed" className="signal-score-sheet__report">
+    <Disclosure summary="The instructor's report for this manuscript (read only)" variant="boxed" className="signal-score-sheet__report">
       {report.isPending ? <Skeleton label="Loading the report" lines={3} />
         : report.isError || !report.data ? (
           <Alert title="The report could not be loaded" tone="error">
             <p>Your score sheet is not affected.</p>
             <Button variant="secondary" onClick={() => { void report.refetch(); }}>Try again</Button>
           </Alert>
-        ) : <div className="signal-group-flow" data-check-run={checkRunId}>
-          {report.data.withheld_until_submitted && (
+        ) : report.data.withheld_until_submitted ? (
+          <div className="signal-group-flow" data-check-run={checkRunId}>
             <Alert title="Recorded grades are hidden until you submit your sheet" tone="info">
               <p>The levels and points the instructor recorded are shown here after you submit, so they cannot steer your own scores.</p>
             </Alert>
-          )}
-          {report.data.report.rubric_sections.map((section) => (
-            <section key={section.position} className="signal-copy-flow">
-              <h4>{section.title}</h4>
-              {!report.data.withheld_until_submitted && section.achieved_points !== null && section.achieved_points !== undefined && section.max_points !== null && (
-                <p>
-                  Points on the report: {points(section.achieved_points)} of {points(section.max_points)}
-                  {/* The report leaves presentation points out until the panel's are in; the sheet counts them. */}
-                  {section.n_presentation_criteria > 0 ? " (paper criteria only)" : ""}
-                  {section.rating_basis_label ? `. ${section.rating_basis_label}` : ""}
-                </p>
-              )}
-              <ul className="signal-score-sheet__report-list">
-                {section.criteria.map((criterion) => (
-                  <li key={criterion.criterion_id}>
-                    <span>{criterion.text}</span>
-                    {!report.data.withheld_until_submitted && criterion.level && (
-                      <span className="signal-field-hint"> Recorded level: {criterion.level.name}, {points(criterion.level.points)} of {points(criterion.level.max_points)} points</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>}
+            {report.data.report.rubric_sections.map((section) => (
+              <section key={section.position} className="signal-copy-flow">
+                <h4>{section.title}</h4>
+                <ul className="signal-score-sheet__report-list">
+                  {section.criteria.map((criterion) => <li key={criterion.criterion_id}>{criterion.text}</li>)}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="signal-group-flow" data-check-run={checkRunId}>
+            <p className="signal-field-hint">The report is the instructor's record of this manuscript; your sheet is your own scoring. They are shown side by side and never combined.</p>
+            {report.data.report.rubric_sections.map((section) => (
+              <ReportSectionCompare key={section.position} section={section} sheetSection={sheetSectionFor(section, sheet)} />
+            ))}
+          </div>
+        )}
     </Disclosure>
+  );
+}
+
+/** One rubric: the report's points and the sheet's points as two bars on the
+ * same pass mark, then each criterion with the report's level and the
+ * panelist's level side by side. A criterion the report has no level for
+ * says so in a chip instead of leaving a blank. */
+function ReportSectionCompare({ section, sheetSection }: { section: ReportSection; sheetSection: SheetSection | undefined }) {
+  const reportPoints = section.achieved_points ?? null;
+  const max = section.max_points ?? sheetSection?.max_points ?? null;
+  // Automatic grades the instructor has not confirmed are suggestions, not a
+  // record, so the bar is named for that and states no pass-mark position.
+  const unconfirmed = section.rating_basis === "automatic";
+  const mine = sheetSection ? new Map(sheetSection.entries.map((entry) => [entry.criterion_id, entry])) : new Map<number, SheetEntryOut>();
+  return (
+    <section className="signal-report-compare" aria-labelledby={`report-section-${section.position}`}>
+      <h4 id={`report-section-${section.position}`}>{section.title}</h4>
+      {max !== null && max > 0 && (
+        <ul className="signal-vis-pass-bars signal-vis-list">
+          <li className="signal-vis-pass-bars__row">
+            <span className="signal-vis-person"><strong>{unconfirmed ? "Instructor's report, not yet confirmed" : "Instructor's report"}</strong></span>
+            <PassMarkTrack size="sm" passMark={section.pass_mark} value={reportPoints === null ? undefined : ratingOutOf100(reportPoints, max)}
+              text={reportPoints === null ? "No points on the report yet"
+                : <PassPositionText value={reportPoints} passMark={section.pass_mark} maxPoints={max} lead="Report" unconfirmed={unconfirmed} />} />
+          </li>
+          {sheetSection && (
+            <li className="signal-vis-pass-bars__row">
+              <span className="signal-vis-person"><strong>Your sheet</strong></span>
+              <PassMarkTrack size="sm" passMark={sheetSection.pass_mark} value={ratingOutOf100(sheetSection.total_points, sheetSection.max_points)}
+                text={<PassPositionText value={sheetSection.total_points} passMark={sheetSection.pass_mark} maxPoints={sheetSection.max_points} lead="You" />} />
+            </li>
+          )}
+        </ul>
+      )}
+      {(section.n_presentation_criteria > 0 || (unconfirmed && section.rating_basis_label)) && (
+        <p className="signal-vis-chips">
+          {/* The report leaves presentation points out until the panel's are in; the sheet counts them. */}
+          {section.n_presentation_criteria > 0 && <IconChip icon="paper">Report: paper criteria only</IconChip>}
+          {unconfirmed && section.rating_basis_label && <IconChip icon="warning" tone="warning">{section.rating_basis_label}</IconChip>}
+        </p>
+      )}
+      <ul className="signal-score-sheet__report-list signal-report-compare__rows">
+        {section.criteria.map((criterion) => {
+          const entry = mine.get(criterion.criterion_id);
+          return (
+            <li key={criterion.criterion_id} className="signal-report-compare__row">
+              <span className="signal-report-compare__text">{criterion.text}</span>
+              <span className="signal-vis-chips">
+                {criterion.level
+                  ? <IconChip icon="rubric" label={`Report: ${criterion.level.name}, ${points(criterion.level.points)} of ${points(criterion.level.max_points)} points`}>
+                    Report: {criterion.level.name} · {points(criterion.level.points)} of {points(criterion.level.max_points)}
+                  </IconChip>
+                  : <IconChip icon="minus">Report: no level recorded yet</IconChip>}
+                {entry && (entry.level_name
+                  ? <IconChip icon="pencil" tone="info" label={`You: ${entry.level_name}, ${points(entry.points ?? 0)} of ${points(entry.max_points)} points`}>
+                    You: {entry.level_name} · {points(entry.points ?? 0)} of {points(entry.max_points)}
+                  </IconChip>
+                  : <IconChip icon="minus">You: not scored</IconChip>)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

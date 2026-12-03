@@ -6,6 +6,7 @@ import { useRef } from "react";
 import { useSearchParams } from "react-router";
 import type { HomeCheckOut } from "../api/types";
 import { formatDate } from "../domain/localDate";
+import { groupDisplayName } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
@@ -71,7 +72,7 @@ export function PanelistHomePage() {
   useRouteFocus("My score sheets - VERIDICAL", headingRef);
   const home = usePanelHome();
   const [params, setParams] = useSearchParams();
-  const tab: HomeTab = params.get("tab") === "submitted" ? "submitted" : "to_score";
+  const asked = params.get("tab");
 
   const header = <PageHeader title="My score sheets" headingRef={headingRef} purpose={<p>Manuscripts the instructor assigned to you.</p>} />;
 
@@ -91,14 +92,17 @@ export function PanelistHomePage() {
   }
 
   const rows = latestRows(home.data.items);
-  const shown = rows.filter((row) => (tab === "submitted") === (row.check.sheet_state === "submitted"));
   // Counted over the latest checks, the ones the instructor compares.
   const toScore = rows.filter((row) => row.check.sheet_state !== "submitted").length;
   const submittedCount = rows.length - toScore;
+  // With nothing left to score the page opens on what was submitted, instead
+  // of an empty tab; a tab picked on purpose is kept.
+  const tab: HomeTab = asked === "submitted" || (asked !== "to_score" && toScore === 0 && submittedCount > 0) ? "submitted" : "to_score";
+  const shown = rows.filter((row) => (tab === "submitted") === (row.check.sheet_state === "submitted"));
 
   function selectTab(next: HomeTab) {
     const nextParams = new URLSearchParams(params);
-    if (next === "to_score") nextParams.delete("tab"); else nextParams.set("tab", next);
+    nextParams.set("tab", next);
     setParams(nextParams);
   }
 
@@ -123,7 +127,11 @@ export function PanelistHomePage() {
         {shown.length === 0 ? (
           <Panel flow="none">
             {tab === "to_score"
-              ? <EmptyState title="Nothing to score yet"><p>The instructor assigns manuscripts to you. Check back later or ask the instructor.</p></EmptyState>
+              ? submittedCount > 0
+                ? <EmptyState title="Everything is scored" action={<Button variant="secondary" onClick={() => selectTab("submitted")}>Show submitted sheets ({submittedCount})</Button>}>
+                  <p>You have submitted every score sheet assigned to you. Submitted sheets are under Submitted.</p>
+                </EmptyState>
+                : <EmptyState title="Nothing to score yet"><p>The instructor assigns manuscripts to you. Check back later or ask the instructor.</p></EmptyState>
               : <EmptyState title="No submitted score sheets"><p>You have not submitted a score sheet yet.</p></EmptyState>}
           </Panel>
         ) : (
@@ -143,7 +151,7 @@ export function PanelistHomePage() {
                   {shown.map((row) => (
                     <tr key={row.check.check_run_id}>
                       <th scope="row">
-                        <span className="signal-panel-table__primary">{row.group.group_name}</span>
+                        <span className="signal-panel-table__primary">{groupDisplayName(row.group.group_name)}</span>
                         <span className="signal-panel-table__detail">{row.check.manuscript_original_filename ?? row.group.group_title ?? "Manuscript"} · Check {row.check.check_run_id}</span>
                         <EarlierChecks row={row} />
                       </th>

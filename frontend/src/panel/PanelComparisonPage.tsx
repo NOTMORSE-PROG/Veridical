@@ -3,12 +3,13 @@
 // their own recorded level and each panelist's submitted level side by side,
 // with the server's mean, spread and disagreement flag. Rubric points only
 // (D-038): no readiness band and no percentage appear here.
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { ComparisonCriterionOut, ComparisonPanelistOut, ComparisonSectionOut } from "../api/types";
 import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { formatDateTime } from "../domain/localDate";
+import { groupDisplayName } from "../domain/manuscriptLabel";
 import { useReport } from "../report/useReport";
 import { workspaceStepPath } from "../report/reviewStep";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -25,11 +26,16 @@ import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
 import { Disclosure } from "../ui/Disclosure";
-import { Avatar, PassMarkTrack } from "../ui/SetupVisuals";
+import { cx } from "../ui/cx";
+import { Avatar, IconChip, PassMarkTrack, SetupIcon } from "../ui/SetupVisuals";
 import { ratingOutOf100 } from "./panelVisuals";
-import { agreementWords, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, isUnsureProposal, passBars, submittedCount, totalFor, UNSURE_COLUMN_NOTE, UNSURE_COLUMN_SHORT } from "./comparisonView";
+import {
+  type AgreementLook, agreementLook, commentCounts, comparisonCsv, dotStripLevels, entryFor, INSTRUCTOR_NOT_RECORDED, isChanged, isIn, isUnsureProposal, passBars, submittedCount, totalFor,
+  UNSURE_COLUMN_NOTE, UNSURE_COLUMN_SHORT,
+} from "./comparisonView";
 import { passMarkText } from "../rubric/rubricFacts";
-import { points, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
+import { plural, points, SHEET_STATE_WORD, uniqueInitials } from "./panelWords";
+import { useComments } from "./comments/useComments";
 import { usePanelComparison, useReopenSheet } from "./usePanel";
 
 function download(name: string, text: string) {
@@ -48,6 +54,9 @@ export function PanelComparisonPage() {
   useRouteFocus("Panel comparison - VERIDICAL", headingRef);
   const comparison = usePanelComparison(id);
   const report = useReport(id);
+  const comments = useComments("instructor", id);
+  // The instructor reads every comment on the manuscript in the review's Comments tab.
+  const commentsPath = `/report/${id}/document?comments=1&pane=review`;
   const [rubricId, setRubricId] = useState<number | null>(null);
   const [onlyDisagreement, setOnlyDisagreement] = useState(false);
   const [reopening, setReopening] = useState<ComparisonPanelistOut | null>(null);
@@ -56,7 +65,8 @@ export function PanelComparisonPage() {
 
   const data = comparison.data;
   const counts = data ? submittedCount(data) : null;
-  const groupName = data?.group_name ?? report.data?.manuscript_group_label ?? null;
+  const rawGroupName = data?.group_name ?? report.data?.manuscript_group_label ?? null;
+  const groupName = rawGroupName === null ? null : groupDisplayName(rawGroupName);
   const fileName = report.data?.manuscript_original_filename;
   const section = data?.sections.find((item) => item.rubric_id === rubricId) ?? data?.sections[0];
 
@@ -70,7 +80,10 @@ export function PanelComparisonPage() {
       </p>}
       actions={<>
         <ActionLink to={`/report/${id}/document`} variant="secondary">Open review</ActionLink>
-        {data && section && <Button variant="secondary" onClick={() => download(`panel-comparison-check-${id}.csv`, comparisonCsv(section, data.panelists))}>Export table</Button>}
+        {comments.data && comments.data.total > 0 && (
+          <ActionLink to={commentsPath} variant="secondary">Read comments ({comments.data.total})</ActionLink>
+        )}
+        {data && section && <Button variant="secondary" onClick={() => download(`panel-comparison-check-${id}.csv`, comparisonCsv(section, data.panelists, data.disagreement_spread_fraction))}>Export table</Button>}
       </>}
     />
   );
@@ -142,13 +155,14 @@ export function PanelComparisonPage() {
         </label>
       </div>
       {section && <PassMarkBars section={section} columns={columns} />}
-      {section && <ComparisonTable section={section} criteria={criteria} columns={columns} onReopen={setReopening} />}
+      {section && <ComparisonTable section={section} criteria={criteria} columns={columns} fraction={data.disagreement_spread_fraction}
+        comments={comments.data ? commentCounts(comments.data.items) : null} commentsPath={commentsPath} onReopen={setReopening} />}
       <Disclosure summary="How to read this table">
         <div className="signal-copy-flow signal-field-hint">
           {criteria.some(isUnsureProposal) && <p>{UNSURE_COLUMN_NOTE}</p>}
           <p><SignalIcon name="pencil" size={16} /> Changed from the suggestion. Select the cell to read the reason.</p>
           {counts && <p>The mean uses submitted sheets only ({counts.submitted} of {counts.onPanel}). A sheet of someone no longer on the panel is listed but left out of every mean.</p>}
-          <p>Disagreement means the submitted points are further apart than the review rule allows for that criterion.</p>
+          <p>Disagreement means the submitted points are further apart than the review rule allows: {points(data.disagreement_spread_fraction * 4)} {data.disagreement_spread_fraction * 4 === 1 ? "point" : "points"} for every 4 points the criterion is worth. Each row names its own limit.</p>
         </div>
       </Disclosure>
       {reopening && (
@@ -159,14 +173,22 @@ export function PanelComparisonPage() {
   );
 }
 
-function ComparisonTable({ section, criteria, columns, onReopen }: {
+function ComparisonTable({ section, criteria, columns, fraction, comments, commentsPath, onReopen }: {
   section: ComparisonSectionOut;
   criteria: ComparisonCriterionOut[];
   columns: ComparisonPanelistOut[];
+  fraction: number;
+  // Comments per author account, or null while they are not known.
+  comments: ReadonlyMap<number, number> | null;
+  commentsPath: string;
   onReopen: (panelist: ComparisonPanelistOut) => void;
 }) {
   const [openCell, setOpenCell] = useState<string | null>(null);
   const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
+  const rowIds = useId();
+  // A sheet that has not started has no sheet id, and a removed account no
+  // panelist id, so a column's key carries its position as well.
+  const keys = columns.map((panelist, column) => `${column}-${panelist.panelist_id ?? "none"}-${panelist.sheet_id ?? "none"}`);
   return (
     <Panel flush title={section.title} headingLevel={2}>
       {criteria.some(isUnsureProposal) && <p className="signal-field-hint signal-comparison-note">{UNSURE_COLUMN_SHORT}</p>}
@@ -175,85 +197,108 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
           <caption className="signal-visually-hidden">Panel comparison for {section.title}</caption>
           <thead>
             <tr>
-              <th scope="col" className="signal-comparison-table__sticky">Criterion</th>
+              <th scope="col" className="signal-comparison-table__sticky">Criterion and agreement</th>
               <th scope="col"><SignalIcon name="info" size={16} /> AI suggestion</th>
-              <th scope="col">Your level</th>
-              {columns.map((panelist) => (
-                <th key={panelist.sheet_id ?? `p-${panelist.panelist_id}`} scope="col" className={isIn(panelist) ? undefined : "signal-comparison-table__out"}>
-                  <span className="signal-comparison-table__name" title={panelist.display_name}>{panelist.display_name}</span>
-                  <span className="signal-panel-table__detail">
-                    {SHEET_STATE_WORD[panelist.state]}{!panelist.on_panel ? ", not on the panel" : ""}
-                    {panelist.submitted_at ? `, ${formatDateTime(panelist.submitted_at)}` : ""}
-                  </span>
-                </th>
-              ))}
-              <th scope="col">Mean</th>
-              <th scope="col">Agreement</th>
+              <th scope="col">
+                <span className="signal-comparison-table__name">Your level</span>
+                <span className="signal-panel-table__detail">Instructor, on the report</span>
+              </th>
+              {columns.map((panelist, column) => {
+                const count = panelist.panelist_id === null || comments === null ? null : comments.get(panelist.panelist_id) ?? 0;
+                return (
+                  <th key={keys[column]} scope="col" className={isIn(panelist) ? undefined : "signal-comparison-table__out"}>
+                    <span className="signal-comparison-table__name" title={panelist.display_name}>
+                      <span className="signal-vis-person"><Avatar initials={initials[column]} />{panelist.display_name}</span>
+                    </span>
+                    <span className="signal-panel-table__detail">
+                      {SHEET_STATE_WORD[panelist.state]}{!panelist.on_panel ? ", not on the panel" : ""}
+                      {panelist.submitted_at ? `, ${formatDateTime(panelist.submitted_at)}` : ""}
+                    </span>
+                    {count !== null && (count > 0
+                      ? <Link to={`${commentsPath}&author=${panelist.panelist_id}`} className="signal-comparison-table__comments" aria-label={`${plural(count, "comment", "comments")} by ${panelist.display_name}, open the comments`}>
+                        <SetupIcon name="pencil" size={14} />{plural(count, "comment", "comments")}
+                      </Link>
+                      : <span className="signal-panel-table__detail">No comments</span>)}
+                  </th>
+                );
+              })}
+              <th scope="col" className="signal-comparison-table__mean">Mean</th>
             </tr>
           </thead>
           <tbody>
             {criteria.length === 0 && (
-              <tr><td colSpan={columns.length + 5}>No criterion in this rubric has panelists disagreeing.</td></tr>
+              <tr><td colSpan={columns.length + 4}>No criterion in this rubric has panelists disagreeing.</td></tr>
             )}
             {criteria.map((criterion, index) => {
               const levels = dotStripLevels(criterion, columns);
+              const look = agreementLook(criterion, fraction);
+              const headerId = `${rowIds}-criterion-${criterion.criterion_id}`;
+              const rowClass = criterion.disagreement ? "signal-comparison-table__row--disagree" : undefined;
+              // Two rows per criterion: the row header holds only the criterion,
+              // so a screen reader repeats a few words per cell rather than the
+              // whole agreement picture. The agreement sits in a second row of
+              // the same sticky column, right under it, and every other cell
+              // spans both rows.
               return (
-                <tr key={criterion.criterion_id} className={criterion.disagreement ? "signal-comparison-table__row--disagree" : undefined}>
-                  <th scope="row" className="signal-comparison-table__sticky signal-points-table__criterion">
-                    <span>{index + 1}. {criterion.text}</span>
-                    {criterion.scope === "presentation" && <StatusChip tone="neutral" icon="panel">Presentation</StatusChip>}
-                  </th>
-                  <td>{criterion.ai_proposal ? <>
-                    <span>{criterion.ai_proposal.level_name}, {points(criterion.ai_proposal.points)}</span>
-                    {isUnsureProposal(criterion) && <StatusChip tone="warning">Not sure</StatusChip>}
-                  </> : "None"}</td>
-                  <td>{criterion.instructor_level ? `${criterion.instructor_level.level_name}, ${points(criterion.instructor_level.points)}` : "Not recorded"}</td>
-                  {columns.map((panelist) => {
-                    const key = `${criterion.criterion_id}-${panelist.sheet_id}`;
-                    if (!isIn(panelist)) return <td key={key} className="signal-comparison-table__out">Not in yet</td>;
-                    const entry = entryFor(criterion, panelist);
-                    if (!entry?.level_name) return <td key={key}>Not scored</td>;
-                    const text = `${entry.level_name}, ${points(entry.points ?? 0)}`;
-                    if (!isChanged(criterion, entry)) return <td key={key}>{text}</td>;
-                    const open = openCell === key;
-                    return (
-                      <td key={key}>
-                        <button type="button" className="signal-comparison-cell" aria-expanded={open} onClick={() => setOpenCell(open ? null : key)}>
-                          <SignalIcon name="pencil" size={16} />
-                          <span>{text}</span>
-                          <span className="signal-visually-hidden">, changed from the suggestion</span>
-                        </button>
-                        {open && (
-                          <div className="signal-comparison-cell__reason">
-                            <p>Changed from {criterion.ai_proposal?.level_name} to {entry.level_name}.</p>
-                            <p>{entry.override_reason || "No reason was recorded."}</p>
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
-                  <td className="signal-comparison-table__number">{criterion.mean_points === null ? "None yet" : points(criterion.mean_points)}</td>
-                  <td>
-                    <span className={criterion.disagreement ? "signal-comparison-table__disagree" : undefined}>
-                      {criterion.disagreement && <SignalIcon name="warning" size={16} />}
-                      {criterion.disagreement ? "Disagreement: " : ""}{agreementWords(criterion)}
-                    </span>
-                    {levels.length > 0 && criterion.n_submitted > 0 && (
-                      <DotStrip
-                        className="signal-comparison-table__dots"
-                        levels={levels}
-                        marks={columns.flatMap((panelist, column) => {
-                          if (!isIn(panelist) || !panelist.on_panel) return [];
-                          const entry = entryFor(criterion, panelist);
-                          return entry?.level_name ? [{ initials: initials[column], level: entry.level_name }] : [];
-                        })}
-                        suggested={criterion.ai_proposal?.level_name}
-                        label={`Criterion ${index + 1}`}
-                        showLegend={false}
-                      />
-                    )}
-                  </td>
-                </tr>
+                <Fragment key={criterion.criterion_id}>
+                  <tr className={cx(rowClass, "signal-comparison-table__criterion-row")}>
+                    <th scope="row" id={headerId} className="signal-comparison-table__sticky signal-points-table__criterion">
+                      <span className="signal-comparison-table__criterion">{index + 1}. {criterion.text}</span>
+                    </th>
+                    <td rowSpan={2}>{criterion.ai_proposal ? <>
+                      <span>{criterion.ai_proposal.level_name}, {points(criterion.ai_proposal.points)}</span>
+                      {isUnsureProposal(criterion) && <StatusChip tone="warning">Not sure</StatusChip>}
+                    </> : "None"}</td>
+                    <td rowSpan={2}>{criterion.instructor_level ? `${criterion.instructor_level.level_name}, ${points(criterion.instructor_level.points)}` : INSTRUCTOR_NOT_RECORDED}</td>
+                    {columns.map((panelist, column) => {
+                      const key = `${criterion.criterion_id}-${keys[column]}`;
+                      if (!isIn(panelist)) return <td key={key} rowSpan={2} className="signal-comparison-table__out">Not in yet</td>;
+                      const entry = entryFor(criterion, panelist);
+                      if (!entry?.level_name) return <td key={key} rowSpan={2}>Not scored</td>;
+                      const text = `${entry.level_name}, ${points(entry.points ?? 0)}`;
+                      if (!isChanged(criterion, entry)) return <td key={key} rowSpan={2}>{text}</td>;
+                      const open = openCell === key;
+                      return (
+                        <td key={key} rowSpan={2}>
+                          <button type="button" className="signal-comparison-cell" aria-expanded={open} onClick={() => setOpenCell(open ? null : key)}>
+                            <SignalIcon name="pencil" size={16} />
+                            <span>{text}</span>
+                            <span className="signal-visually-hidden">, changed from the suggestion</span>
+                          </button>
+                          {open && (
+                            <div className="signal-comparison-cell__reason">
+                              <p>Changed from {criterion.ai_proposal?.level_name} to {entry.level_name}.</p>
+                              <p>{entry.override_reason || "No reason was recorded."}</p>
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td rowSpan={2} className="signal-comparison-table__number signal-comparison-table__mean">{criterion.mean_points === null ? "None yet" : points(criterion.mean_points)}</td>
+                  </tr>
+                  <tr className={cx(rowClass, "signal-comparison-table__agreement-row")}>
+                    <td headers={headerId} className="signal-comparison-table__sticky signal-points-table__criterion">
+                      {criterion.scope === "presentation" && <StatusChip tone="neutral" icon="panel">Presentation</StatusChip>}
+                      <span className="signal-comparison-agreement" data-kind={look.kind}>
+                        <AgreementChip look={look} />
+                        {look.detail && <span className="signal-comparison-agreement__detail">{look.detail}</span>}
+                      </span>
+                      {levels.length > 0 && criterion.n_submitted > 0 && (
+                        <DotStrip
+                          className="signal-comparison-table__dots"
+                          levels={levels}
+                          marks={columns.flatMap((panelist, column) => {
+                            if (!isIn(panelist) || !panelist.on_panel) return [];
+                            const entry = entryFor(criterion, panelist);
+                            return entry?.level_name ? [{ initials: initials[column], name: panelist.display_name, level: entry.level_name }] : [];
+                          })}
+                          suggested={criterion.ai_proposal?.level_name}
+                          showLegend={false}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                </Fragment>
               );
             })}
           </tbody>
@@ -262,37 +307,46 @@ function ComparisonTable({ section, criteria, columns, onReopen }: {
               <th scope="row" className="signal-comparison-table__sticky">Points</th>
               <td />
               <td />
-              {columns.map((panelist) => {
+              {columns.map((panelist, column) => {
                 const total = totalFor(section, panelist);
-                return <td key={`total-${panelist.sheet_id}`} className={isIn(panelist) ? "signal-comparison-table__number" : "signal-comparison-table__out"}>
-                  {isIn(panelist) && total ? `${points(total.total_points)} of ${points(total.max_points)}` : "Not in yet"}
+                // Only the number keeps to one line; the reopen action under it may wrap.
+                return <td key={`total-${keys[column]}`} className={isIn(panelist) ? undefined : "signal-comparison-table__out"}>
+                  {isIn(panelist) && total ? <span className="signal-comparison-table__number">{points(total.total_points)} of {points(total.max_points)}</span> : "Not in yet"}
                   {/* The sheet's own action sits with its totals, not in the column head. */}
                   {isIn(panelist) && panelist.on_panel && panelist.panelist_id !== null && panelist.sheet_id !== null && (
                     <div><Button variant="quiet" onClick={() => onReopen(panelist)} aria-label={`Reopen ${panelist.display_name}'s sheet`}>Reopen this sheet</Button></div>
                   )}
                 </td>;
               })}
-              <td className="signal-comparison-table__number">{section.panel_mean_total === null ? "None yet" : `${points(section.panel_mean_total)} of ${points(section.max_points)}`}</td>
-              <td />
+              <td className="signal-comparison-table__number signal-comparison-table__mean">{section.panel_mean_total === null ? "None yet" : `${points(section.panel_mean_total)} of ${points(section.max_points)}`}</td>
             </tr>
             <tr>
               <th scope="row" className="signal-comparison-table__sticky">{passMarkText(section.pass_mark, section.max_points)}</th>
               <td />
               <td />
-              {columns.map((panelist) => {
+              {columns.map((panelist, column) => {
                 const met = totalFor(section, panelist)?.meets_pass_mark;
-                return <td key={`pass-${panelist.sheet_id}`}>
+                return <td key={`pass-${keys[column]}`}>
                   {!isIn(panelist) || met === null || met === undefined ? "" : <PassChip met={met} />}
                 </td>;
               })}
-              <td>{section.meets_pass_mark_by_panel_mean === null ? "Waiting for every sheet" : <PassChip met={section.meets_pass_mark_by_panel_mean} />}</td>
-              <td />
+              <td className="signal-comparison-table__mean">{section.meets_pass_mark_by_panel_mean === null ? "Waiting for every sheet" : <PassChip met={section.meets_pass_mark_by_panel_mean} />}</td>
             </tr>
           </tfoot>
         </table>
       </div>
     </Panel>
   );
+}
+
+/** The agreement word with its own icon, so it never rests on colour. */
+function AgreementChip({ look }: { look: AgreementLook }) {
+  switch (look.kind) {
+    case "disagree": return <IconChip icon="warning" tone="warning">{look.word}</IconChip>;
+    case "within": return <IconChip icon="minus">{look.word}</IconChip>;
+    case "same": return <IconChip icon="check" tone="success">{look.word}</IconChip>;
+    case "waiting": return <IconChip icon="clock">{look.word}</IconChip>;
+  }
 }
 
 /** Each sheet's points and the panel mean on the scale of 100, beside the

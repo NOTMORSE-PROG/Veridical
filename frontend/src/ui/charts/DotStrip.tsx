@@ -6,6 +6,8 @@ import { describeDotStrip } from "./chartData";
 export interface DotStripMark {
   /** A panelist's initials, printed under their dot. */
   initials: string;
+  /** The panelist's full name, for the spoken summary. Initials are used when it is missing. */
+  name?: string;
   /** One of `levels`. */
   level: string;
 }

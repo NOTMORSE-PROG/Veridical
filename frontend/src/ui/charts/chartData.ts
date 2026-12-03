@@ -33,19 +33,20 @@ export function sparklineCoordinates(points: readonly SparklinePoint[]): { x: nu
 
 /**
  * The strip in words, so a screen reader hears who chose what without the
- * picture: "Criterion 3. Proficient: AB, CD. Developing: EF. AI suggestion: Proficient."
+ * picture: "Criterion 3. Proficient: Ana Bautista, Carlo Diaz. Developing: EF.
+ * AI suggestion: Proficient." Full names when given, initials otherwise.
  */
 export function describeDotStrip({ levels, marks, suggested, label }: Pick<DotStripProps, "levels" | "marks" | "suggested" | "label">): string {
   const parts: string[] = [];
   if (label !== undefined) parts.push(`${label}.`);
   const placed = levels.flatMap((level) => {
-    const initials = marks.filter((mark) => mark.level === level).map((mark) => mark.initials);
-    return initials.length === 0 ? [] : [`${level}: ${initials.join(", ")}.`];
+    const who = marks.filter((mark) => mark.level === level).map((mark) => mark.name ?? mark.initials);
+    return who.length === 0 ? [] : [`${level}: ${who.join(", ")}.`];
   });
   parts.push(...(placed.length === 0 ? ["No panel levels yet."] : placed));
   const unplaced = marks.filter((mark) => !levels.includes(mark.level));
   if (unplaced.length > 0) {
-    parts.push(`Not on this scale: ${unplaced.map((mark) => `${mark.initials} (${mark.level})`).join(", ")}.`);
+    parts.push(`Not on this scale: ${unplaced.map((mark) => `${mark.name ?? mark.initials} (${mark.level})`).join(", ")}.`);
   }
   if (suggested !== undefined) parts.push(`AI suggestion: ${suggested}.`);
   return parts.join(" ");

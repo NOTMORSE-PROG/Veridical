@@ -98,9 +98,9 @@ describe("comment places (V-109)", () => {
   });
 });
 
-function Rail({ audience }: { audience: CommentAudience }) {
+function Rail({ audience, initialAuthorId }: { audience: CommentAudience; initialAuthorId?: number }) {
   const workspace = useCommentWorkspace({ audience, checkRunId: 5, sourceFormat: "pdf", onShowRail: () => undefined, onShowManuscript: () => undefined });
-  return <CommentsRail workspace={workspace} />;
+  return <CommentsRail workspace={workspace} initialAuthorId={initialAuthorId} />;
 }
 
 function DocxWithComments() {
@@ -146,6 +146,19 @@ describe("comments rail (V-109)", () => {
     expect(requests.some((request) => request.method === "DELETE")).toBe(false);
     fireEvent.click(within(others).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(requests.some((request) => request.method === "DELETE" && request.path === "/check-runs/5/comments/1")).toBe(true));
+  });
+
+  it("opens filtered to one author when a link asks for them, and the filter still changes", async () => {
+    vi.stubGlobal("fetch", routeFetch({ "/check-runs/5/comments": { items: [
+      comment(1),
+      comment(2, { author: { id: 12, display_name: "Prof. Ben Santos", role: "panelist" } }),
+    ], total: 2, page: 1, page_size: 200 } }).fetcher);
+    renderWithProviders(<Rail audience="instructor" initialAuthorId={12} />);
+    expect(await screen.findByRole("listitem", { name: /by Prof. Ben Santos/ })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: /by Prof. Ana Cruz/ })).toBeNull();
+    expect(screen.getByLabelText("Show")).toHaveValue("Prof. Ben Santos");
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "everyone" } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("offers a panelist no author filter: they only ever see their own comments", async () => {

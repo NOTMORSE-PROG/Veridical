@@ -50,6 +50,7 @@ describe("DotStrip", () => {
   it("handles no marks and a single mark", () => {
     expect(describeDotStrip({ levels, marks: [] })).toBe("No panel levels yet.");
     expect(describeDotStrip({ levels, marks: [{ initials: "GH", level: "Beginning" }] })).toBe("Beginning: GH.");
+    expect(describeDotStrip({ levels, marks: [{ initials: "GH", name: "Gina Herrera", level: "Beginning" }] })).toBe("Beginning: Gina Herrera.");
   });
 
   it("names a mark whose level is not on the scale instead of dropping it", () => {

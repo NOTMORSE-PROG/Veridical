@@ -1,7 +1,7 @@
 // Words and chips the panel screens share (V-109, copy deck 7.11). A state is
 // always an icon and a word, never a colour alone.
 import type { PanelistOut, SheetState } from "../api/types";
-import { NAME_HONORIFICS } from "../config/ui";
+import { INVITE_LINK_VISIBLE_TOKEN_CHARS, NAME_HONORIFICS } from "../config/ui";
 import { formatDate } from "../domain/localDate";
 import type { SignalIconName } from "../ui/icons";
 import type { StatusChipTone } from "../ui/StatusChip";
@@ -96,13 +96,32 @@ export function inviteLinkForThisSite(serverUrl: string, origin: string = window
   return `${origin}${path}`;
 }
 
+/** How the Panelists tab names the "No group" bucket a panelist sits on: what
+ * it holds, since it is not a group a panel is formed for. */
+export const PANEL_NO_GROUP_MEMBER = "Manuscripts not yet in a group";
+
+/** A long link shortened for reading: the site and path stay whole, and the
+ * middle of the last part (the one-time token) is replaced by an ellipsis,
+ * keeping its first and last characters so two links can still be told
+ * apart. Only for display; the full link is what gets copied. */
+export function elideLink(url: string, keep: number = INVITE_LINK_VISIBLE_TOKEN_CHARS): string {
+  const slash = url.lastIndexOf("/");
+  const head = slash >= 0 ? url.slice(0, slash + 1) : "";
+  const tail = slash >= 0 ? url.slice(slash + 1) : url;
+  if (tail.length <= keep * 2 + 1) return url;
+  return `${head}${tail.slice(0, keep)}…${tail.slice(-keep)}`;
+}
+
 /** Score sheet wording for a suggestion the system was not sure about. It is
  * shown for reference only: never pre-filled, never accepted in bulk. */
 export const SHEET_COPY = {
-  unsureTitle: "System suggestion, for reference",
+  sureTitle: "Suggestion",
+  sureChip: "System sure",
+  sureLineShort: "Filled in for you. It counts only once you confirm it.",
+  unsureTitle: "Suggestion, for reference",
   unsureChip: "Not sure",
-  unsureLine: "The system was not sure about this level. Its suggestion is shown for reference.",
-  unsureInjection: "The manuscript contains text addressed to an automated grader, so this suggestion may be affected by it.",
+  unsureLineShort: "Not filled in. Choose the level yourself.",
+  unsureInjectionShort: "Not filled in: the manuscript has text aimed at automatic graders, which may have affected this suggestion.",
   unsureLevelTerm: "Level it leaned to",
   unsureOptionTag: "Not sure",
   useSuggestion: "Use this suggestion",

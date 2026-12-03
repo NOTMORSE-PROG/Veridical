@@ -41,38 +41,47 @@ function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: Sh
   const why = snapshot?.reasoning?.trim() || snapshot?.grading_reasoning?.trim() || explanation?.level_rationale?.trim();
   const actions = (explanation?.raise_actions ?? []).filter((action) => action.trim()).slice(0, 3);
   const evidence: EvidenceItem[] = snapshot?.evidence ?? [];
+  const injection = unsure && snapshot?.unsure_reason === "injection_suspected";
+  const levelText = `${entry.ai_level_name}${entry.ai_points !== null ? ` · ${points(entry.ai_points)} of ${points(entry.max_points)} points` : ""}`;
   return (
     <div className="signal-ai-suggestion" data-confidence={unsure ? "unsure" : "decided"}>
+      {/* The surface is the level, how sure the system was and one line.
+          The explanation waits behind "Why this suggestion", which does not
+          repeat anything already said up here. */}
       <div className="signal-ai-suggestion__head">
-        <span className="signal-ai-suggestion__title">{unsure ? SHEET_COPY.unsureTitle : "AI suggestion"}</span>
-        <StatusChip tone={unsure ? "warning" : "neutral"}>{unsure ? SHEET_COPY.unsureChip : "Not a decision"}</StatusChip>
+        <span className="signal-ai-suggestion__title">{unsure ? SHEET_COPY.unsureTitle : SHEET_COPY.sureTitle}</span>
+        <span className="signal-vis-chips">
+          {/* An unsure suggestion is not a level the system stands behind, so
+              its level is named for what it is, in words and not only for
+              screen readers. */}
+          {unsure && <span className="signal-ai-suggestion__term" aria-hidden="true">{SHEET_COPY.unsureLevelTerm}:</span>}
+          <IconChip icon="target" label={`${unsure ? SHEET_COPY.unsureLevelTerm : "Suggested level"}: ${entry.ai_level_name}${entry.ai_points !== null ? `, ${points(entry.ai_points)} of ${points(entry.max_points)} points` : ""}`}>
+            {levelText}
+          </IconChip>
+          {unsure
+            ? <IconChip icon="warning" tone="warning">{SHEET_COPY.unsureChip}</IconChip>
+            : <IconChip icon="eye">{SHEET_COPY.sureChip}</IconChip>}
+        </span>
       </div>
       {/* Plain ink, not the suggestion panel's yellow uppercase eyebrow, which
           read at about 1.4:1 on this background and shouted a full sentence. */}
-      {unsure && <p className="signal-ai-suggestion__unsure">{SHEET_COPY.unsureLine}</p>}
-      {unsure && snapshot?.unsure_reason === "injection_suspected" && <p className="signal-ai-suggestion__label">{SHEET_COPY.unsureInjection}</p>}
-      <p className="signal-ai-suggestion__label">{explanation?.label?.trim() || SUGGESTION_LABEL}</p>
-      <dl className="signal-ai-suggestion__facts">
-        <div>
-          <dt>{unsure ? SHEET_COPY.unsureLevelTerm : "Suggested level"}</dt>
-          <dd>{entry.ai_level_name}{entry.ai_points !== null ? `, ${points(entry.ai_points)} of ${points(entry.max_points)} points` : ""}</dd>
+      <p className="signal-ai-suggestion__unsure">{injection ? SHEET_COPY.unsureInjectionShort : unsure ? SHEET_COPY.unsureLineShort : SHEET_COPY.sureLineShort}</p>
+      <Disclosure summary="Why this suggestion" summaryLabel={`Why this suggestion: ${entry.text}`}>
+        <div className="signal-copy-flow">
+          <p className="signal-ai-suggestion__label">{explanation?.label?.trim() || SUGGESTION_LABEL}</p>
+          <dl className="signal-ai-suggestion__facts">
+            <div>
+              <dt>Why this level</dt>
+              <dd>{why || "No explanation was recorded for this suggestion."}</dd>
+            </div>
+            {!top && explanation?.next_level_gap?.trim() && <div><dt>Missing for the next level</dt><dd>{explanation.next_level_gap}</dd></div>}
+            {!top && actions.length > 0 && (
+              <div><dt>What would raise it</dt><dd><ol className="signal-ai-suggestion__actions">{actions.map((action) => <li key={action}>{action}</li>)}</ol></dd></div>
+            )}
+          </dl>
+          {top && <p className="signal-field-hint">This is the highest level.</p>}
         </div>
-        <div>
-          <dt>Why this level</dt>
-          <dd>{why || "No explanation was recorded for this suggestion."}</dd>
-        </div>
-      </dl>
-      {top ? <p className="signal-field-hint">This is the highest level.</p>
-        : (explanation?.next_level_gap?.trim() || actions.length > 0) && (
-          <Disclosure summary="Missing for the next level, and what would raise it" summaryLabel={`Missing for the next level, and what would raise it: ${entry.text}`}>
-            <dl className="signal-ai-suggestion__facts">
-              {explanation?.next_level_gap?.trim() && <div><dt>Missing for the next level</dt><dd>{explanation.next_level_gap}</dd></div>}
-              {actions.length > 0 && (
-                <div><dt>What would raise it</dt><dd><ol className="signal-ai-suggestion__actions">{actions.map((action) => <li key={action}>{action}</li>)}</ol></dd></div>
-              )}
-            </dl>
-          </Disclosure>
-        )}
+      </Disclosure>
       {evidence.length > 0 && (
         <Disclosure summary={`Show quoted evidence (${evidence.length})`} summaryLabel={`Show quoted evidence for: ${entry.text}`}>
           <ul className="signal-sheet-evidence">

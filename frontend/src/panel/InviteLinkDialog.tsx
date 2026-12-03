@@ -7,6 +7,8 @@ import { formatDateTime } from "../domain/localDate";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { SetupIcon } from "../ui/SetupVisuals";
+import { elideLink } from "./panelWords";
 
 export interface IssuedLink {
   name: string;
@@ -20,6 +22,8 @@ export function InviteLinkDialog({ link, onClose }: { link: IssuedLink; onClose:
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
+  const [showWhole, setShowWhole] = useState(false);
+  const wholeShown = showWhole || copyFailed;
   const fieldRef = useRef<HTMLInputElement>(null);
   const closeAnywayRef = useRef<HTMLButtonElement>(null);
 
@@ -82,20 +86,35 @@ export function InviteLinkDialog({ link, onClose }: { link: IssuedLink; onClose:
       {link.reissued && <p>The earlier link for {link.name} no longer works.</p>}
       <p>Copy this link now and send it yourself. VERIDICAL does not send email and will not show this link again.</p>
       <div className="signal-copy-field">
-        <input
-          ref={fieldRef}
-          type="text"
-          readOnly
-          value={link.url}
-          aria-label="One-time invite link"
-          className="signal-input"
-          onFocus={(event) => event.currentTarget.select()}
-          // Selecting the link and pressing Ctrl+C counts as copying it too.
-          onCopy={() => { setCopied(true); setConfirmingClose(false); }}
-          data-dialog-initial-focus=""
-        />
-        <Button variant="primary" onClick={() => { void copy(); }}>Copy link</Button>
+        {/* The site and path read first and the token's middle is elided, so
+            the box looks like a link and not a run of random characters. */}
+        <span className="signal-copy-field__link" title={link.url} aria-hidden="true">
+          <SetupIcon name="link" />
+          <span className="signal-copy-field__link-text">{elideLink(link.url)}</span>
+        </span>
+        <Button variant="primary" onClick={() => { void copy(); }} data-dialog-initial-focus="">Copy link</Button>
       </div>
+      {/* The whole link, for reading or selecting by hand. It stays in the
+          page while folded away so the copy fallback can still select it, and
+          opens by itself when copying needs Ctrl+C. */}
+      <button type="button" className="signal-link-button signal-copy-field__toggle" aria-expanded={wholeShown}
+        onClick={() => setShowWhole((value) => !value)}>
+        {wholeShown ? "Hide the whole link" : "Show the whole link"}
+      </button>
+      <input
+        ref={fieldRef}
+        type="text"
+        readOnly
+        value={link.url}
+        aria-label="One-time invite link"
+        className={wholeShown ? "signal-input" : "signal-input signal-visually-hidden"}
+        tabIndex={wholeShown ? undefined : -1}
+        // Selected from its start, so the site stays in view rather than the
+        // box scrolling to the token's end.
+        onFocus={(event) => event.currentTarget.setSelectionRange(0, event.currentTarget.value.length, "backward")}
+        // Selecting the link and pressing Ctrl+C counts as copying it too.
+        onCopy={() => { setCopied(true); setConfirmingClose(false); }}
+      />
       <p role="status" aria-live="polite" className={copied ? "signal-copy-field__status" : "signal-visually-hidden"}>
         {copied ? "Link copied." : ""}
       </p>

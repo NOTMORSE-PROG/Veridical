@@ -192,6 +192,10 @@ export const COMMENT_QUOTE_MAX_CHARS = 1000;
 export const COMMENT_RECTS_MAX = 60;
 // Mirrors PANEL_OVERRIDE_REASON_MAX_CHARS.
 export const PANEL_REASON_MAX_CHARS = 2000;
+
+// How many characters of an invite token stay visible at each end when the
+// invite link is shown shortened; the copied link is always whole.
+export const INVITE_LINK_VISIBLE_TOKEN_CHARS = 6;
 // A dragged or two-click area smaller than this share of the page on either
 // side is read as a stray click, not an area.
 export const COMMENT_AREA_MIN_FRACTION = 0.02;

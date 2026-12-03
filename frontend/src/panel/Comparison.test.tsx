@@ -4,7 +4,7 @@ import type { ComparisonCriterionOut, ComparisonPanelistOut, PanelComparisonOut 
 import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { routeFetch } from "../test/routeFetch";
-import { agreementWords, comparisonCsv, dotStripLevels, isChanged, proposalText } from "./comparisonView";
+import { agreementLook, agreementText, agreementWords, commentCounts, comparisonCsv, disagreementLimit, dotStripLevels, isChanged, proposalText } from "./comparisonView";
 import { PanelComparisonPage } from "./PanelComparisonPage";
 import { initialsOf, uniqueInitials } from "./panelWords";
 
@@ -58,6 +58,28 @@ describe("comparison maths in words (V-109)", () => {
     expect(agreementWords(criterion({ spread: 1 }))).toBe("1 point apart");
   });
 
+  it("says on the row why one spread is a disagreement and the same spread elsewhere is not", () => {
+    // One point apart on a 2-point criterion is over a quarter of its points;
+    // on a 4-point criterion it is exactly the limit, which is allowed.
+    const small = criterion({ max_points: 2, spread: 1, disagreement: true });
+    const large = criterion({ max_points: 4, spread: 1, disagreement: false });
+    expect(disagreementLimit(small, 0.25)).toBe(0.5);
+    expect(agreementLook(small, 0.25)).toEqual({ kind: "disagree", word: "Disagree", detail: "1 point apart, more than the 0.5 points allowed on a 2-point criterion" });
+    expect(agreementLook(large, 0.25)).toEqual({ kind: "within", word: "Within limit", detail: "1 point apart, within the 1 point allowed on a 4-point criterion" });
+    expect(agreementLook(AGREED, 0.25)).toEqual({ kind: "same", word: "Same level", detail: null });
+    expect(agreementLook(criterion({ n_submitted: 1, spread: null }), 0.25).kind).toBe("waiting");
+    expect(agreementText(small, 0.25)).toBe("Disagree: 1 point apart, more than the 0.5 points allowed on a 2-point criterion");
+    // The flag stays the server's: the words follow it, never a local guess.
+    expect(agreementLook(criterion({ max_points: 4, spread: 1, disagreement: true }), 0.25).kind).toBe("disagree");
+  });
+
+  it("counts comments by their author's account and skips a removed author", () => {
+    const counts = commentCounts([{ author: { id: 11 } }, { author: { id: 11 } }, { author: { id: 12 } }, { author: { id: null } }]);
+    expect(counts.get(11)).toBe(2);
+    expect(counts.get(12)).toBe(1);
+    expect(counts.size).toBe(2);
+  });
+
   it("marks a level as changed only against the AI proposal, and draws only submitted levels", () => {
     const row = criterion({});
     expect(isChanged(row, row.entries[0])).toBe(true);
@@ -82,8 +104,10 @@ describe("comparison maths in words (V-109)", () => {
   });
 
   it("exports the table with drafts as Not in yet and pass marks in points", () => {
-    const csv = comparisonCsv(DATA.sections[0], DATA.panelists);
-    expect(csv.split("\r\n")[0]).toBe("Criterion,Scope,AI suggestion,Your level,Prof. Reyes,Prof. Santos,Prof. Cruz,Mean points,Agreement");
+    const csv = comparisonCsv(DATA.sections[0], DATA.panelists, DATA.disagreement_spread_fraction);
+    expect(csv.split("\r\n")[0]).toBe("Criterion,Scope,AI suggestion,Your level (instructor),Prof. Reyes,Prof. Santos,Prof. Cruz,Mean points,Agreement");
+    expect(csv).toContain("Not recorded yet");
+    expect(csv).toContain("Disagree: 3 points apart");
     expect(csv).toContain("Not in yet");
     expect(csv).toContain("Pass mark: 80 out of 100 (6.4 of 8 points)");
     expect(csv).not.toContain("%");
@@ -108,12 +132,29 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     const rows = within(table).getAllByRole("row");
     const disagree = rows.find((row) => row.textContent?.includes("Findings are discussed"))!;
     expect(disagree).toHaveClass("signal-comparison-table__row--disagree");
-    expect(within(disagree).getByText(/Disagreement: 3 points apart/)).toBeInTheDocument();
+    // The row header holds the criterion and nothing else, so it stays short when read out.
+    const criterionCell = within(disagree).getByRole("rowheader");
+    expect(criterionCell).toHaveTextContent(/^\d+\. Findings are discussed/);
+    expect(within(criterionCell).queryByText("Disagree")).toBeNull();
+    // The agreement and its dot strip sit right under it, in the same sticky column, tied to that header.
+    const agreement = disagree.nextElementSibling as HTMLElement;
+    expect(agreement).toHaveClass("signal-comparison-table__agreement-row", "signal-comparison-table__row--disagree");
+    const agreementCell = agreement.querySelector("td")!;
+    expect(agreementCell).toHaveAttribute("headers", criterionCell.id);
+    expect(within(agreementCell).getByText("Disagree")).toBeInTheDocument();
+    expect(within(agreementCell).getByText("3 points apart, more than the 1 point allowed on a 4-point criterion")).toBeInTheDocument();
+    expect(agreementCell.querySelector(".signal-chart-dotstrip")).not.toBeNull();
+    // The strip's one text equivalent names panelists in full, not by initials.
+    expect(agreementCell.querySelector(".signal-chart-sr-only")).toHaveTextContent(/Prof\. Reyes/);
+    expect(within(table).getByRole("columnheader", { name: /Your level\s*Instructor, on the report/ })).toBeInTheDocument();
+    expect(within(disagree).getByText("Not recorded yet")).toBeInTheDocument();
     expect(within(disagree).getByText("Not in yet")).toBeInTheDocument();
     expect(within(disagree).queryByText(/Developing/)).not.toBeInTheDocument();
     expect(within(disagree).getByText("2.5")).toBeInTheDocument();
     const agreed = rows.find((row) => row.textContent?.includes("Method is justified"))!;
-    expect(within(agreed).getByText("Same level")).toBeInTheDocument();
+    expect(within(agreed.nextElementSibling as HTMLElement).getByText("Same level")).toBeInTheDocument();
+    // The mean column stays pinned to the right edge.
+    expect(within(table).getByRole("columnheader", { name: "Mean" })).toHaveClass("signal-comparison-table__mean");
     expect(table).toHaveTextContent("7 of 8");
     expect(table).toHaveTextContent("5.5 of 8");
     expect(table).toHaveTextContent("Pass mark: 80 out of 100 (6.4 of 8 points)");
@@ -139,6 +180,19 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     expect(screen.getByText(/Disagreement means the submitted points are further apart/)).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "How to read this table" }));
     expect(screen.getByText(/Disagreement means the submitted points are further apart/)).toBeVisible();
+  });
+
+  it("shows each panelist's comment count with a way to the comments", async () => {
+    const comment = (id: number) => ({
+      id, check_run_id: 5, author: { id: 11, display_name: "Prof. Reyes", role: "panelist" }, is_mine: false, page: 1,
+      anchor: { kind: "pdf_region", page: 1, rects: [] }, quote_verified: false, body: "a", created_at: "2026-11-28T00:00:00Z", edited_at: null, edited: false,
+    });
+    renderPage({ "/check-runs/5/comments": { items: [comment(1), comment(2)], total: 2, page: 1, page_size: 200 } });
+    const link = await screen.findByRole("link", { name: "2 comments by Prof. Reyes, open the comments" });
+    // It opens the comments filtered to that panelist's account.
+    expect(link).toHaveAttribute("href", "/report/5/document?comments=1&pane=review&author=11");
+    expect(screen.getAllByText("No comments")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Read comments (2)" })).toHaveAttribute("href", "/report/5/document?comments=1&pane=review");
   });
 
   it("opens a changed level's reason from its cell", async () => {

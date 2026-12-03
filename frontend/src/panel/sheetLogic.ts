@@ -141,21 +141,48 @@ export function confirmedPoints(entries: readonly SheetEntryOut[], pending: Read
   return entries.reduce((sum, entry) => sum + (entry.confirmed && entry.points !== null && !pending.has(entry.criterion_id) ? entry.points : 0), 0);
 }
 
-/** The counts the submit dialog states: suggestions the panelist accepted,
- * kept apart from the levels they chose themselves (instead of a suggestion,
- * where the system was not sure, or where there was none), and presentation
- * rows. An unsure suggestion is only shown for reference, so a level chosen
- * there is the panelist's own whether or not it matches. */
-export function submitSummary(sheet: PanelSheetOut): { accepted: number; changed: number; unsure: number; chosen: number; presentation: number } {
+export interface SubmitCounts {
+  // Paper rows whose level is the suggested one, whether the system was sure
+  // of it or the panelist took it with "Use this suggestion".
+  accepted: number;
+  // Of those, the ones the system was not sure about.
+  acceptedUnsure: number;
+  // Paper rows with a suggestion where the panelist chose another level.
+  changed: number;
+  // Paper rows with no suggestion at all.
+  chosen: number;
+  presentation: number;
+}
+
+/** The counts the submit dialog states. Every paper row with a level lands
+ * in exactly one of accepted, changed or chosen, so the three add up to the
+ * paper rows scored. Taking a suggestion the system was unsure of is still
+ * taking the suggestion, and is counted as accepted with a note. */
+export function submitSummary(sheet: PanelSheetOut): SubmitCounts {
   const entries = sheet.sections.flatMap((section) => section.entries);
-  const paperChosen = (entry: SheetEntryOut) => entry.scope !== "presentation" && entry.level_name !== null;
+  const paper = entries.filter((entry) => entry.scope !== "presentation" && entry.level_name !== null);
+  const accepted = paper.filter((entry) => entry.ai_level_name !== null && entry.level_name === entry.ai_level_name);
   return {
-    accepted: entries.filter((entry) => hasDecidedSuggestion(entry) && entry.level_name === entry.ai_level_name).length,
-    changed: entries.filter((entry) => hasDecidedSuggestion(entry) && entry.level_name !== null && entry.level_name !== entry.ai_level_name).length,
-    unsure: entries.filter((entry) => paperChosen(entry) && hasUnsureSuggestion(entry)).length,
-    chosen: entries.filter((entry) => paperChosen(entry) && entry.ai_level_name === null).length,
+    accepted: accepted.length,
+    acceptedUnsure: accepted.filter(hasUnsureSuggestion).length,
+    changed: paper.filter((entry) => entry.ai_level_name !== null && entry.level_name !== entry.ai_level_name).length,
+    chosen: paper.filter((entry) => entry.ai_level_name === null).length,
     presentation: entries.filter((entry) => entry.scope === "presentation" && entry.level_name !== null).length,
   };
+}
+
+/** The submit dialog's lines, one per kind of row that is present. Accepted
+ * and changed are always said, so a zero is visible rather than missing. */
+export function submitSummaryLines(counts: SubmitCounts): string[] {
+  const lines = [
+    `${count(counts.accepted, "suggestion", "suggestions")} accepted${counts.acceptedUnsure > 0
+      ? ` (${counts.acceptedUnsure === counts.accepted && counts.accepted === 1 ? "the system was" : `${counts.acceptedUnsure} where the system was`} not sure)`
+      : ""}`,
+    `${count(counts.changed, "level", "levels")} you chose instead of the suggestion`,
+  ];
+  if (counts.chosen > 0) lines.push(`${count(counts.chosen, "level", "levels")} you chose where there was no suggestion`);
+  if (counts.presentation > 0) lines.push(`${count(counts.presentation, "presentation criterion", "presentation criteria")} scored`);
+  return lines;
 }
 
 /** The progress sentence at the top of the sheet: how many are scored, then
@@ -171,16 +198,17 @@ export function progressSentence(progress: SheetProgress): string {
   return parts.join(" ");
 }
 
-/** The row's own words for where it stands. */
+/** The row's own words for where it stands. A confirmed row starts with the
+ * same word as its chip, so the chip and the line never seem to disagree. */
 export function rowStateLine(entry: SheetEntryOut, state: RowState, pending?: PendingChange): string {
   switch (state) {
-    case "suggested": return "Suggested level. Not confirmed by you yet.";
-    case "kept": return "You kept the suggested level.";
-    case "changed": return `You changed this from ${entry.ai_level_name} to ${entry.level_name}.`;
+    case "suggested": return "To confirm: the suggested level is filled in, but not confirmed by you yet.";
+    case "kept": return "Confirmed: you kept the suggested level.";
+    case "changed": return `Confirmed: you changed this from ${entry.ai_level_name} to ${entry.level_name}.`;
     case "changing": return `You are changing this from ${entry.ai_level_name} to ${pending?.level}. Give a reason, then save it.`;
-    case "empty": return "Needs your score.";
-    case "used": return "You chose the level the system suggested for reference.";
-    case "scored": return "You scored this.";
+    case "empty": return "Not scored: choose a level.";
+    case "used": return "Confirmed: you used the suggestion.";
+    case "scored": return "Confirmed: you chose this level.";
   }
 }
 
