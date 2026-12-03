@@ -22,6 +22,7 @@ class AutomaticGradeRow(Protocol):
     decision_basis: str | None
     support_caution: str | None
     support_caution_scope: bool
+    support_check_incomplete: bool
     later_note: str | None
     agreeing_passes: int | None
     grading_passes: int | None
@@ -67,5 +68,12 @@ def automatic_grade_caution(row: AutomaticGradeRow) -> str | None:
         return getattr(row, "later_note", None)
     # A level quoted passages cannot show at all: say what the grade is about,
     # not that a check failed.
-    template = "scope_caution" if getattr(row, "support_caution_scope", False) else "caution"
+    if getattr(row, "support_caution_scope", False):
+        template = "scope_caution"
+    elif getattr(row, "support_check_incomplete", False):
+        # The quote check gave no usable answer for this criterion, so it says
+        # nothing about the grade either way; it must not read as a rejection.
+        template = "incomplete_caution"
+    else:
+        template = "caution"
     return _copy()[template].format(reason=reason)

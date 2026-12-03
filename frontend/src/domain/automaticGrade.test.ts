@@ -29,6 +29,21 @@ describe("automaticGradeLines", () => {
       .toBe(`The quote check did not support this grade: ${caution}`);
   });
 
+  it("says a quote check that did not finish neither confirms nor questions the grade", () => {
+    const stored = "The evidence-support response was missing, ambiguous or incomplete.";
+    const unfinished = { agreeing_passes: 2, grading_passes: 2, support_caution: stored, support_check_incomplete: true };
+    expect(automaticGradeCaution(unfinished))
+      .toBe("The quote check did not give a usable answer for this criterion, so it neither confirms nor questions this grade.");
+    expect(automaticGradeCaution(unfinished)).not.toContain("did not support");
+    expect(automaticGradeChip(unfinished)).toBe(AUTOMATIC_GRADE_COPY.chip_caution);
+    // A real "not supported" answer keeps its own wording and reason.
+    const rejected = { agreeing_passes: 2, grading_passes: 2, support_caution: "The quote shows the topic only.", support_check_incomplete: false };
+    expect(automaticGradeCaution(rejected)).toBe("The quote check did not support this grade: The quote shows the topic only.");
+    // A level quotes cannot show keeps the scope wording even if the check also did not finish.
+    const scope = "This grade is about the whole paper, such as its tone, which a few quoted passages cannot show.";
+    expect(automaticGradeCaution({ ...unfinished, support_caution: scope, support_caution_scope: true })).toBe(scope);
+  });
+
   it("labels the grade the same way as its caution", () => {
     const base = { agreeing_passes: 2, grading_passes: 2, support_caution: "Quotes cannot confirm this grade." };
     expect(automaticGradeChip({ ...base, support_caution_scope: true })).toBe(AUTOMATIC_GRADE_COPY.chip_scope_caution);

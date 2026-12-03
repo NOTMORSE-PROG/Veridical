@@ -138,6 +138,9 @@ class CriterionResultOut(BaseModel):
     # The evidence check could not apply to this kind of level (BUG-608), so
     # the caution is shown without "not confirmed".
     support_caution_scope: bool = False
+    # The quote check gave no usable answer for this criterion, so the caution
+    # says it did not finish rather than that it did not support the grade.
+    support_check_incomplete: bool = False
     # Added at report time to a grade saved before the whole-paper rule
     # (BUG-611); never part of the stored result.
     later_note: str | None = None
@@ -745,6 +748,9 @@ class PublicCriterionResultOut(BaseModel):
     # The evidence check could not apply to this kind of level (BUG-608), so
     # the caution is shown without "not confirmed".
     support_caution_scope: bool = False
+    # The quote check gave no usable answer for this criterion, so the caution
+    # says it did not finish rather than that it did not support the grade.
+    support_check_incomplete: bool = False
     # Added at report time to a grade saved before the whole-paper rule
     # (BUG-611); never part of the stored result.
     later_note: str | None = None

@@ -9,6 +9,7 @@ export const AUTOMATIC_GRADE_COPY = {
   single_verified_pass: "Graded automatically: only one grading pass gave a grade with quotes found in the manuscript, so its grade was used. The other pass's grade had no quotes found in the manuscript, so it was not used.",
   caution: "The quote check did not support this grade: {reason}",
   scope_caution: "{reason}",
+  incomplete_caution: "The quote check did not give a usable answer for this criterion, so it neither confirms nor questions this grade.",
   chip_caution: "evidence not confirmed",
   chip_scope_caution: "quotes cannot confirm",
   allRecorded: "Every criterion has a recorded outcome. Automatic grades are listed in the Grades tab, where Change grade sets a different level. Continue to the Findings tab.",
@@ -17,7 +18,7 @@ export const AUTOMATIC_GRADE_COPY = {
   changeAgain: "Change grade again",
 } as const;
 
-type AutomaticGradeRow = Pick<CriterionResultOut, "decision_basis" | "support_caution" | "support_caution_scope" | "later_note" | "agreeing_passes" | "grading_passes">;
+type AutomaticGradeRow = Pick<CriterionResultOut, "decision_basis" | "support_caution" | "support_caution_scope" | "support_check_incomplete" | "later_note" | "agreeing_passes" | "grading_passes">;
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (_match, key: string) => String(values[key]));
@@ -81,8 +82,13 @@ export function automaticGradeCaution(row: AutomaticGradeRow): string | null {
   // worded to say it came later.
   if (!reason) return row.later_note || null;
   // A level quoted passages cannot show at all: the caution says what the
-  // grade is about, not that a check failed.
-  const template = row.support_caution_scope ? AUTOMATIC_GRADE_COPY.scope_caution : AUTOMATIC_GRADE_COPY.caution;
+  // grade is about, not that a check failed. A quote check that gave no
+  // usable answer says it did not finish, not that it rejected the grade.
+  const template = row.support_caution_scope
+    ? AUTOMATIC_GRADE_COPY.scope_caution
+    : row.support_check_incomplete
+      ? AUTOMATIC_GRADE_COPY.incomplete_caution
+      : AUTOMATIC_GRADE_COPY.caution;
   return fill(template, { reason: /[.!?]$/.test(reason) ? reason : `${reason}.` });
 }
 

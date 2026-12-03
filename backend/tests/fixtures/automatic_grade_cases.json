@@ -40,6 +40,17 @@
     "caution": "The quote check did not support this grade: The quote shows the method, not the results."
   },
   {
+    "name": "a quote check that did not finish says so, not that it rejected the grade",
+    "row": {
+      "agreeing_passes": 2,
+      "grading_passes": 2,
+      "support_caution": "The evidence-support response was missing, ambiguous or incomplete.",
+      "support_check_incomplete": true
+    },
+    "lines": ["Graded automatically: the AI chose this grade in 2 of 2 grading passes. Matching passes show consistency, not confirmation."],
+    "caution": "The quote check did not give a usable answer for this criterion, so it neither confirms nor questions this grade."
+  },
+  {
     "name": "a caution with no automatic grade prints nothing",
     "row": {"support_caution": "orphaned caution"},
     "lines": [],

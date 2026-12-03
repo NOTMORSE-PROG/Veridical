@@ -324,7 +324,7 @@ def test_get_check_run_lists_its_rubrics(logged_in):
 @live
 def test_rerun_estimate_prices_a_selection_against_the_calls_left_today(logged_in):
     client, manuscript_id, paper_id, outcomes_id = logged_in
-    per_batch = get_settings().check_run_estimate_calls_per_batch
+    allowance = get_settings().check_run_estimate_integrity_calls
 
     resp = client.get(
         "/check-runs/rerun-estimate",
@@ -334,14 +334,23 @@ def test_rerun_estimate_prices_a_selection_against_the_calls_left_today(logged_i
     assert resp.status_code == 200
     body = resp.json()
     assert [r["rubric_id"] for r in body["rubrics"]] == [paper_id, outcomes_id]
-    assert body["predicted_calls_typical"] == body["predicted_calls"] == 2 * per_batch
+    priced = sum(
+        r["predicted_grading_calls"] + r["predicted_explanation_calls"] for r in body["rubrics"]
+    )
+    # The manuscript has no earlier check: the integrity allowance is added once.
+    assert body["predicted_calls_typical"] == body["predicted_calls"] == priced + allowance
+    assert body["integrity_calls_allowance"] == allowance
+    assert (
+        body["integrity_calls_allowance_worst_case"]
+        == get_settings().check_run_estimate_integrity_calls_worst_case
+    )
     assert body["predicted_calls_worst_case"] >= body["predicted_calls_typical"]
     assert isinstance(body["calls_remaining"], int)
     assert body["fits_remaining_quota"] == (
         body["predicted_calls_worst_case"] <= body["calls_remaining"]
     )
     assert body["fits_typical"] == (body["predicted_calls_typical"] <= body["calls_remaining"])
-    assert body["integrity_checks_included"] is False
+    assert body["integrity_checks_included"] is (allowance > 0)
     assert body["items"][0]["estimate_basis"] == "modelled"
     # The fields a client already reads are still there.
     assert body["items"][0]["manuscript_id"] == manuscript_id

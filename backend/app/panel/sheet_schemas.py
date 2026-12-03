@@ -328,6 +328,7 @@ class PanelistCriterionOut(BaseModel):
     decision_basis: str | None = None
     support_caution: str | None = None
     support_caution_scope: bool | None = None
+    support_check_incomplete: bool | None = None
     later_note: str | None = None
     agreeing_passes: int | None = None
     grading_passes: int | None = None

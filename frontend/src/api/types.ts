@@ -533,6 +533,7 @@ export interface CriterionResultOut extends ResultRowCommon {
   reason_codes?: string[] | null;
   support_caution?: string | null;
   support_caution_scope?: boolean;
+  support_check_incomplete?: boolean;
   later_note?: string | null;
   agreeing_passes?: number | null;
   grading_passes?: number | null;
@@ -553,6 +554,7 @@ export interface PublicCriterionResultOut extends ResultRowCommon {
   decision_basis?: CriterionResultOut["decision_basis"];
   support_caution?: string | null;
   support_caution_scope?: boolean;
+  support_check_incomplete?: boolean;
   later_note?: string | null;
   agreeing_passes?: number | null;
   grading_passes?: number | null;

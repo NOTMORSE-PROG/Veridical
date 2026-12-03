@@ -5,6 +5,7 @@
   "single_verified_pass": "Graded automatically: only one grading pass gave a grade with quotes found in the manuscript, so its grade was used. The other pass's grade had no quotes found in the manuscript, so it was not used.",
   "caution": "The quote check did not support this grade: {reason}",
   "scope_caution": "{reason}",
+  "incomplete_caution": "The quote check did not give a usable answer for this criterion, so it neither confirms nor questions this grade.",
   "chip_caution": "evidence not confirmed",
   "chip_scope_caution": "quotes cannot confirm"
 }

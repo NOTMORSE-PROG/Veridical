@@ -580,10 +580,16 @@ def _automatic_grade(
         # The evidence check could not apply to this kind of level at all, so
         # the caution says what the grade is about rather than "not confirmed".
         caution = scope_wording(scope)[1]
+    shown = clean_caution(caution)
+    support = detail.get("support_check")
+    incomplete = isinstance(support, dict) and support.get("status") == "incomplete"
     return {
         "decision_basis": basis if basis in _DECISION_BASES else None,
-        "support_caution": clean_caution(caution),
+        "support_caution": shown,
         "support_caution_scope": bool(scope and caution),
+        # The quote check left no usable answer for this criterion; the
+        # caution then says it did not finish, not that it rejected the grade.
+        "support_check_incomplete": bool(shown and not scope and incomplete),
         "agreeing_passes": sum(
             normalize_verdict(vote) == normalize_verdict(verdict) for vote in real
         )

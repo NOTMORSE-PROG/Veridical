@@ -698,6 +698,9 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         "decision_basis",
         "support_caution",
         "support_caution_scope",
+        # Whether the quote check finished for this criterion; it only picks
+        # which caution sentence is shown, and says nothing private.
+        "support_check_incomplete",
         "later_note",
         "agreeing_passes",
         "grading_passes",

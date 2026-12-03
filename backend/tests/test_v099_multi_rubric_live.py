@@ -6,6 +6,7 @@ export, and the rubric fields that drive them. Own scratch DB, same
 convention as the other live tests.
 """
 
+import math
 import os
 import time
 from decimal import Decimal
@@ -1030,6 +1031,16 @@ async def test_a_rubric_applied_as_a_second_rubric_can_no_longer_be_edited(sessi
 # --- pricing a selection -----------------------------------------------------
 
 
+def _batch_typical(criteria: int) -> int:
+    """Typical grading calls for one batch of `criteria` criteria."""
+    settings = get_settings()
+    return (
+        settings.check_run_estimate_grading_passes
+        + settings.check_run_estimate_support_calls_per_batch
+        + math.ceil(Decimal(str(settings.check_run_estimate_extra_calls_per_criterion)) * criteria)
+    )
+
+
 async def test_estimate_prices_each_rubric_and_leaves_presentation_criteria_out(session_factory):
     async with session_factory() as session:
         instructor = await _instructor(session)
@@ -1041,8 +1052,7 @@ async def test_estimate_prices_each_rubric_and_leaves_presentation_criteria_out(
             [{"text": "a"}, {"text": "b"}, {"text": "c", "scope": CriterionScope.presentation}],
         )
         second, _ = await _rubric(session, instructor, "Outcomes", [{"text": "d"}])
-        settings = get_settings()
-        per_batch = settings.check_run_estimate_calls_per_batch
+        allowance = get_settings().check_run_estimate_integrity_calls
 
         estimate = await estimate_rerun_calls(
             session,
@@ -1056,8 +1066,13 @@ async def test_estimate_prices_each_rubric_and_leaves_presentation_criteria_out(
         assert [
             (r.rubric_id, r.ai_graded_criteria, r.presentation_criteria) for r in estimate.rubrics
         ] == [(first.id, 2, 1), (second.id, 1, 0)]
-        assert [r.predicted_grading_calls for r in estimate.rubrics] == [per_batch, per_batch]
-        assert estimate.predicted_calls == 2 * per_batch
+        # The presentation criterion is not priced: two criteria, not three.
+        assert [r.predicted_grading_calls for r in estimate.rubrics] == [
+            _batch_typical(2),
+            _batch_typical(1),
+        ]
+        # The integrity allowance is added once for the check, not per rubric.
+        assert estimate.predicted_calls == _batch_typical(2) + _batch_typical(1) + allowance
         assert estimate.fits_remaining_quota is True
 
 
@@ -1067,19 +1082,20 @@ async def test_estimate_says_a_selection_does_not_fit_what_is_left_today(session
         manuscript = await _manuscript(session, instructor)
         first, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}])
         second, _ = await _rubric(session, instructor, "Outcomes", [{"text": "b"}])
-        per_batch = get_settings().check_run_estimate_calls_per_batch
+        settings = get_settings()
+        typical = 2 * _batch_typical(1) + settings.check_run_estimate_integrity_calls
 
         estimate = await estimate_rerun_calls(
             session,
             instructor.id,
             [manuscript.id],
             rubric_ids=[first.id, second.id],
-            calls_remaining=2 * per_batch - 1,
+            calls_remaining=typical - 1,
             daily_limit=20,
         )
 
-        assert estimate.predicted_calls == 2 * per_batch
-        assert estimate.calls_remaining == 2 * per_batch - 1
+        assert estimate.predicted_calls == typical
+        assert estimate.calls_remaining == typical - 1
         assert estimate.fits_remaining_quota is False
 
 
@@ -1093,7 +1109,9 @@ async def test_estimate_leaves_the_fit_unknown_when_remaining_calls_are_not_give
         estimate = await estimate_rerun_calls(session, instructor.id, [], rubric_ids=[rubric.id])
 
         assert estimate.fits_remaining_quota is None
-        assert estimate.predicted_calls == get_settings().check_run_estimate_calls_per_batch
+        assert estimate.predicted_calls == (
+            _batch_typical(1) + get_settings().check_run_estimate_integrity_calls
+        )
 
 
 async def test_estimate_refuses_a_rubric_listed_twice(session_factory):
@@ -1566,7 +1584,6 @@ async def test_estimate_does_not_price_again_a_rubric_the_measured_check_already
         extra = await _rubric(session, instructor, "Extra", [{"text": "c", "levels": SCALE}])
         history = await _finished_check(session, instructor, manuscript, [paper, outcomes], 3)
         await _logged_calls(session, history.id, 9)
-        per_batch = get_settings().check_run_estimate_calls_per_batch
 
         same = await estimate_rerun_calls(
             session, instructor.id, [manuscript.id], rubric_ids=[paper[0].id, outcomes[0].id]
@@ -1586,26 +1603,76 @@ async def test_estimate_does_not_price_again_a_rubric_the_measured_check_already
         assert same.items[0].estimate_basis == "measured"
         assert same.items[0].integrity_checks_included is True
         assert same.integrity_checks_included is True
-        # Only the grading of the rubric that check did not apply is added.
-        assert more.predicted_calls_typical == 9 + per_batch + 3
+        # Only the grading of the rubric that check did not apply is added;
+        # the measured calls already hold that check's integrity calls.
+        assert more.predicted_calls_typical == 9 + _batch_typical(1) + 3
+        assert more.integrity_calls_allowance == same.integrity_calls_allowance == 0
+        assert more.integrity_calls_allowance_worst_case == 0
 
 
-async def test_estimate_marks_a_manuscript_without_history_as_modelled_without_integrity_calls(
+async def test_estimate_gives_a_manuscript_without_history_the_integrity_allowance(
     session_factory,
 ):
     async with session_factory() as session:
         instructor = await _instructor(session)
         manuscript = await _manuscript(session, instructor)
         rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}])
-
-        estimate = await estimate_rerun_calls(
-            session, instructor.id, [manuscript.id], rubric_ids=[rubric.id]
+        settings = get_settings().model_copy(
+            update={
+                "check_run_estimate_integrity_calls": 3,
+                "check_run_estimate_integrity_calls_worst_case": 8,
+            }
         )
 
-        assert estimate.items[0].estimate_basis == "modelled"
-        assert estimate.items[0].integrity_checks_included is False
-        assert estimate.integrity_checks_included is False
-        assert estimate.manuscripts_without_integrity_calls == 1
+        estimate = await estimate_rerun_calls(
+            session, instructor.id, [manuscript.id], rubric_ids=[rubric.id], settings=settings
+        )
+
+        (item,) = estimate.items
+        (grading,) = estimate.rubrics
+        assert item.estimate_basis == "modelled"
+        assert item.integrity_checks_included is True
+        assert item.integrity_calls_allowance == 3
+        assert item.integrity_calls_allowance_worst_case == 8
+        # Typical takes the usual count; the worst case, which gates the
+        # start, takes the highest seen.
+        assert item.predicted_calls_typical == grading.predicted_grading_calls + 3
+        assert item.predicted_calls_worst_case == grading.predicted_grading_calls_worst_case + 8
+        assert estimate.predicted_calls_worst_case == item.predicted_calls_worst_case
+        assert estimate.integrity_checks_included is True
+        assert estimate.integrity_calls_allowance == 3
+        assert estimate.integrity_calls_allowance_worst_case == 8
+        assert estimate.manuscripts_without_integrity_calls == 0
+
+
+async def test_estimate_with_no_integrity_allowance_says_those_calls_are_left_out(
+    session_factory,
+):
+    async with session_factory() as session:
+        instructor = await _instructor(session)
+        manuscript = await _manuscript(session, instructor)
+        rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}])
+        settings = get_settings().model_copy(
+            update={
+                "check_run_estimate_integrity_calls": 0,
+                "check_run_estimate_integrity_calls_worst_case": 0,
+            }
+        )
+
+        named = await estimate_rerun_calls(
+            session, instructor.id, [manuscript.id], rubric_ids=[rubric.id], settings=settings
+        )
+        unnamed = await estimate_rerun_calls(
+            session, instructor.id, [], rubric_ids=[rubric.id], settings=settings
+        )
+
+        assert named.items[0].integrity_checks_included is False
+        assert named.integrity_checks_included is False
+        assert named.manuscripts_without_integrity_calls == 1
+        assert unnamed.integrity_checks_included is False
+        assert unnamed.manuscripts_without_integrity_calls == 1
+        assert named.integrity_calls_allowance == unnamed.integrity_calls_allowance == 0
+        assert named.integrity_calls_allowance_worst_case == 0
 
 
 async def test_estimate_worst_case_counts_every_call_the_grading_code_allows(session_factory):
@@ -1613,23 +1680,28 @@ async def test_estimate_worst_case_counts_every_call_the_grading_code_allows(ses
         instructor = await _instructor(session)
         rubric, _ = await _rubric(session, instructor, "Paper", [{"text": "a"}, {"text": "b"}])
         settings = get_settings()
+        typical = _batch_typical(2) + settings.check_run_estimate_integrity_calls
 
         estimate = await estimate_rerun_calls(
-            session, instructor.id, [], rubric_ids=[rubric.id], calls_remaining=5
+            session, instructor.id, [], rubric_ids=[rubric.id], calls_remaining=typical
         )
 
         # One batch of two criteria: each pass may spend its validation
         # attempts and a repair per criterion; then a tie-break per criterion
-        # and the support call.
+        # and the support call. No manuscript is named, so the one priced has
+        # no earlier check and gets the integrity allowance as well.
+        allowance_worst = settings.check_run_estimate_integrity_calls_worst_case
         expected = (
             settings.check_run_estimate_grading_passes
             * (settings.semantic_batch_validation_attempts + 2)
             + 2
             + settings.check_run_estimate_support_calls_per_batch
         )
-        assert estimate.predicted_calls_worst_case == expected == 11
-        assert estimate.predicted_calls_typical == settings.check_run_estimate_calls_per_batch
-        # Typical fits five calls; the worst case does not, and that decides.
+        assert expected == 11
+        assert estimate.predicted_calls_worst_case == expected + allowance_worst
+        assert estimate.predicted_calls_typical == typical
+        # Exactly the typical number is left: it fits, the worst case does
+        # not, and the worst case decides.
         assert estimate.fits_typical is True
         assert estimate.fits_remaining_quota is False
 

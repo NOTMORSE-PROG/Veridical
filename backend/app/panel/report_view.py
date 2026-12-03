@@ -29,6 +29,7 @@ def _row(row: PublicCriterionResultOut, submitted: bool) -> PanelistCriterionOut
             "decision_basis": row.decision_basis,
             "support_caution": row.support_caution,
             "support_caution_scope": row.support_caution_scope,
+            "support_check_incomplete": row.support_check_incomplete,
             "later_note": row.later_note,
             "agreeing_passes": row.agreeing_passes,
             "grading_passes": row.grading_passes,

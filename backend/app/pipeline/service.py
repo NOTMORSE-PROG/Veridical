@@ -7,8 +7,10 @@ DB logic (CODING.md §2: services never import FastAPI).
 """
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -439,9 +441,12 @@ async def queue_position(session: AsyncSession, check_run: CheckRun) -> int | No
 
 def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate:
     """Prices one rubric on one manuscript from its criteria alone. The same
-    routing the pipeline uses decides which criteria the model grades; they
-    are graded in batches. The typical figure is a few calls per batch; the
-    worst case lets every batch use every call the grading code allows."""
+    routing the pipeline uses decides which criteria the model grades;
+    presentation criteria are left out because they never reach the model.
+    The graded criteria go in batches. The typical figure is the grading
+    passes and the evidence support call of each batch, plus the measured
+    share of re-asks and tie-breaks per criterion; the worst case lets every
+    batch use every call the grading code allows."""
     gradable = paper_criteria(rubric)
     semantic_ids = {
         decision.criterion_id
@@ -454,6 +459,16 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
     )
     size = settings.semantic_batch_max_criteria
     batch_sizes = [min(size, ai_graded - start) for start in range(0, ai_graded, size)]
+    # Decimal from the setting's text, so a share that multiplies out to a
+    # whole number (0.07 x 100) is not pushed one call higher by binary float
+    # error before rounding up.
+    extra_share = Decimal(str(settings.check_run_estimate_extra_calls_per_criterion))
+    typical = sum(
+        settings.check_run_estimate_grading_passes
+        + settings.check_run_estimate_support_calls_per_batch
+        + math.ceil(extra_share * criteria)
+        for criteria in batch_sizes
+    )
     worst = sum(
         settings.check_run_estimate_grading_passes
         * (
@@ -470,7 +485,7 @@ def _predicted_grading(rubric: Rubric, settings: Settings) -> RubricCallEstimate
         title=rubric.title,
         ai_graded_criteria=ai_graded,
         presentation_criteria=sum(1 for c in rubric.criteria if is_presentation(c)),
-        predicted_grading_calls=len(batch_sizes) * settings.check_run_estimate_calls_per_batch,
+        predicted_grading_calls=typical,
         predicted_grading_calls_worst_case=worst,
         predicted_explanation_calls=explained,
         predicted_explanation_calls_worst_case=explained_worst,
@@ -539,7 +554,9 @@ async def estimate_rerun_calls(
     history above stays tied to the first (primary) rubric's format. A
     selected rubric whose format that measured run already applied is
     covered by its count; each other rubric adds its predicted grading calls,
-    since the integrity checks run once per check. `calls_remaining` is what
+    since the integrity checks run once per check. A manuscript with no such
+    run is priced from the rubrics' criteria, plus a once-per-check allowance
+    for the integrity checks' calls. `calls_remaining` is what
     is left of today's budget (`remaining_calls_today`); without it the fit
     is reported as unknown.
     """
@@ -642,6 +659,11 @@ async def estimate_rerun_calls(
     modelled_worst = sum(e.predicted_grading_calls_worst_case for e in rubric_estimates)
     explain_typical = sum(e.predicted_explanation_calls for e in rubric_estimates)
     explain_worst = sum(e.predicted_explanation_calls_worst_case for e in rubric_estimates)
+    # A manuscript with no measured check to go on still runs the integrity
+    # checks once; the allowances stand in for their calls. The worst case
+    # takes the higher one so the start gate does not under-count.
+    integrity_allowance = settings.check_run_estimate_integrity_calls
+    integrity_allowance_worst = settings.check_run_estimate_integrity_calls_worst_case
     typical = 0
     worst = 0
     for manuscript_id in manuscript_ids:
@@ -651,8 +673,13 @@ async def estimate_rerun_calls(
         calls = call_counts_by_run.get(run_id) if run_id is not None else None
         if calls is None:
             no_estimate += 1
-            item_typical, item_worst = modelled_typical, modelled_worst
+            item_allowance = integrity_allowance
+            item_allowance_worst = integrity_allowance_worst
+            item_typical = modelled_typical + item_allowance
+            item_worst = modelled_worst + item_allowance_worst
         else:
+            # The measured calls already include that check's integrity calls.
+            item_allowance = item_allowance_worst = 0
             total += calls
             covered = covered_families_by_run.get(run_id, frozenset())
             new = [
@@ -680,15 +707,23 @@ async def estimate_rerun_calls(
                 manuscript_id=manuscript_id,
                 estimated_calls=calls,
                 estimate_basis="measured" if calls is not None else "modelled",
-                integrity_checks_included=calls is not None,
+                integrity_checks_included=calls is not None or item_allowance_worst > 0,
+                integrity_calls_allowance=item_allowance,
+                integrity_calls_allowance_worst_case=item_allowance_worst,
                 predicted_calls_typical=item_typical,
                 predicted_calls_worst_case=item_worst,
             )
         )
     unnamed = not items
     if unnamed:
-        # No manuscript priced (the picker before an upload): price one.
-        typical, worst = modelled_typical + explain_typical, modelled_worst + explain_worst
+        # No manuscript priced (the picker before an upload): price one, which
+        # has no earlier check either.
+        typical = modelled_typical + explain_typical + integrity_allowance
+        worst = modelled_worst + explain_worst + integrity_allowance_worst
+    modelled_count = 1 if unnamed else no_estimate
+    # Either allowance being set means the integrity calls are priced; the
+    # worst-case one is never below the typical one.
+    without_integrity = 0 if integrity_allowance_worst > 0 else modelled_count
 
     return RerunEstimateOut(
         items=items,
@@ -698,8 +733,10 @@ async def estimate_rerun_calls(
         predicted_calls_typical=typical,
         predicted_calls=typical,
         predicted_calls_worst_case=worst,
-        integrity_checks_included=not unnamed and no_estimate == 0,
-        manuscripts_without_integrity_calls=1 if unnamed else no_estimate,
+        integrity_checks_included=without_integrity == 0,
+        integrity_calls_allowance=modelled_count * integrity_allowance,
+        integrity_calls_allowance_worst_case=modelled_count * integrity_allowance_worst,
+        manuscripts_without_integrity_calls=without_integrity,
         calls_remaining=calls_remaining,
         daily_limit=daily_limit,
         fits_remaining_quota=(worst <= calls_remaining if calls_remaining is not None else None),

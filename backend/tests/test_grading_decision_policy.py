@@ -490,6 +490,7 @@ def test_report_rows_explain_an_automatic_grade_until_an_instructor_judges():
         "decision_basis": None,
         "support_caution": "The quote shows the topic but not the preview.",
         "support_caution_scope": False,
+        "support_check_incomplete": False,
         "agreeing_passes": 2,
         "grading_passes": 3,
         "votes": ["Proficient", "Acceptable", "Proficient"],

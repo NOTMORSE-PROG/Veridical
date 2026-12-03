@@ -34,6 +34,17 @@ def test_claim_lifetime_requires_two_bounded_renewal_opportunities():
         _bare_settings(pipeline_claim_stale_seconds=70)
 
 
+def test_the_worst_case_integrity_allowance_is_never_below_the_typical_one():
+    settings = _bare_settings()
+    assert settings.check_run_estimate_integrity_calls == 3
+    assert settings.check_run_estimate_integrity_calls_worst_case == 8
+    with pytest.raises(ValueError, match="worst-case integrity allowance"):
+        _bare_settings(
+            check_run_estimate_integrity_calls=5,
+            check_run_estimate_integrity_calls_worst_case=4,
+        )
+
+
 @pytest.mark.parametrize(
     "field", ["pipeline_admission_lock_namespace", "pipeline_admission_lock_key"]
 )
@@ -281,3 +292,10 @@ def test_bug_275_report_document_live_isolates_data_dir(tmp_path, monkeypatch: p
     finally:
         with pytest.raises(StopIteration):
             next(gen)
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
+def test_the_estimate_extra_call_share_must_be_a_finite_number(value):
+    # An infinite share would overflow when the estimate rounds it up.
+    with pytest.raises(ValueError):
+        _bare_settings(check_run_estimate_extra_calls_per_criterion=value)

@@ -619,17 +619,36 @@ class Settings(BaseSettings):
     check_run_reported_only_rubric_kinds: list[str] = Field(
         default_factory=lambda: ["student_outcome"]
     )
-    # Upper bound on model calls for one grading batch when pricing a
-    # selection of rubrics: two independent passes plus a tie-break (D-006).
-    check_run_estimate_calls_per_batch: int = Field(default=3, ge=1)
-    # The worst case for the same batch is built from what bounds the grading
-    # code: this many full passes, each with `semantic_batch_validation_attempts`
-    # batch calls and up to `semantic_item_recovery_max_criteria` single
-    # criterion repairs, one tie-break per criterion, and this many evidence
-    # support calls. Keep in step with checks/consistency.py and
-    # checks/support.py if their call structure changes.
+    # Pricing a selection of rubrics before a check starts. One grading batch
+    # costs this many full grading passes plus this many evidence support
+    # calls. Keep in step with checks/consistency.py and checks/support.py if
+    # their call structure changes.
     check_run_estimate_grading_passes: int = Field(default=2, ge=1)
     check_run_estimate_support_calls_per_batch: int = Field(default=1, ge=0)
+    # The typical figure adds, per batch, this many calls for every criterion
+    # in it, rounded up: re-asks for a criterion a pass skipped and tie-breaks
+    # where the passes disagree. Measured 2026-12-03 on 15 finished real-model
+    # checks of one 9-criterion rubric: about 4 such calls per check (re-asks
+    # 0-8, mean about 2.5; tie-breaks 0-3, mean about 1.5), so 4 / 9 = 0.45.
+    check_run_estimate_extra_calls_per_criterion: float = Field(
+        default=0.45, ge=0, allow_inf_nan=False
+    )
+    # The worst case instead lets every pass use `semantic_batch_validation_attempts`
+    # batch calls and up to `semantic_item_recovery_max_criteria` single
+    # criterion repairs, plus one tie-break per criterion.
+    #
+    # The integrity checks (agreement pairing, citation claim support) spend
+    # model calls once per check, from the same daily budget. A manuscript with
+    # an earlier finished check is priced from that check's measured calls,
+    # which already include them; one without is given these allowances.
+    # Counted 2026-12-03 over finished checks in local development databases
+    # (not the 15 grading checks above, which ran no integrity step): 1-3
+    # integrity calls on a first check, 8 at most. The typical figure takes the
+    # usual count; the worst case, which decides whether a check may start,
+    # takes the highest seen. That is an observed figure, not a bound: nothing
+    # caps the number of objective and outcome statements a paper can pair.
+    check_run_estimate_integrity_calls: int = Field(default=3, ge=0)
+    check_run_estimate_integrity_calls_worst_case: int = Field(default=8, ge=0)
     # --- Weight importance display (D-023, BUG-051/052/098) ------------------
     # Criterion weight is a RELATIVE value (no required total), so it's
     # bucketed into a Low/Medium/High scale rather than shown as a bare
@@ -1753,6 +1772,11 @@ class Settings(BaseSettings):
             raise ValueError("list_max_page is too large for the list page size")
         if (self.audit_list_max_page - 1) * self.audit_list_max_page_size > BIGINT_MAX:
             raise ValueError("audit_list_max_page is too large for its page size")
+        if (
+            self.check_run_estimate_integrity_calls_worst_case
+            < self.check_run_estimate_integrity_calls
+        ):
+            raise ValueError("the worst-case integrity allowance must not be below the typical one")
         if self.judgment_history_page_size > self.judgment_history_max_page_size:
             raise ValueError("judgment_history_page_size must not exceed its maximum")
         if self.judgment_revision_reason_max_length < self.resolution_reason_min_length:

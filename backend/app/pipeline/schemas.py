@@ -93,9 +93,14 @@ class RerunEstimateItem(BaseModel):
     # V-099. "measured": priced from this manuscript's last finished check
     # under the first rubric's format, whose calls include the integrity
     # checks. "modelled": no such check, so priced from the rubrics' criteria
-    # alone, and the integrity checks' calls are NOT in the numbers.
+    # plus allowances for the integrity checks (settings, not measurements):
+    # `integrity_calls_allowance` in the typical figure and
+    # `integrity_calls_allowance_worst_case` in the worst case. With both set
+    # to zero the integrity checks' calls are not in a modelled item's numbers.
     estimate_basis: Literal["measured", "modelled"] = "modelled"
     integrity_checks_included: bool = False
+    integrity_calls_allowance: int = 0
+    integrity_calls_allowance_worst_case: int = 0
     predicted_calls_typical: int = 0
     predicted_calls_worst_case: int = 0
 
@@ -141,23 +146,33 @@ class RerunEstimateOut(BaseModel):
     # listed). A manuscript checked before under the first rubric's format
     # uses that run's measured calls, which include the integrity checks, and
     # adds the predicted grading calls of each further rubric. A manuscript
-    # with no such run is priced on predicted grading calls alone, so its
-    # integrity checks are not in the number; `manuscripts_with_no_estimate`
-    # says how many those are.
+    # with no such run is priced on predicted grading calls plus a
+    # once-per-check allowance for its integrity checks;
+    # `manuscripts_with_no_estimate` says how many those are.
     rubrics: list[RubricCallEstimate] = Field(default_factory=list)
     # Typical: what a check usually costs (measured history where there is
-    # one, otherwise a few calls per grading batch). `predicted_calls` is the
-    # same number under its first name.
+    # one, otherwise the grading passes and support call of each batch, the
+    # measured share of re-asks and tie-breaks, and the typical integrity
+    # allowance).
+    # `predicted_calls` is the same number under its first name.
     predicted_calls_typical: int = 0
     predicted_calls: int = 0
     # Worst case: every grading batch uses every pass, validation retry,
-    # criterion repair, tie-break and support call the grading code allows.
+    # criterion repair, tie-break and support call the grading code allows,
+    # plus the worst-case integrity allowance for a manuscript with no
+    # measured check.
     # It counts requests the pipeline asks for; a request the provider fails
     # and the queue retries is not multiplied in.
     predicted_calls_worst_case: int = 0
-    # False when any priced manuscript is "modelled" (or none is named): the
-    # integrity checks' calls are then missing from the numbers above.
+    # Whether the integrity checks' calls are in the numbers above, measured
+    # or as an allowance. False only when a "modelled" manuscript (or the one
+    # priced when none is named) gets no allowance because both are zero.
     integrity_checks_included: bool = False
+    # The allowances summed over the modelled manuscripts priced: the part of
+    # the typical and worst-case numbers that stands in for integrity calls
+    # rather than measuring them.
+    integrity_calls_allowance: int = 0
+    integrity_calls_allowance_worst_case: int = 0
     manuscripts_without_integrity_calls: int = 0
     # None when today's remaining calls could not be read. The fit is then
     # unknown, never assumed.
