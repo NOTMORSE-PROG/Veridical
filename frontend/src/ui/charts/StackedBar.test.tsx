@@ -25,32 +25,20 @@ describe("StackedBar", () => {
     expect(segments().map((svg) => svg.getAttribute("width"))).toEqual(["60%", "26.667%", "13.333%"]);
   });
 
-  it("tells series apart by more than colour: solid, mid-tone and hatch", () => {
+  it("tells series apart by more than colour: dark, mid-tone and an outlined pale tint", () => {
     render(<StackedBar segments={passMarks} />);
     const [a, b, c] = segments();
     expect(a).toHaveClass("signal-chart-segment--a");
     expect(a.querySelector("rect")).toHaveClass("signal-chart-fill--a");
     expect(b.querySelector("rect")).toHaveClass("signal-chart-fill--b");
-    const pattern = c.querySelector("pattern");
-    expect(pattern).not.toBeNull();
-    expect(pattern!.querySelector("line")).toHaveClass("signal-chart-hatch__line");
-    expect(c.querySelector("rect[fill]")).toHaveAttribute("fill", `url(#${pattern!.id})`);
-    // The legend swatch repeats the same mark, hatch included.
-    expect(document.querySelectorAll(".signal-chart-swatch--c pattern")).toHaveLength(1);
+    expect(c.querySelector("rect")).toHaveClass("signal-chart-fill--c");
+    // No texture is drawn: every series is a plain solid fill.
+    expect(document.querySelector("pattern")).toBeNull();
+    // The legend swatch repeats the same mark.
+    expect(document.querySelectorAll(".signal-chart-swatch--c .signal-chart-fill--c")).toHaveLength(1);
     for (const svg of document.querySelectorAll("svg")) {
       expect(svg).toHaveAttribute("aria-hidden", "true");
     }
-  });
-
-  it("gives each hatch its own pattern id when several bars share a page", () => {
-    render(
-      <>
-        <StackedBar segments={passMarks} />
-        <StackedBar segments={passMarks} />
-      </>,
-    );
-    const ids = Array.from(document.querySelectorAll("pattern")).map((p) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("leaves a zero segment out of the bar but keeps it in the counts", () => {

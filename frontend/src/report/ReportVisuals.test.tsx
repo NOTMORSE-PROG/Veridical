@@ -6,7 +6,7 @@ import {
   CriteriaProgressBar,
   CriterionStateChip,
   EvidenceCount,
-  LevelSteps,
+  LevelChip, LevelSteps,
   PointsBar,
   PointsBarKey,
   ReadinessBandLarge,
@@ -28,14 +28,14 @@ describe("points bar drawing", () => {
     expect(tick).toHaveAttribute("x2", "80%");
   });
 
-  it("draws suggested points hatched, never as a solid fill", () => {
+  it("draws suggested points in the quiet tint, never as the solid recorded fill", () => {
     render(<PointsBar model={pointsBar(7, 12, 75, "suggested")} />);
     const bar = screen.getByTestId("points-bar");
     expect(bar).toHaveAttribute("data-basis", "suggested");
     const fill = bar.querySelector("[data-part='fill']")!;
     expect(fill.tagName.toLowerCase()).toBe("svg");
     expect(fill).toHaveAttribute("width", "58.333%");
-    expect(fill.querySelector("pattern")).not.toBeNull();
+    expect(fill.querySelector(".signal-chart-fill--c")).not.toBeNull();
     expect(bar.querySelector(".signal-rv-points-bar__fill")).toBeNull();
   });
 
@@ -56,7 +56,7 @@ describe("level steps drawing", () => {
     expect(screen.getByText("Proficient, 3 of 4 points")).toBeVisible();
   });
 
-  it("marks a proposed level as proposed, so it is drawn hatched and not as recorded", () => {
+  it("marks a proposed level as proposed, so it is not drawn as recorded", () => {
     const { container } = render(<LevelSteps model={levelPointSteps({ name: "Developing", ordinal: 2, points: 2, max_points: 4 })!} basis="proposed" />);
     expect(container.firstElementChild).toHaveAttribute("data-basis", "proposed");
   });
@@ -104,9 +104,9 @@ describe("criteria progress bar", () => {
     expect(legend).toHaveTextContent("confirmed");
     expect(legend).toHaveTextContent("proposed");
     expect(legend).toHaveTextContent("not graded");
-    // Three parts are drawn: solid, hatched and mid-tone.
+    // Three parts are drawn: dark, pale and mid-tone.
     expect(container.querySelectorAll(".signal-chart-segment")).toHaveLength(3);
-    expect(container.querySelector(".signal-chart-segment--c pattern")).not.toBeNull();
+    expect(container.querySelector(".signal-chart-segment--c .signal-chart-fill--c")).not.toBeNull();
   });
 });
 
@@ -132,5 +132,15 @@ describe("readiness band, large", () => {
     expect(screen.getByText("Conditionally Ready")).toBeVisible();
     expect(container.querySelector("svg.signal-chart-glyph--conditionally-ready")).not.toBeNull();
     expect(container).not.toHaveTextContent(/\d/);
+  });
+});
+
+describe("level chip", () => {
+  it("names the level and its position as one chip, or says no level yet", () => {
+    const { rerender } = render(<LevelChip model={levelPointSteps({ name: "BEGINNER 1", ordinal: 1, points: 1, max_points: 4 })} />);
+    expect(screen.getByText("BEGINNER 1, 1 of 4 points")).toBeVisible();
+    rerender(<LevelChip model={null} />);
+    expect(screen.getByText("No level yet")).toBeVisible();
+    expect(document.querySelector(".signal-rv-steps")).toBeNull();
   });
 });

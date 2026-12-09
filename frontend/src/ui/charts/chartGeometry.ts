@@ -4,16 +4,8 @@
  * units inside each SVG, kept here so no component carries a bare literal.
  *
  * The donut and sparkline draw in a viewBox, so their numbers are viewBox
- * units. The bar segments have no viewBox, so the hatch numbers are CSS
- * pixels at 100% zoom.
+ * units.
  */
-export const CHART_HATCH = {
-  // One diagonal line every 6px reads as a texture, not as noise, at the
-  // 1.5rem bar height.
-  tile: 6,
-  stroke: 2,
-  angle: 45,
-} as const;
 
 // The donut viewBox is 100 units across, drawn at --signal-chart-donut-size
 // (10rem), so 1 unit is 0.1rem.

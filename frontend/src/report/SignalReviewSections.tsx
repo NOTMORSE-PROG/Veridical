@@ -59,7 +59,7 @@ import { RecordedJudgmentTools } from "./RecordedJudgmentTools";
 import { InWorkspaceBar } from "../document/WorkspaceBar";
 import { Disclosure } from "../ui/Disclosure";
 import { ImportanceBand, SeverityBand } from "../ui/StatusChip";
-import { CriterionStateChip, EvidenceCount, LevelSteps, RubricNameChip } from "./ReportVisuals";
+import { CriterionStateChip, EvidenceCount, LevelChip, LevelSteps, RubricNameChip } from "./ReportVisuals";
 import { criterionState, levelPointSteps, levelScaleSteps, type CriterionState } from "./reportVisualData";
 
 // Some recorded notes are two sentences joined with ".;" when stored.
@@ -956,6 +956,7 @@ function SignalResolutionCard({ item, checkRunId, sharedReasonId, sourceTarget, 
         )}
       </div>
 
+      {levelScaleSteps(item.levels) && <LevelSteps model={levelScaleSteps(item.levels)!} basis="none" label="sr" className="signal-rv-opened-scale" />}
       {item.levels && item.levels.length > 0 && (
         <details className="signal-levels">
           <summary aria-label={`View level descriptions for ${item.criterion_text}`}>View level descriptions ({item.levels.length})</summary>
@@ -1062,6 +1063,9 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
     && items.every((item) => item.reason === items[0].reason)
     ? items[0].reason : null;
   const sharedReasonId = `signal-shared-review-reason-${checkRunId}`;
+  // With an assessment notice already on this section, the shared reason is
+  // written into it instead of standing as a second warning.
+  const mergeSharedReason = !assessmentContextExternal && (review.assessmentNotices?.length ?? 0) > 0;
 
   useEffect(() => {
     if (items && !isPending && !isError) reviewRef.current.reconcile(items);
@@ -1085,7 +1089,7 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
       {review.decision ? <p id={`signal-review-instructions-${checkRunId}`} className={selectedView && !focused ? "signal-visually-hidden" : "signal-review-section__intro"}>These criteria were unresolved when the decision was recorded. Their outcomes, evidence and assessment limits are preserved. Reopen the decision before making further judgments.</p>
         : <p id={`signal-review-instructions-${checkRunId}`} className={selectedView && !focused ? "signal-visually-hidden" : "signal-review-section__intro"}>{selectedView ? "Read this criterion beside the manuscript, choose a grade, then save. Comments are optional for ordinary grades." : "Open a criterion to review its recorded passages beside the manuscript and record your judgment."}</p>}
       {!review.decision && !selectedView && <Disclosure summary="What a recorded passage shows" className="signal-rv-inline-info"><p>{RECORDED_GRADE_BASIS.qualification}</p></Disclosure>}
-      {!selectedView && !assessmentContextExternal && <ReportAssessmentContext notices={review.assessmentNotices ?? []} />}
+      {!selectedView && !assessmentContextExternal && <ReportAssessmentContext notices={review.assessmentNotices ?? []} sharedReason={sharedReason && mergeSharedReason ? { id: sharedReasonId, text: sharedReason } : undefined} />}
       <p ref={announcementRef} tabIndex={-1} aria-live="polite" className="signal-live-region">{announcement}</p>
       {!accessUnavailable && !savedAccessExternal && <SavedJudgmentAccess checkRunId={checkRunId} hideEmpty next={nextAfterSave} />}
       {selectedView && !focused && <InWorkspaceBar>
@@ -1115,7 +1119,7 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
       {isError && <Alert title={loadedItems ? "Could not update criteria needing review" : "Could not load criteria needing review"} tone="warning"><p>{loadedItems ? "Showing the last loaded review items. Retry the list to check which criteria still need attention." : "Retry the review list to check which criteria still need attention."}</p><Button variant="secondary" aria-disabled={fetchStatus === "fetching" || undefined} onClick={() => { if (fetchStatus !== "fetching") void refetch(); }}>Retry review items</Button></Alert>}
       {fetchStatus === "fetching" && !isPending && <p role="status">Updating criteria needing review.</p>}
       {awaitingList && !isError && <Alert title="Your judgment is saved" tone="info">Refresh the review list to confirm whether other criteria still need attention. <Button variant="quiet" onClick={() => { void refetch(); }}>Refresh review items</Button></Alert>}
-      {!selectedView && sharedReason && <Alert title="Shared review reason" tone="warning"><p id={sharedReasonId}>{sharedReason}</p></Alert>}
+      {!selectedView && sharedReason && !mergeSharedReason && <Alert title="Shared review reason" tone="warning"><p id={sharedReasonId}>{sharedReason}</p></Alert>}
       {selectedView ? selectedItem && !accessUnavailable
         ? <SignalResolutionCard key={`${checkRunId}-${selectedItem.check_result_id}`} item={selectedItem} checkRunId={checkRunId} sourceTarget={sourceTarget} onOpenSource={onOpenSource} onOpenEvidenceSource={onOpenEvidenceSource} currentItems={!isPending && !isError && fetchStatus === "idle"} rubricName={listRubricNames.get(selectedItem.criterion_id)} />
         // Right after a save, the receipt above already says what was saved and
@@ -1140,11 +1144,11 @@ export function SignalEscalatedPanel({ checkRunId, focused = false, sourceTarget
               <h3>{item.criterion_text}</h3>
             </div>
             <ActionLink id={`signal-criterion-open-${checkRunId}-${item.check_result_id}`} state={location.state} variant="secondary" to={reviewLink(item.criterion_id)} onClick={event => select(event, item.criterion_id)} aria-label={`Review criterion: ${item.criterion_text}`}>Review criterion</ActionLink>
-            {/* Under the title and its action, on the full width of the row: the
-                criterion's own levels (none marked, because no level is recorded
-                yet) and how much was quoted for it. */}
+            {/* Under the title and its action, on the full width of the row: that
+                no level is recorded yet (the scale itself is in the opened
+                criterion) and how much was quoted for it. */}
             <div className="signal-rv-row-foot">
-              {levelScaleSteps(item.levels) && <LevelSteps model={levelScaleSteps(item.levels)!} basis="none" label="sr" />}
+              {levelScaleSteps(item.levels) && <LevelChip model={null} />}
               <EvidenceCount count={item.evidence?.length ?? 0} />
             </div>
           </article>)}</div>}
@@ -1552,8 +1556,8 @@ export function SignalCriteriaResults({ results, checkRunId, publicView = false,
           {coverage && <section className="signal-item-section signal-item-section--limits signal-criterion-details__limits"><SectionTitle className="signal-item-section__title">Limits of this assessment</SectionTitle>{coverage}</section>}
         </div>;
         return <li key={row.criterion_id} className={publicSelection ? "signal-result-card signal-review-item" : "signal-result-card"}>{publicSelection ? <><div className="signal-item-head"><div className="signal-item-head__bar"><span className="signal-section-kicker">Criterion {publicSelection.position} of {publicSelection.total}</span>{publicSelection.nav}</div><h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1} className="signal-item-head__title">{row.text}</h3><div className="signal-item-head__chips"><span className={`signal-outcome signal-outcome--${assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "neutral" : gradeCaution ? "warning" : outcome.tone}`}>{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "Previously recorded: " : ""}{outcome.label}{gradeCaution && <> · {automaticGradeChip(row as CriterionResultOut)}</>}</span><span className={`signal-importance signal-importance--${row.weight_importance === "med" ? "medium" : row.weight_importance}`}>{row.weight_importance === "med" ? "Medium" : `${row.weight_importance.slice(0, 1).toUpperCase()}${row.weight_importance.slice(1)}`} importance</span></div></div>{assessment.hasDetails && <div className="signal-criterion-quoted-aside">{evidenceSection}</div>}</> : <><div className="signal-result-card__top"><span className="signal-result-card__number">{index + 1}</span>{!publicView && <CriterionStateChip state={criterionState(row, decided)} />}<span className={`signal-outcome signal-outcome--${assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "neutral" : gradeCaution ? "warning" : outcome.tone}`}>{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded ? "Previously recorded: " : ""}{outcome.label}{gradeCaution && <> · {automaticGradeChip(row as CriterionResultOut)}</>}</span><ImportanceBand importance={row.weight_importance} /></div>{rubricLine(row.criterion_id)}<h3 id={criterionRecordId(checkRunId, row.criterion_id)} tabIndex={-1}>{row.text}</h3>
-              {/* The level on its own points scale, hatched until a person confirms it, and how much was quoted for it. */}
-              <div className="signal-rv-card-facts">{levelPointSteps(row.level) && <LevelSteps model={levelPointSteps(row.level)!} basis={(publicView ? row.resolved : criterionState(row, decided) === "confirmed") ? "recorded" : "proposed"} />}{!automaticShown && <EvidenceCount count={row.evidence.length} />}</div></>}{automaticRow && automaticGradeLines(row as CriterionResultOut).length > 0 && <p className="signal-grade-evidence"><strong>{GRADE_EVIDENCE_COPY.label}</strong> {gradeEvidenceValue(row.evidence)}</p>}{gradeCaution && <p className="signal-grade-caution"><span aria-hidden="true">{"⚠"}</span>{gradeCaution}</p>}{automaticShown && publicView && automaticGradeLines(row as CriterionResultOut).map((line) => <p key={line} className="signal-resolution-note">{line}</p>)}{/* The chip and the hatched steps already say the grade is proposed; how it was chosen is one click away. */}
+              {/* The level as one chip, and how much was quoted for it. */}
+              <div className="signal-rv-card-facts">{levelPointSteps(row.level) && <LevelChip model={levelPointSteps(row.level)} />}{!automaticShown && <EvidenceCount count={row.evidence.length} />}</div></>}{automaticRow && automaticGradeLines(row as CriterionResultOut).length > 0 && <p className="signal-grade-evidence"><strong>{GRADE_EVIDENCE_COPY.label}</strong> {gradeEvidenceValue(row.evidence)}</p>}{gradeCaution && <p className="signal-grade-caution"><span aria-hidden="true">{"⚠"}</span>{gradeCaution}</p>}{automaticShown && publicView && automaticGradeLines(row as CriterionResultOut).map((line) => <p key={line} className="signal-resolution-note">{line}</p>)}{/* The chip and the hatched steps already say the grade is proposed; how it was chosen is one click away. */}
               {automaticShown && !publicView && <Disclosure summary="How this grade was chosen" summaryLabel={`How this grade was chosen: ${row.text}`} className="signal-rv-inline-info"><div className="signal-copy-flow">{automaticGradeLines(row as CriterionResultOut).map((line) => <p key={line} className="signal-resolution-note">{line}</p>)}{!row.resolution && automaticGradePasses(row as CriterionResultOut) && <p className="signal-resolution-note">{automaticGradePasses(row as CriterionResultOut)}</p>}</div></Disclosure>}{!publicView && !row.resolution && flagsQuery.data && automaticGradeLines(row as CriterionResultOut).length > 0 && <RelatedFindings evidence={row.evidence} flags={flagsQuery.data} findingsTo={findingsTo} criterionText={row.text} />}{assessment.ruleScopeUnconfirmed && !assessment.instructorRecorded && <RuleScopeNotice />}{!publicView && row.resolution && <p className="signal-resolution-note"><strong>Instructor judgment</strong></p>}{!publicView && row.resolution?.type === "needs_document" && <p className="signal-resolution-note">{CRITERION_EXCLUSION_COPY.recorded}. {CRITERION_EXCLUSION_COPY.noGrade}</p>}{!publicView && row.resolution && <>{row.resolution.type !== "needs_document" && <p className="signal-resolution-note"><strong>Recorded grade:</strong> {recordedGradeLabel(row)}</p>}<p className="signal-resolution-note"><strong>Instructor reason:</strong> {recordedInstructorComment(row.resolution.type, row.resolution.reason) ?? "No instructor reason is available in this record."}</p></>}{/* BUG-065: this summary repeats verbatim once per row -- a screen-reader
                 links/buttons list can't tell them apart without a per-criterion
                 accessible name, same fix already applied to the flag "Review

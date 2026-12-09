@@ -20,7 +20,7 @@ async function show(item: EscalatedItemOut) {
 }
 
 describe("criteria list in the review", () => {
-  it("shows each waiting criterion with a state chip, its own level scale and a count of quoted passages", async () => {
+  it("shows each waiting criterion with a state chip, one level chip and a count of quoted passages", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [record({
       evidence: [{ quote: "A quoted passage.", anchor: "page 3" }],
       levels: [{ level: 2, name: "Proficient", descriptor: "", points: 2 }, { level: 1, name: "Beginning", descriptor: "", points: 1 }],
@@ -28,14 +28,22 @@ describe("criteria list in the review", () => {
     renderWithProviders(<SignalEscalatedPanel checkRunId={5} />, { route: "/report/5/document?view=decision&pane=review" });
     const row = (await screen.findByRole("heading", { name: "Custom requirement needing review" })).closest("article")!;
     expect(within(row).getByText("Needs your judgment").closest(".signal-status-chip")!.querySelector("svg")).not.toBeNull();
-    // The rubric's levels, lowest first; none is marked because none is recorded.
-    expect(Array.from(row.querySelectorAll(".signal-rv-steps__name")).map((node) => node.textContent)).toEqual(["Beginning", "Proficient"]);
-    expect(row.querySelector(".signal-rv-steps [data-current='true']")).toBeNull();
-    expect(within(row).getByText("2 levels: Beginning, Proficient")).toBeInTheDocument();
+    // No level is recorded, so the row says so in one chip; the scale is not drawn in the list.
+    expect(within(row).getByText("No level yet")).toBeVisible();
+    expect(row.querySelector(".signal-rv-steps")).toBeNull();
     expect(within(row).getByText("1 quoted passage")).toBeVisible();
     // The longer note on what a recorded passage shows is behind its own toggle.
     const note = screen.getByRole("button", { name: "What a recorded passage shows" });
     expect(note).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("draws the whole scale, lowest level first and none marked, only in the opened criterion", async () => {
+    await show(record({ levels: [{ level: 2, name: "BEGINNER 2", descriptor: "", points: 2 }, { level: 1, name: "BEGINNER 1", descriptor: "", points: 1 }] }));
+    const steps = document.querySelector(".signal-rv-opened-scale")!;
+    // Names are printed as the rubric gives them, numbers and capitals included.
+    expect(Array.from(steps.querySelectorAll(".signal-rv-steps__name")).map((node) => node.textContent)).toEqual(["BEGINNER 1", "BEGINNER 2"]);
+    expect(steps.querySelector("[data-current='true']")).toBeNull();
+    expect(within(steps as HTMLElement).getByText("2 levels: BEGINNER 1, BEGINNER 2")).toBeInTheDocument();
   });
 });
 

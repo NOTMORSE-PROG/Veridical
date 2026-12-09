@@ -54,6 +54,18 @@ export function passMarkLabel(rubric: Pick<Rubric, "pass_mark" | "effective_pass
   return rubric.pass_mark === null || rubric.pass_mark === undefined ? `${text}, the default` : text;
 }
 
+/** The pass mark as a short fact for a list card: "Pass mark 80". The
+ * points and the word "default" belong to the opened rubric. */
+export function passMarkShort(rubric: Pick<Rubric, "effective_pass_mark">): string {
+  const effective = rubric.effective_pass_mark;
+  return effective === undefined ? "Pass mark not recorded" : `Pass mark ${Number.isInteger(effective) ? effective : Math.round(effective * 10) / 10}`;
+}
+
+/** "9 criteria" or "1 criterion". */
+export function criteriaCountText(count: number): string {
+  return `${count} ${count === 1 ? "criterion" : "criteria"}`;
+}
+
 export function criteriaBreakdown(criteria: readonly Criterion[]): string {
   const presentation = criteria.filter((criterion) => criterion.scope === "presentation").length;
   const paper = criteria.length - presentation;

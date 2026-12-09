@@ -26,7 +26,7 @@ export interface PointsBarModel {
   fill: string;
   /** Where the pass-mark tick sits, or null when there is no pass mark to draw. */
   tick: string | null;
-  /** Suggested points are drawn hatched, recorded points solid. */
+  /** Suggested points are drawn in the quiet tint, recorded points solid. */
   basis: PointsBasis;
 }
 

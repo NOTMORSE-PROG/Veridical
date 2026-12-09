@@ -394,14 +394,11 @@
     background: var(--color-signal-foundation);
   }
 
-  /* Proposed: hatched, the same texture as suggested points. */
+  /* Proposed: the quiet tint with a dark outline, the same look as
+     suggested points. */
   .signal-rv-steps[data-basis="proposed"] .signal-rv-steps__step[data-reached="true"] i {
     border-color: var(--color-signal-foundation);
-    background: repeating-linear-gradient(
-      45deg,
-      var(--color-signal-foundation) 0 var(--signal-border-emphasis),
-      var(--color-signal-surface) var(--signal-border-emphasis) var(--signal-space-1)
-    );
+    background: var(--signal-chart-quiet-fill);
   }
 
   .signal-rv-steps__label {
@@ -414,16 +411,19 @@
     display: flex;
   }
 
+  /* The steps share the row and run on to the next one when a name needs
+     more room, so no level name is clipped or broken inside a word. */
   .signal-rv-steps--named .signal-rv-steps__track {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(min-content, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     inline-size: 100%;
-    gap: var(--signal-space-1);
+    gap: var(--signal-space-2) var(--signal-space-1);
   }
 
   .signal-rv-steps--named .signal-rv-steps__step {
+    flex: 1 1 var(--signal-space-16);
     justify-items: stretch;
+    min-inline-size: min-content;
   }
 
   .signal-rv-steps--named .signal-rv-steps__step i {
@@ -440,6 +440,12 @@
   .signal-rv-steps__step[data-current="true"] .signal-rv-steps__name {
     color: var(--color-signal-ink);
     font-weight: var(--signal-weight-bold);
+  }
+
+  /* The whole scale in the opened criterion: clear of the text above and the
+     level descriptions below. */
+  .signal-rv-opened-scale {
+    margin-block: var(--signal-rhythm-card-stack);
   }
 
   .signal-rv-level-cell {
@@ -672,7 +678,7 @@
   }
 
   /* Forced colours: fills become text colour and tracks the page colour; the
-     hatch and the icons survive because they are shapes. */
+     dashed outlines and the icons survive because they are shapes. */
   @media (forced-colors: active) {
     .signal-rv-points-bar,
     .signal-rv-points-key__swatch,
@@ -705,11 +711,8 @@
     }
 
     .signal-rv-steps[data-basis="proposed"] .signal-rv-steps__step[data-reached="true"] i {
-      background: repeating-linear-gradient(
-        45deg,
-        CanvasText 0 var(--signal-border-emphasis),
-        Canvas var(--signal-border-emphasis) var(--signal-space-1)
-      );
+      background: Canvas;
+      border-style: dashed;
     }
   }
 }

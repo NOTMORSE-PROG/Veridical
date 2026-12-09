@@ -6,8 +6,9 @@ interface ChartLegendProps {
   items: readonly ChartLegendItem[];
   /** Words for each count, with its unit. Never a percentage. */
   formatValue?: ChartValueFormatter;
-  /** "list" stacks one row per item; "inline" runs them along one line under a bar. */
-  layout?: "list" | "inline";
+  /** "list" stacks one row per item; "inline" runs them along one line under a
+   * bar; "chips" draws each count and word as a small outlined chip. */
+  layout?: "list" | "inline" | "chips";
   /** Names the list for screen readers when the visible heading does not. */
   label?: string;
   className?: string;
@@ -21,7 +22,7 @@ export function ChartLegend({ items, formatValue = formatPlainCount, layout = "l
   if (items.length === 0) return null;
   return (
     <ul
-      className={cx("signal-chart-legend", layout === "inline" && "signal-chart-legend--inline", className)}
+      className={cx("signal-chart-legend", layout === "inline" && "signal-chart-legend--inline", layout === "chips" && "signal-chart-legend--chips", className)}
       aria-label={label}
     >
       {items.map((item) => {
@@ -33,7 +34,7 @@ export function ChartLegend({ items, formatValue = formatPlainCount, layout = "l
         return (
           <li key={item.label} className="signal-chart-legend__item">
             <LegendSwatch mark={item.mark} />
-            {layout === "inline" && value}
+            {layout !== "list" && value}
             <span className="signal-chart-legend__label">{item.label}</span>
             {layout === "list" && value}
           </li>

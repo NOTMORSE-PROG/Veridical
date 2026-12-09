@@ -2,7 +2,6 @@
 // levels as steps, its pass mark as a tick on the scale of 100, its criteria
 // as a paper and presentation split. The numbers are the rubric's own points
 // (D-038) and are always written beside the picture.
-import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Criterion, Rubric, RubricKind } from "../api/types";
 import { IconChip, LevelSteps, PassMarkTrack, SplitBar } from "../ui/SetupVisuals";
@@ -58,27 +57,8 @@ function pluralCriteria(count: number): string {
   return `${count} ${count === 1 ? "criterion" : "criteria"}`;
 }
 
-/** The compact set of pictures a rubric card carries: scale, pass mark,
- * criteria split and outcome tags. */
-export function RubricCardVisuals({ rubric, lead, link = true }: { rubric: Rubric; lead?: ReactNode; link?: boolean }) {
-  const tagged = taggedCount(rubric.criteria);
-  return (
-    <span className="signal-vis-rubric-facts">
-      {lead}
-      <RubricScaleVisual rubricId={rubric.id} criteria={rubric.criteria} link={link} />
-      {rubric.effective_pass_mark !== undefined
-        ? <PassMarkTrack size="sm" passMark={rubric.effective_pass_mark} text={passMarkLabel(rubric)} />
-        : <span className="signal-vis-note">{passMarkLabel(rubric)}</span>}
-      <span className="signal-vis-inline">
-        <SplitBar parts={criteriaSplitParts(rubric.criteria)} label={`${pluralCriteria(rubric.criteria.length)} by scope`} />
-        <IconChip icon="tag" label={`${tagged} of ${rubric.criteria.length} criteria tagged with an outcome`}>{tagged} of {rubric.criteria.length} tagged</IconChip>
-      </span>
-    </span>
-  );
-}
-
-/** The same pictures at reading size, one titled tile each, for the detail
- * pane of the selected rubric. */
+/** The scale, pass mark, criteria split and outcome tags, one titled tile
+ * each, in the opened rubric. The list card carries none of them. */
 export function RubricSummaryTiles({ rubric }: { rubric: Rubric }) {
   const tagged = taggedCount(rubric.criteria);
   return (

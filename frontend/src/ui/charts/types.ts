@@ -1,9 +1,10 @@
 import type { ReadinessStatus } from "../../api/types";
 
 /**
- * The three fixed series. They differ by shape as well as colour: "a" is a
- * dark solid, "b" a mid-tone solid and "c" a hatch, so a reader who cannot
- * tell the colours apart can still tell the series apart.
+ * The three fixed series, all solid: "a" is dark, "b" mid-tone and "c" a
+ * pale tint with an outline. They differ clearly in lightness, and every bar
+ * also names each part with its count, so no reader has to tell the series
+ * apart by colour alone.
  */
 export type ChartSeries = "a" | "b" | "c";
 

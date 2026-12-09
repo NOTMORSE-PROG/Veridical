@@ -1431,7 +1431,7 @@ describe("rubric sections on the report (V-108)", () => {
     expect(summary).not.toHaveTextContent("%");
   });
 
-  it("shows each rubric's points as a bar with the pass-mark tick, hatched while only suggested", async () => {
+  it("shows each rubric's points as a bar with the pass-mark tick, quiet tint while only suggested", async () => {
     stubReport(SECTIONS_REPORT);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
     const points = await screen.findByRole("region", { name: "Rubric points" });

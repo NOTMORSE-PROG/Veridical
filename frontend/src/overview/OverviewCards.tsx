@@ -140,7 +140,7 @@ function RubricPassChart({ overview }: { overview: RubricPassOverview }) {
         : footer}
       table={{
         caption: OVERVIEW_COPY.rubricTitle,
-        columns: ["Rubric", "Pass mark", "Met", "Below the pass mark", "Not stated yet", "No points scale"],
+        columns: ["Rubric", "Pass mark", RUBRIC_PASS_COPY.met, RUBRIC_PASS_COPY.below, RUBRIC_PASS_COPY.notStated, "No points scale"],
         rows: overview.rubrics.map((row) => [row.title, outOf100(row.pass_mark), row.met, row.not_met, row.not_stated, row.no_points_scale] as const),
       }}
     >
@@ -149,6 +149,7 @@ function RubricPassChart({ overview }: { overview: RubricPassOverview }) {
           <li key={row.rubric_family_id}>
             <StackedBar
               label={rubricPassLabel(row)}
+              legend="chips"
               segments={[
                 { label: RUBRIC_PASS_COPY.met, value: row.met, series: "a" },
                 { label: RUBRIC_PASS_COPY.below, value: row.not_met, series: "b" },

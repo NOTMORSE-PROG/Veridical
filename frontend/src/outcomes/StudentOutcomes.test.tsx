@@ -148,7 +148,9 @@ describe("Student Outcomes screen", () => {
     expect(first).toHaveAttribute("aria-current", "true");
     await waitFor(() => expect(within(first).getByLabelText("2 outcomes")).toHaveTextContent("SO1SO2"));
     expect(within(first).getByText("Tagged in 4 criteria")).toBeVisible();
-    expect(within(first).getByText("Program: Not set")).toBeVisible();
+    // The program is with the opened set, not on the card.
+    expect(within(first).queryByText(/Program:/)).toBeNull();
+    expect(screen.getByText(/Program: Not set/)).toBeVisible();
     const second = cards.getByRole("button", { name: /BSCS outcomes/ });
     expect(within(second).getByText("Tagged in 1 criterion")).toBeVisible();
     expect(second).not.toHaveAttribute("aria-current");

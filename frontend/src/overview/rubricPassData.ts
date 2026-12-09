@@ -1,20 +1,20 @@
 // Words and figures for the Overview's "Rubric pass marks" card and its
 // weekly activity line, worked out from GET /stats/rubrics and GET /stats.
 // A rubric's pass mark is stated met or not met only on points a person
-// stands behind (D-038); points that are still suggestions are "not stated
-// yet", never counted as met.
+// stands behind (D-038); points that are still suggestions are
+// "waiting for the panel", never counted as met.
 import type { RubricPassCounts, WeeklyFinishedChecks } from "../api/types";
 import { OVERVIEW_RUBRIC_LIMIT } from "../config/ui";
 import { outOf100 } from "../rubric/rubricFacts";
 import { plural } from "./overviewData";
 
 export const RUBRIC_PASS_COPY = {
-  met: "met",
-  below: "below the pass mark",
-  notStated: "not stated yet",
+  met: "Met",
+  below: "Below the pass mark",
+  notStated: "Waiting for the panel",
   noRubric: "No active rubric yet. Confirm a rubric to see its pass mark here.",
   noChecks: "No checked manuscript applied one of your active rubrics yet.",
-  notStatedNote: "Not stated yet: some levels are still suggestions. Met or below is stated only on confirmed points.",
+  notStatedNote: "Waiting for the panel: some levels are still suggestions. Met or below is stated only on confirmed points.",
   aboutCounts: "About these counts",
   openRubrics: "Open Rubrics",
   allRubrics: "All rubrics",

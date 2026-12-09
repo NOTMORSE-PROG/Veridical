@@ -145,6 +145,8 @@ const REQUIRED_IN_BUILD = [
   "--signal-rhythm-section",
   "--signal-rhythm-section-compact",
   "--signal-rhythm-dialog",
+  "--signal-rhythm-card-padding",
+  "--signal-rhythm-card-stack",
   "--signal-link-underline-offset",
   "--signal-sidenav-width",
   "--signal-sidenav-rail-width",
@@ -187,6 +189,8 @@ const REQUIRED_RHYTHM_VALUES = new Map([
   ["--signal-rhythm-section", "var(--signal-space-10)"],
   ["--signal-rhythm-section-compact", "var(--signal-space-8)"],
   ["--signal-rhythm-dialog", "var(--signal-space-5)"],
+  ["--signal-rhythm-card-padding", "var(--signal-space-5)"],
+  ["--signal-rhythm-card-stack", "var(--signal-space-3)"],
 ]);
 
 function customPropertyValues(source, name) {
@@ -669,6 +673,29 @@ for (const token of RETIRED_TOKEN_NAMES) {
   }
 }
 
+// No hatching or other repeating texture anywhere: a part of a drawing is a
+// solid fill with an outline, and its meaning is carried by the words and
+// counts beside it. Comments are stripped first so prose that names the
+// old look does not raise a false alarm.
+const TEXTURE_PATTERN = /repeating-(?:linear|radial|conic)-gradient\s*\(|<pattern[\s>]/i;
+
+function scanTexture(name, source, found) {
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
+    .split(/\r?\n/)
+    .map((line) => (line.trimStart().startsWith("//") ? "" : line));
+  for (const [i, line] of code.entries()) {
+    if (TEXTURE_PATTERN.test(line)) found.push(`${name}:${i + 1} repeating texture (hatch) -- use a solid tint with an outline`);
+  }
+}
+
+const textureFiles = readdirSync(SRC_DIR, { recursive: true })
+  .map(String)
+  .filter((name) => /\.(?:css|ts|tsx)$/.test(name) && !/\.test\./.test(name));
+for (const name of textureFiles) {
+  scanTexture(name.replaceAll("\\", "/"), readFileSync(join(SRC_DIR, name), "utf8"), failures);
+}
+
 // Permanent negative controls. Each planted defect is passed through the same
 // scanner as production source. A regex rewrite cannot keep printing OK after
 // it loses the ability to see the defect it claims to reject.
@@ -766,6 +793,16 @@ const negativeControls = [
   ["unguarded animation", () => {
     const found = [];
     scanSignalCss(".x { animation: pulse 1s infinite; }", found);
+    return found;
+  }],
+  ["repeating gradient hatch", () => {
+    const found = [];
+    scanTexture("x.css", ".x { background: repeating-linear-gradient(45deg, red 0 2px, blue 2px 4px); }", found);
+    return found;
+  }],
+  ["svg pattern fill", () => {
+    const found = [];
+    scanTexture("x.tsx", "const a = <defs><pattern id=\"p\" /></defs>;", found);
     return found;
   }],
   ["undefined Signal CSS token", () => {

@@ -106,6 +106,11 @@
   --signal-rhythm-section: var(--signal-space-10);
   --signal-rhythm-section-compact: var(--signal-space-8);
   --signal-rhythm-dialog: var(--signal-space-5);
+  /* Inside a card or list row: the padding around its content, and the gap
+     between the lines it holds. A block of cards uses the group gap, and
+     sections of a page the section gap, above. */
+  --signal-rhythm-card-padding: var(--signal-space-5);
+  --signal-rhythm-card-stack: var(--signal-space-3);
 
   --signal-radius-compact: 0.25rem;
   --signal-radius-control: 0.5rem;

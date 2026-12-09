@@ -31,9 +31,10 @@ import {
 import { Disclosure } from "../ui/Disclosure";
 import { Panel } from "../ui/Panel";
 import { IconChip, SetupIcon } from "../ui/SetupVisuals";
+import { StatusChip } from "../ui/StatusChip";
 import { RubricIdentityForm } from "./RubricIdentityForm";
-import { KIND_LABEL, isRubricDetail, kindLabel, passMarkLabel } from "./rubricFacts";
-import { KindChip, RubricCardVisuals, RubricSummaryTiles, VersionStateChip, type VersionStateWord } from "./RubricVisuals";
+import { KIND_LABEL, criteriaCountText, isRubricDetail, kindLabel, passMarkLabel, passMarkShort } from "./rubricFacts";
+import { KindChip, RubricSummaryTiles, VersionStateChip, type VersionStateWord } from "./RubricVisuals";
 import { RUBRIC_TITLE_MAX_CHARS } from "../config/ui";
 import { PageHeader } from "../ui/PageHeader";
 import { formatDate } from "../domain/localDate";
@@ -132,15 +133,16 @@ function RubricList({ families, selectedId, details }: {
                   aria-label={`${formatChoiceLabel(family, families)}${detail ? `, ${kindLabel(detail.kind)}, ${passMarkLabel(detail)}` : ""}`}>
                   <span className="signal-rubric-list__title">{family.title}</span>
                 </Link>
+                {/* One job per card: what it is, its state, and the one number that matters. The scale, split and tags are in the opened rubric. */}
                 <span className="signal-vis-chips">
                   {detail && <KindChip kind={detail.kind} />}
                   <VersionStateChip state={family.is_active ? "Active" : "Draft"} />
-                  <span className="signal-vis-plain">v{family.version}</span>
-                  {family.program && <span className="signal-vis-plain">{family.program}</span>}
+                  {family.program && <StatusChip tone="neutral" title={`Program: ${family.program}`}>{family.program}</StatusChip>}
                 </span>
-                {detail
-                  ? <RubricCardVisuals rubric={detail} />
-                  : <span className="signal-rubric-list__meta">{family.criteria_count} {family.criteria_count === 1 ? "criterion" : "criteria"}. Kind and pass mark loading</span>}
+                <span className="signal-vis-inline signal-vis-plain">
+                  <span>{detail ? passMarkShort(detail) : "Pass mark loading"}</span>
+                  <span>{criteriaCountText(family.criteria_count)}</span>
+                </span>
               </li>
             );
           })}

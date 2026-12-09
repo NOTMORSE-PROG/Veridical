@@ -495,9 +495,13 @@ describe("rubric kind and pass mark (V-108)", () => {
     stubDetail();
     renderWithProviders(<ManageRubricPage />, { route: `/rubric?family=${FAMILY_ID}` });
     const list = await screen.findByRole("region", { name: "Your rubrics" });
-    // Each card carries the kind as a chip and the pass mark in words beside its track.
-    expect(await within(list).findByText("Pass mark: 80 out of 100 (3.2 of 4 points), the default")).toBeVisible();
-    expect(await within(list).findByText("Pass mark: 70 out of 100 (2.8 of 4 points)")).toBeVisible();
+    // Each card carries the kind as a chip and the pass mark as one short fact.
+    expect(await within(list).findByText("Pass mark 80")).toBeVisible();
+    expect(await within(list).findByText("Pass mark 70")).toBeVisible();
+    // The scale, the points reading, the split and the tags are in the opened rubric, not on the cards.
+    expect(list.querySelector(".signal-vis-steps, .signal-vis-track, .signal-vis-split")).toBeNull();
+    expect(within(list).queryByText(/tagged/)).toBeNull();
+    expect(within(list).queryByText(/the default/)).toBeNull();
     const cards = within(list).getAllByRole("link").map((link) => link.closest("li") as HTMLElement);
     expect(cards.map((card) => within(card).getByText(/^(General|Student outcome)$/).textContent).sort()).toEqual(["General", "Student outcome"]);
     fireEvent.click(within(list).getByRole("button", { name: /^Student outcome/ }));

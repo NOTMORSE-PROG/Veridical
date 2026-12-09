@@ -233,15 +233,17 @@ describe("Overview blocks", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Manuscripts in band Many" })).not.toBeInTheDocument());
   });
 
-  it("draws one bar per rubric with met, below and not stated counts", async () => {
+  it("draws one bar per rubric with met, below and waiting-for-the-panel counts as chips", async () => {
     stub();
     renderOverview();
     const rubric = (await screen.findByText("1 of 2 rubrics have a manuscript below its pass mark.")).closest("section")!;
     expect(within(rubric).getByRole("heading", { name: "Rubric pass marks" })).toBeInTheDocument();
     const bar = within(rubric).getByRole("group", { name: "Capstone Rubric, pass mark 75 out of 100" });
-    for (const [label, count] of [["met", "9"], ["below the pass mark", "4"], ["not stated yet", "2"]]) {
+    for (const [label, count] of [["Met", "9"], ["Below the pass mark", "4"], ["Waiting for the panel", "2"]]) {
       expect(within(bar).getByText(label).closest("li")).toHaveTextContent(`${count}${label}`);
     }
+    expect(bar.querySelector(".signal-chart-legend--chips")).not.toBeNull();
+    expect(within(bar).queryByText(/not stated yet/i)).toBeNull();
     // A rubric no checked manuscript used has no bar, only a table row.
     expect(within(rubric).queryByRole("group", { name: /Unused Rubric/ })).not.toBeInTheDocument();
     // The explanation is behind a disclosure, not on the surface.

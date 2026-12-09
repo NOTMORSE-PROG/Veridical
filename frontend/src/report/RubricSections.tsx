@@ -12,8 +12,8 @@ import { formatPoints, kindLabel, outOf100, passMarkText } from "../rubric/rubri
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { workspaceStepPath } from "./reviewStep";
 import { RUBRIC_POINTS_SEPARATION, rubricResult } from "./rubricResult";
-import { CriterionStateChip, LevelSteps, PointsBar, PointsBarKey } from "./ReportVisuals";
-import { criterionState, levelPointSteps, rubricPoints } from "./reportVisualData";
+import { CriterionStateChip, PointsBar, PointsBarKey } from "./ReportVisuals";
+import { criterionState, rubricPoints } from "./reportVisualData";
 
 function pointsLabel(section: RubricSection): string {
   return section.rating_basis === "automatic" ? "Suggested points" : "Points";
@@ -150,8 +150,6 @@ function SectionCriteria({ section }: { section: RubricSection }) {
                   <span>{levelText(row)}</span>
                   {/* A criterion still waiting may carry the level the system proposed. */}
                   {row.outcome === "escalated" && row.level?.name?.trim() && <span className="signal-field-hint">Proposed: {row.level.name}</span>}
-                  {/* One step per point of the level's own scale; the points are in the next column. */}
-                  {levelPointSteps(row.level)?.steps.length ? <LevelSteps model={levelPointSteps(row.level)!} basis={row.resolution ? "recorded" : "proposed"} label="none" /> : null}
                 </span>
               </td>
               <td>{row.level ? `${formatPoints(row.level.points)} of ${formatPoints(row.level.max_points)}` : "No points"}</td>

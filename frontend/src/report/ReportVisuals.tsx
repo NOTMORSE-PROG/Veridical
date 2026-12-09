@@ -71,7 +71,7 @@ const TRACK = { y: "25%", height: "50%" } as const;
 
 /**
  * Points achieved against points possible, with a tick at the pass mark.
- * Recorded points are solid; suggested points are hatched, so a bar nobody
+ * Recorded points are solid; suggested points are a pale outlined tint, so a bar nobody
  * confirmed never looks final. The numbers are printed beside it by the
  * caller, so the drawing is hidden from assistive technology.
  */
@@ -106,10 +106,23 @@ export function PointsBarKey({ points, passMark, basis }: { points: string; pass
   );
 }
 
+export const NO_LEVEL_CHIP = "No level yet";
+
 /**
- * A level drawn as steps. With names it is the rubric's own scale; without,
- * one step is one point. A proposed level is hatched and a recorded one
- * solid. The label says the same thing in words.
+ * A criterion's level in a list row as one chip: the level's name and its
+ * position ("Proficient, 3 of 4 points"), or "No level yet". The level name is
+ * printed exactly as the rubric gives it. The full scale is drawn only in the
+ * opened criterion, by LevelSteps.
+ */
+export function LevelChip({ model }: { model: LevelStepsModel | null }) {
+  return <StatusChip tone="neutral" icon="gauge" className="signal-rv-level-chip">{model ? model.label : NO_LEVEL_CHIP}</StatusChip>;
+}
+
+/**
+ * A level drawn as steps, for the opened criterion. With names it is the
+ * rubric's own scale, wrapping onto more rows rather than clipping a name;
+ * without, one step is one point. A proposed level is a pale outlined tint
+ * and a recorded one solid. The label says the same thing in words.
  */
 export function LevelSteps({ model, basis, label = "visible", className }: {
   model: LevelStepsModel;

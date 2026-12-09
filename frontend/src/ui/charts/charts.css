@@ -8,6 +8,16 @@
   --signal-chart-donut-size: 10rem;
   --signal-chart-bar-size: var(--signal-space-5);
   --signal-chart-label-width: var(--signal-fact-row-label-min);
+  /* The third series: a pale tint with its own outline. The tint sits
+     between the mid-tone series and the empty track in lightness, so the
+     dark, mid-tone and pale series and the track all differ. The outline is
+     the mid-tone, which keeps its edge at 3.3:1 against the dark series,
+     3.6:1 against the empty track and 4.4:1 against the card. */
+  --signal-chart-quiet-fill: var(--color-signal-border);
+  --signal-chart-quiet-outline: var(--color-signal-border-strong);
+  /* Drawn on the edge of a rect that fills its SVG, so half of it is
+     clipped and one hairline shows inside the part. */
+  --signal-chart-quiet-outline-width: calc(var(--signal-border-hairline) * 2);
 }
 
 @layer components {
@@ -75,12 +85,10 @@
     fill: var(--color-signal-border-strong);
   }
 
-  .signal-chart-hatch__ground {
-    fill: var(--color-signal-surface);
-  }
-
-  .signal-chart-hatch__line {
-    stroke: var(--color-signal-foundation);
+  .signal-chart-fill--c {
+    fill: var(--signal-chart-quiet-fill);
+    stroke: var(--signal-chart-quiet-outline);
+    stroke-width: var(--signal-chart-quiet-outline-width);
   }
 
   /* The width comes from the SVG's own width attribute, so no rule here may
@@ -90,12 +98,6 @@
     flex: 0 1 auto;
     min-inline-size: 0;
     block-size: var(--signal-chart-bar-size);
-  }
-
-  .signal-chart-segment--c,
-  .signal-chart-swatch--c {
-    outline: var(--signal-border-hairline) solid var(--color-signal-border-strong);
-    outline-offset: calc(var(--signal-border-hairline) * -1);
   }
 
   /* Legend -------------------------------------------------------------- */
@@ -135,6 +137,22 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--signal-space-1) var(--signal-space-4);
+  }
+
+  /* Each count is a small chip: its swatch, the number, then the word. */
+  .signal-chart-legend--chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2);
+  }
+
+  .signal-chart-legend--chips .signal-chart-legend__item {
+    display: inline-flex;
+    gap: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-surface);
+    padding: var(--signal-space-1) var(--signal-space-3);
   }
 
   .signal-chart-legend--inline .signal-chart-legend__item {
@@ -567,8 +585,9 @@
   }
 
   /* Forced colours: marks become text colour and gaps the page colour. The
-     mid-tone series becomes an outline so it still differs from the solid
-     one, and the hatch and band icons survive because they are shapes. */
+     mid-tone series becomes a solid outline and the pale one a dashed
+     outline, so all three still differ from each other; the band icons
+     survive because they are shapes. */
   @media (forced-colors: active) {
     .signal-chart-segment,
     .signal-chart-swatch,
@@ -593,12 +612,16 @@
       stroke-width: var(--signal-border-emphasis);
     }
 
-    .signal-chart-hatch__ground,
     .signal-chart-donut__disc {
       fill: Canvas;
     }
 
-    .signal-chart-hatch__line,
+    .signal-chart-fill--c {
+      fill: Canvas;
+      stroke: CanvasText;
+      stroke-dasharray: var(--signal-space-1) var(--signal-space-1);
+    }
+
     .signal-chart-sparkline__line,
     .signal-chart-dotstrip__axis,
     .signal-chart-ring--ready,
@@ -619,11 +642,6 @@
 
     .signal-chart-glyph {
       color: CanvasText;
-    }
-
-    .signal-chart-segment--c,
-    .signal-chart-swatch--c {
-      outline-color: CanvasText;
     }
 
     .signal-chart-stack__track {

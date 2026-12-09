@@ -603,8 +603,8 @@
 
   /* Rubrics library -------------------------------------------------------- */
   .signal-vis-rubric-card {
-    gap: var(--signal-space-3);
-    padding-block: var(--signal-space-4);
+    gap: var(--signal-rhythm-card-stack);
+    padding-block: var(--signal-rhythm-card-padding);
   }
 
   .signal-vis-rubric-facts {

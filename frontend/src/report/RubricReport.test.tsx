@@ -167,7 +167,7 @@ describe("Student Outcomes roll-up", () => {
 
   it("shows each outcome's points with the payload's labels, contributing rubrics, and every note", () => {
     renderWithProviders(<OutcomeRollup report={report({ so_tags_refreshed_note: "The Student Outcome tags of this check were refreshed on Nov 28, after the final decision was recorded." })} />);
-    // First the bars: one per outcome, hatched while the points are only suggested.
+    // First the bars: one per outcome, the quiet tint while the points are only suggested.
     const bars = screen.getByRole("list", { name: "Student Outcomes, BSIT outcomes" });
     expect(within(bars).getByText("SO1")).toBeVisible();
     expect(within(bars).getByText("Suggested 21 of 28 points")).toBeVisible();

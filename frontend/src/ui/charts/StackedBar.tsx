@@ -18,6 +18,8 @@ export interface StackedBarProps {
   label?: string;
   /** Words for each count under the bar ("9 met"). Never a percentage. */
   formatValue?: ChartValueFormatter;
+  /** The counts under the bar: a plain line, or one chip per part. */
+  legend?: "inline" | "chips";
   className?: string;
 }
 
@@ -25,7 +27,7 @@ export interface StackedBarProps {
  * One bar split into up to three parts. The counts are printed in a line
  * under the bar, not inside it, so a short segment never hides its number.
  */
-export function StackedBar({ segments, label, formatValue, className }: StackedBarProps) {
+export function StackedBar({ segments, label, formatValue, legend = "inline", className }: StackedBarProps) {
   const labelId = useId();
   const total = positiveTotal(segments.map((segment) => segment.value));
   const drawn = segments.flatMap((segment) => {
@@ -52,7 +54,7 @@ export function StackedBar({ segments, label, formatValue, className }: StackedB
       </div>
       {/* A zero segment is left out of the bar but kept here. */}
       <ChartLegend
-        layout="inline"
+        layout={legend}
         formatValue={formatValue}
         items={segments.map((segment) => ({
           label: segment.label,

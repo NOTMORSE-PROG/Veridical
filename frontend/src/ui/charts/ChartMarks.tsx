@@ -1,45 +1,21 @@
-import { useId } from "react";
-import { CHART_DOT, CHART_GLYPH, CHART_HATCH } from "./chartGeometry";
+import { CHART_DOT, CHART_GLYPH } from "./chartGeometry";
 import type { ChartBand, ChartLegendMark, ChartSeries } from "./types";
 
-// useId can return characters that are awkward inside url(#...), so the
-// pattern id keeps letters and digits only.
-function usePatternId(prefix: string): string {
-  return `${prefix}-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-}
+const SERIES_FILL_CLASS: Record<ChartSeries, string> = {
+  a: "signal-chart-fill signal-chart-fill--a",
+  b: "signal-chart-fill signal-chart-fill--b",
+  c: "signal-chart-fill signal-chart-fill--c",
+};
 
 /**
- * Fills the whole of its parent <svg> with one series. The hatch is a real
- * pattern of lines, so it still reads in forced-colours mode and in print.
+ * Fills the whole of its parent <svg> with one series. Every series is a
+ * solid fill: "a" dark, "b" mid-tone and "c" a pale tint with its own
+ * outline, so the three differ in lightness and "c" keeps a visible edge
+ * against the card and the empty track. The words and counts beside every
+ * bar carry the meaning; the fill only repeats it.
  */
 export function SeriesFill({ series }: { series: ChartSeries }) {
-  const patternId = usePatternId("signal-chart-hatch");
-  if (series !== "c") {
-    return (
-      <rect
-        width="100%"
-        height="100%"
-        className={series === "a" ? "signal-chart-fill signal-chart-fill--a" : "signal-chart-fill signal-chart-fill--b"}
-      />
-    );
-  }
-  return (
-    <>
-      <defs>
-        <pattern
-          id={patternId}
-          patternUnits="userSpaceOnUse"
-          width={CHART_HATCH.tile}
-          height={CHART_HATCH.tile}
-          patternTransform={`rotate(${CHART_HATCH.angle})`}
-        >
-          <rect width={CHART_HATCH.tile} height={CHART_HATCH.tile} className="signal-chart-hatch__ground" />
-          <line x1="0" y1="0" x2="0" y2={CHART_HATCH.tile} strokeWidth={CHART_HATCH.stroke} className="signal-chart-hatch__line" />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill={`url(#${patternId})`} />
-    </>
-  );
+  return <rect width="100%" height="100%" className={SERIES_FILL_CLASS[series]} />;
 }
 
 const SERIES_SEGMENT_CLASS: Record<ChartSeries, string> = {

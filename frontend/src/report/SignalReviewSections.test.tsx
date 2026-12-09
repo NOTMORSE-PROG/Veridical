@@ -344,6 +344,22 @@ describe("SignalEscalatedPanel / SignalResolutionCard", () => {
     expect(screen.queryByRole("button", { name: /Accept the suggest/ })).not.toBeInTheDocument();
   });
 
+  it("writes the shared reason into the section's one notice instead of a second warning", async () => {
+    const reason = "The source reading order is unresolved. No assessment was made.";
+    const items = [REAL_MAJORITY, LEVELLED_ITEM].map((item) => ({ ...item, reason, votes: [], ai_majority_verdict: null }));
+    vi.stubGlobal("fetch", baseStubFetchByPath({
+      "/check-runs/5/report": reportWith({ llm_mode: "fake" }),
+      "/check-runs/5/escalated": items,
+    }));
+    renderWithProviders(<SignalEscalatedPanel checkRunId={5} />, { route: "/report/5/document?view=decision&pane=review" });
+    const notice = await screen.findByRole("complementary", { name: "Assessment context" });
+    await waitFor(() => expect(within(notice).getByText("Shared review reason")).toBeVisible());
+    expect(within(notice).getByText(reason)).toBeVisible();
+    // One warning for the section: no separate alert repeats the reason.
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Shared review reason" })).not.toBeInTheDocument();
+  });
+
   it("keeps different reasons and item-specific warnings separate", async () => {
     const other = { ...LEVELLED_ITEM, reason: "The method has conflicting descriptions." };
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5/escalated": [INJECTION_SUSPECTED, other] }));
