@@ -302,22 +302,24 @@ async def test_rubric_pass_counts_state_only_recorded_points(session_factory):
         assert list(by_title) == ["Capstone rubric", "Checklist", "Never used", "Outcomes rubric"]
         capstone = by_title["Capstone rubric"]
         # Replaced's latest check applied only the retired rubric, so it drops out.
+        # Official points are the panel's mean of submitted sheets; no panel
+        # sheet exists here, so every check is waiting for the panel.
         assert (capstone.checks, capstone.met, capstone.not_met, capstone.not_stated) == (
             3,
-            1,
-            1,
-            1,
+            0,
+            0,
+            3,
         )
         assert capstone.pass_mark == 70.0
         assert by_title["Checklist"].no_points_scale == 1 and by_title["Checklist"].checks == 1
         assert by_title["Never used"].checks == 0
-        assert (by_title["Outcomes rubric"].met, by_title["Outcomes rubric"].not_met) == (1, 1)
+        assert (by_title["Outcomes rubric"].met, by_title["Outcomes rubric"].not_met) == (0, 0)
         assert (
             by_title["Outcomes rubric"].pass_mark == get_settings().scoring_rubric_pass_mark_default
         )
 
         bsit = await get_rubric_pass_overview(session, owner.id, "BSIT")
-        assert {row.title: row.not_met for row in bsit.rubrics}["Capstone rubric"] == 1
+        assert {row.title: row.not_stated for row in bsit.rubrics}["Capstone rubric"] == 2
         assert {row.title: row.checks for row in bsit.rubrics}["Outcomes rubric"] == 1
         nothing = await get_rubric_pass_overview(session, other.id, "BSIT")
         assert [row.checks for row in nothing.rubrics] == [0]

@@ -15,12 +15,13 @@ from app.auth.security import hash_password
 from app.config import get_settings
 from app.report.agreement_scope import agreement_scope_copy
 from app.share.router import PUBLIC_SHARE_SERVER_ERROR_BODY
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
 
 live = pytest.mark.skipif(
     "DATABASE_URL" not in os.environ,
     reason="integration: needs a live Postgres (CI service or local docker-compose)",
 )
-pytestmark = live
+pytestmark = [live, pytest.mark.usefixtures("lifted_instructor_judgment")]
 
 SCRATCH_DB = "veridical_shareapitest"
 
@@ -543,6 +544,10 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
 
     assert set(shared["report"].keys()) == {
         "check_run_id",
+        "panel_assigned",
+        "panel_submitted",
+        "result_record",
+        "system_reading_note",
         # V-081 official sharing: explicit revision fence and NEW-link detail only.
         "assessment_revision",
         "subject",
@@ -611,6 +616,11 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         "kind",
         "position",
         "counts_toward_readiness",
+        "panel_max_points",
+        "panel_state",
+        "panel_points",
+        "panel_sheets",
+        "panel_assigned",
         "achieved_points",
         "max_points",
         "rating_percent",

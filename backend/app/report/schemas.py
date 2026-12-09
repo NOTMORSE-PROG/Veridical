@@ -459,8 +459,19 @@ class RubricSectionOut(BaseModel):
     # set each one, or recorded the report's final decision). "automatic":
     # the points are a suggestion from automatic grades. None with no rating.
     # `rating_basis_label` is the wording to show beside the points.
-    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis: Literal["recorded", "automatic", "panel", "waiting"] | None = None
     rating_basis_label: str | None = None
+    # The panel's reading of this rubric (D-043): the mean of the submitted
+    # score sheets, over the points the sheet offers (paper and presentation
+    # criteria alike). These are the official points; `achieved_points` above
+    # is the system's own suggestion from its grading. `panel_state` compares
+    # the panel's points with the pass mark and is "waiting" until one sheet
+    # is in.
+    panel_points: float | None = None
+    panel_max_points: float | None = None
+    panel_sheets: int = 0
+    panel_assigned: int = 0
+    panel_state: Literal["met", "below", "waiting"] = "waiting"
     # The pass mark written down when the check started.
     pass_mark: float
     # Stated only for recorded points, and only once every levelled paper
@@ -534,6 +545,21 @@ class SoRollupRowOut(BaseModel):
     # Points of tagged presentation criteria, graded by people at the
     # defense. Not part of `max_points` or the rating above.
     pending_presentation_points: float = 0.0
+
+
+class ResultRecordOut(BaseModel):
+    """The result recorded for a check, and by whom (D-043). The group's panel
+    chair records it; a result recorded earlier by the instructor stays
+    readable with the instructor's name. `missing_sheets` names the panel
+    members whose sheets were not submitted when it was recorded, as they were
+    then (null for a result recorded before that was kept)."""
+
+    decision: Literal["approved", "returned", "rejected"]
+    note: str | None = None
+    recorded_by_name: str | None = None
+    recorded_by_role: Literal["panel_chair", "instructor"] | None = None
+    recorded_at: datetime | None = None
+    missing_sheets: list[str] | None = None
 
 
 class PanelSummarySectionOut(BaseModel):
@@ -684,6 +710,17 @@ class ReportOut(BaseModel):
     # the group's panel and no sheet exists. Instructor only: the share
     # payload and the panelist's view never carry it.
     panel_summary: PanelSummaryOut | None = None
+    # D-043: the result as recorded for this check, with who recorded it and
+    # the sheets still missing then. `decision`, `decided_at` and
+    # `decision_note` above stay as they were; this adds the person.
+    result_record: ResultRecordOut | None = None
+    # The panel as it stands for this check: members on the panel now, and
+    # how many of them have submitted a sheet.
+    panel_assigned: int = 0
+    panel_submitted: int = 0
+    # The band above (`status`, `reason`) is the system's reading, offered as
+    # a suggestion. This sentence says so, for the screen and the PDF.
+    system_reading_note: str | None = None
 
 
 class PublicSoRollupRowOut(BaseModel):
@@ -826,8 +863,13 @@ class PublicRubricSectionOut(BaseModel):
     achieved_points: float | None = None
     max_points: float | None = None
     rating_percent: float | None = None
-    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis: Literal["recorded", "automatic", "panel", "waiting"] | None = None
     rating_basis_label: str | None = None
+    panel_points: float | None = None
+    panel_max_points: float | None = None
+    panel_sheets: int = 0
+    panel_assigned: int = 0
+    panel_state: Literal["met", "below", "waiting"] = "waiting"
     pass_mark: float
     # Stated only for recorded points. The suggested result of automatic
     # points is not published at all.
@@ -875,6 +917,11 @@ class PublicReportOut(BaseModel):
     decision: str | None = None
     decided_at: datetime | None = None
     decision_note: str | None = None
+    # D-043: who recorded the result and which sheets were missing then.
+    result_record: ResultRecordOut | None = None
+    panel_assigned: int = 0
+    panel_submitted: int = 0
+    system_reading_note: str | None = None
     rubric_is_current: bool = True
     # BUG-052: the adviser needs to know the measuring instrument was
     # flagged too, not just the instructor.

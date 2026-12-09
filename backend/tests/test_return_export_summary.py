@@ -109,7 +109,7 @@ def test_undecided_partial_export_does_not_invent_a_return_or_reopen_instruction
         report(decision=None, decided_at=None, decision_note=None, assessment_provenance="current")
     ) as document:
         extracted = text(document)
-        assert "Instructor decision Not recorded" in extracted
+        assert "Panel chair's result Not recorded" in extracted
         assert "DRAFT - NO DECISION RECORDED" in extracted
         assert "Returned for revision" not in extracted
         assert "Reopen the report before" not in extracted

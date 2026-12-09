@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.checks.escalation import NEEDS_REVIEW_OUTCOMES
 from app.config import Settings, get_settings
-from app.dashboard.schemas import DashboardStats, WeeklyFinishedChecks
+from app.dashboard.schemas import DashboardStats, PanelProgress, WeeklyFinishedChecks
 from app.groups.service import UNSET_PROGRAM_FILTER
 from app.models.enums import (
+    AccountRole,
     CheckRunStatus,
     IngestStatus,
     ManuscriptOrigin,
@@ -20,7 +21,9 @@ from app.models.enums import (
     ResultOutcome,
 )
 from app.models.group import Group, Program
+from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
+from app.models.panel import PanelAssignment
 from app.models.run import CheckResult, CheckRun, ReadinessReport
 
 
@@ -40,6 +43,52 @@ def program_condition(program: str | None) -> ColumnElement[bool]:
     if program == UNSET_PROGRAM_FILTER:
         return ~with_program.exists()
     return with_program.where(Program.name == program).exists()
+
+
+async def panel_progress(session: AsyncSession, latest_run_ids) -> PanelProgress:
+    """Where each manuscript's latest finished check stands with its panel
+    (D-043): the chair has recorded the result, the group has a panel and a
+    chair to do it, or the group lacks a panel or a chair (so nobody can).
+    Every check is in exactly one of the three. A panelist whose account is
+    switched off does not count as being on the panel."""
+    active_seat = (
+        select(PanelAssignment.id)
+        .join(Instructor, Instructor.id == PanelAssignment.panelist_id)
+        .where(
+            PanelAssignment.group_id == Manuscript.group_id,
+            Instructor.role == AccountRole.panelist,
+            Instructor.deactivated_at.is_(None),
+        )
+        .correlate(Manuscript)
+    )
+    has_panel = active_seat.exists()
+    has_chair = active_seat.where(PanelAssignment.is_chair.is_(True)).exists()
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(ReadinessReport.decision.is_not(None)).label("result_recorded"),
+                func.count()
+                .filter(
+                    ReadinessReport.decision.is_(None),
+                    has_panel,
+                    has_chair,
+                )
+                .label("with_panel"),
+                func.count()
+                .filter(ReadinessReport.decision.is_(None), ~(has_panel & has_chair))
+                .label("no_panel_or_chair"),
+            )
+            .select_from(CheckRun)
+            .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
+            .outerjoin(ReadinessReport, ReadinessReport.check_run_id == CheckRun.id)
+            .where(CheckRun.id.in_(latest_run_ids))
+        )
+    ).one()
+    return PanelProgress(
+        with_panel=row.with_panel,
+        result_recorded=row.result_recorded,
+        no_panel_or_chair=row.no_panel_or_chair,
+    )
 
 
 async def weekly_finished_checks(
@@ -305,6 +354,7 @@ async def get_dashboard_stats(
         checking_count=counts["checking_count"],
         not_checked_count=counts["not_checked_count"],
         program=program,
+        panel_progress=await panel_progress(session, select(latest_done_run_ids.c.run_id)),
         # A second statement: the weekly line is its own figure, not one of
         # the counts above that must add up together.
         weekly_finished_checks=await weekly_finished_checks(

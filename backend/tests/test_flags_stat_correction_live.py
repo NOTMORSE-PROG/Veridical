@@ -27,12 +27,13 @@ from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, Flag, FlagStatCorrection
 from app.report.service import aggregate_and_score
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
 
 live = pytest.mark.skipif(
     "DATABASE_URL" not in os.environ,
     reason="integration: needs a live Postgres (CI service or local docker-compose)",
 )
-pytestmark = live
+pytestmark = [live, pytest.mark.usefixtures("lifted_instructor_judgment")]
 
 SCRATCH_DB = "veridical_statcorrectiontest"
 PASSWORD = "s3cret!"
@@ -531,6 +532,8 @@ def test_every_correction_is_audited_with_numbers_and_no_manuscript_text(seeded,
         "flag_id": flag_id,
         "check_result_id": _flag_row(api_scratch_url, flag_id).check_result_id,
         "instructor_id": ids["owner_id"],
+        "actor_id": ids["owner_id"],
+        "actor_role": "instructor",
         "finding_kind": "percentage_sum_off",
         "original_values": {"part_1": 45.0, "part_2": 50.0},
         "values": {"part_1": 45.0, "part_2": 55.0},

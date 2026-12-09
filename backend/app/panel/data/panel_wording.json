@@ -14,5 +14,14 @@
   "sheet_not_submitted": "Only a submitted score sheet can be reopened.",
   "check_not_finished": "This check has not finished yet. Its score sheets are not available.",
   "former_panelist": "Former panel member",
-  "sheet_owner_gone": "This score sheet belongs to an account that no longer exists, so it cannot be reopened."
+  "sheet_owner_gone": "This score sheet belongs to an account that no longer exists, so it cannot be reopened.",
+  "chair_not_eligible": "The chair must be an active panelist assigned to this group.",
+  "chair_changed": "The group's chair changed while you were saving. Reload the panel and try again.",
+  "chair_only": "Only the chair of this group's panel can record or reopen the result.",
+  "chair_sheet_required": "Submit your own score sheet for this check before recording the result.",
+  "result_recorded": "The chair has recorded this group's result for this check. Nothing can change until the chair reopens it.",
+  "result_not_recorded": "No result has been recorded for this check, so there is nothing to reopen.",
+  "instructor_judgment_refused": "The panel judges now and the chair records the result. You can read everything here, but you cannot change a judgment.",
+  "finding_not_found": "This finding could not be found in a check assigned to your panel.",
+  "former_account": "Former account"
 }

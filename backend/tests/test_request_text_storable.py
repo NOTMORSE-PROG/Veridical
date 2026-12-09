@@ -16,6 +16,9 @@ from pydantic import BaseModel, ValidationError
 from app.auth.dependencies import get_current_instructor, get_current_panelist
 from app.db import TEXT_NOT_STORABLE, DbText, db_text, get_session
 from app.main import app
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("lifted_instructor_judgment")
 
 NUL = "a\x00b"
 SURROGATE = "a\ud800b"

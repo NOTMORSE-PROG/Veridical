@@ -11,7 +11,8 @@ from app.models.enums import CheckRunStatus, PanelSheetStatus
 from app.models.group import Group
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet
-from app.models.run import CheckRun
+from app.models.run import CheckRun, ReadinessReport
+from app.panel.chair import chair_of_group, chair_out
 from app.panel.reach import reachable_runs
 from app.panel.sheet_schemas import HomeCheckOut, HomeGroupOut, PanelHomeOut
 
@@ -54,12 +55,13 @@ async def panel_home(
         )
         rows = list(
             await session.execute(
-                select(ranked, PanelSheet.status)
+                select(ranked, PanelSheet.status, ReadinessReport.decision)
                 .outerjoin(
                     PanelSheet,
                     (PanelSheet.check_run_id == ranked.c.check_run_id)
                     & (PanelSheet.panelist_id == panelist_id),
                 )
+                .outerjoin(ReadinessReport, ReadinessReport.check_run_id == ranked.c.check_run_id)
                 .where(ranked.c.rank <= settings.panel_checks_per_group_max)
                 .order_by(ranked.c.group_id, ranked.c.rank)
             )
@@ -72,6 +74,7 @@ async def panel_home(
                     manuscript_original_filename=row.filename,
                     finished_at=row.finished_at,
                     sheet_state=row.status.value if row.status is not None else "not_started",
+                    result_recorded=row.decision is not None,
                 )
             )
     reachable = reachable_runs(panelist_id).subquery()
@@ -85,6 +88,7 @@ async def panel_home(
             PanelSheet.status == PanelSheetStatus.submitted,
         )
     )
+    chairs = {group.id: await chair_of_group(session, group.id) for group in groups}
     return PanelHomeOut(
         items=[
             HomeGroupOut(
@@ -93,6 +97,9 @@ async def panel_home(
                 group_title=group.title,
                 checks=checks.get(group.id, []),
                 total_checks=counts.get(group.id, 0),
+                chair=chair_out(chairs[group.id], panelist_id),
+                is_chair=chairs[group.id] is not None
+                and chairs[group.id].panelist_id == panelist_id,
             )
             for group in groups
         ],

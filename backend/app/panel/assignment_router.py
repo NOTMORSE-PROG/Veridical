@@ -10,10 +10,11 @@ from app.auth.dependencies import get_current_instructor
 from app.config import get_settings
 from app.db import DbInt, DbText, get_session
 from app.models.instructor import Instructor
-from app.panel.assignment import get_group_panel, panel_overview, set_group_panel
+from app.panel.assignment import get_group_panel, panel_overview, set_group_chair, set_group_panel
 from app.panel.comparison import panel_comparison, reopen_sheet
 from app.panel.sheet_schemas import (
     ComparisonPanelistOut,
+    GroupChairIn,
     GroupPanelIn,
     GroupPanelOut,
     PaginatedPanelOverview,
@@ -48,6 +49,17 @@ async def set_group_panel_route(
     return await set_group_panel(
         session, instructor.id, group_id, body.panelist_ids, get_settings()
     )
+
+
+@router.put("/groups/{group_id}/panel/chair", response_model=GroupPanelOut)
+async def set_group_chair_route(
+    group_id: DbInt,
+    body: GroupChairIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    instructor: Annotated[Instructor, Depends(get_current_instructor)],
+) -> GroupPanelOut:
+    """Name the panelist who records this group's final result, or clear it."""
+    return await set_group_chair(session, instructor.id, group_id, body.panelist_id)
 
 
 @router.get("/panel-overview", response_model=PaginatedPanelOverview)

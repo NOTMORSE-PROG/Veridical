@@ -5,12 +5,16 @@ import os
 import pytest
 
 from tests import test_judgment_router_live as revisions
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
 
 api_scratch_url = revisions.api_scratch_url
 client = revisions.client
 logged_in_with_a_done_run = revisions.logged_in_with_a_done_run
 
-pytestmark = pytest.mark.skipif("DATABASE_URL" not in os.environ, reason="owned Postgres required")
+pytestmark = [
+    pytest.mark.skipif("DATABASE_URL" not in os.environ, reason="owned Postgres required"),
+    pytest.mark.usefixtures("lifted_instructor_judgment"),
+]
 
 
 def test_initial_record_route_freeze_history_and_private_access(logged_in_with_a_done_run):

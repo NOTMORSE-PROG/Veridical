@@ -1,0 +1,826 @@
+"""D-043: the panel judges, the chair records the result, the instructor
+facilitates and reads. Through the HTTP surface, on the same seeded world as
+the panel sheet tests (they share the scratch database and its data).
+
+Needs a live Postgres (same convention as test_panel_sheets_live.py).
+"""
+
+# Fixtures are imported from the panel sheet tests so both share one world.
+# ruff: noqa: F811
+import json
+import os
+
+import pytest
+
+from tests.test_panel_sheets_live import (  # noqa: F401  (fixtures and helpers)
+    OVERRIDE_REASON,
+    SECRET_GROUP_LABEL,
+    _as,
+    _assign,
+    _fill_and_submit,
+    _instructor_pdf_text,
+    _put,
+    _run_sql,
+    _sheet,
+    scratch_url,
+    world,
+)
+
+live = pytest.mark.skipif(
+    "DATABASE_URL" not in os.environ,
+    reason="integration: needs a live Postgres (CI service or local docker-compose)",
+)
+pytestmark = live
+
+NOTE = "The panel read the manuscript closely and agrees."
+LEVELS_FOR_SUBMIT = {"escalated": "Developing", "talk": "Proficient", "talk2": "Exemplary"}
+
+
+def _chair(client, ids, group, panelist, instructor="a"):
+    return client.put(
+        f"/groups/{ids[group]}/panel/chair",
+        json={"panelist_id": ids[panelist] if panelist else None},
+        headers=_as(ids[instructor]),
+    )
+
+
+def _flag_id(url: str, ids: dict) -> int:
+    rows = _run_sql(
+        url,
+        "SELECT flag.id FROM flag JOIN check_result ON check_result.id = flag.check_result_id "
+        "WHERE check_result.check_run_id = $1 ORDER BY flag.id",
+        ids["run1"],
+    )
+    return rows[0]["id"]
+
+
+def _revision(client, ids, panelist, run="run1") -> int:
+    body = client.get(f"/panel/check-runs/{ids[run]}/report", headers=_as(ids[panelist])).json()
+    return body["report"]["assessment_revision"]
+
+
+def _finding(client, ids, panelist, flag_id, action, body, run="run1"):
+    return client.post(
+        f"/panel/check-runs/{ids[run]}/findings/{flag_id}/{action}",
+        json=body,
+        headers=_as(ids[panelist]),
+    )
+
+
+def _decide(client, ids, panelist, decision="approved", note=NOTE, run="run1"):
+    return client.post(
+        f"/panel/check-runs/{ids[run]}/decision",
+        json={
+            "decision": decision,
+            "note": note,
+            "expected_revision": _revision(client, ids, panelist, run),
+        },
+        headers=_as(ids[panelist]),
+    )
+
+
+def _count(url: str, sql: str, *args) -> int:
+    return _run_sql(url, sql, *args)[0]["n"]
+
+
+# ---- the chair is named by the instructor, one per group ---------------------
+
+
+def test_naming_a_chair_clears_the_previous_one(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    first = _chair(client, ids, "g1", "p1")
+    assert first.status_code == 200, first.text
+    assert first.json()["chair_id"] == ids["p1"]
+    second = _chair(client, ids, "g1", "p2").json()
+    assert second["chair_id"] == ids["p2"]
+    assert [m["is_chair"] for m in second["panelists"]] == [False, True]
+    assert _count(url, "SELECT count(*) AS n FROM panel_assignment WHERE is_chair") == 1
+    read = client.get(f"/groups/{ids['g1']}/panel", headers=_as(ids["a"])).json()
+    assert read["chair_id"] == ids["p2"]
+    # Clearing leaves the group without a chair.
+    assert _chair(client, ids, "g1", None).json()["chair_id"] is None
+    audit = _run_sql(
+        url, "SELECT payload FROM audit_log WHERE event_type = 'panel_chair_changed' ORDER BY id"
+    )
+    assert len(audit) == 3
+
+
+def test_the_database_refuses_a_second_chair_in_one_group(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    with pytest.raises(Exception) as raised:
+        _run_sql(
+            url,
+            "UPDATE panel_assignment SET is_chair = true WHERE group_id = $1 AND panelist_id = $2",
+            ids["g1"],
+            ids["p2"],
+        )
+    assert "uq_panel_assignment_one_chair" in str(raised.value)
+
+
+def test_only_an_active_member_of_the_panel_can_be_chair(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1"])
+    for who in ("p3", "off", "q"):
+        response = _chair(client, ids, "g1", who)
+        assert response.status_code == 422, (who, response.text)
+        assert response.json()["error"]["details"]["reason"] == "chair_not_eligible"
+    # Another instructor's group is not found; a panelist is not an instructor.
+    assert _chair(client, ids, "gb", "p1").status_code == 404
+    assert _chair(client, ids, "g1", "p1", instructor="p1").status_code == 403
+    assert (
+        client.get(f"/groups/{ids['g1']}/panel", headers=_as(ids["a"])).json()["chair_id"] is None
+    )
+
+
+def test_removing_the_chair_from_the_panel_leaves_the_group_without_one(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    body = _assign(client, ids, "g1", ["p2"]).json()
+    assert body["chair_id"] is None
+    assert _count(url, "SELECT count(*) AS n FROM panel_assignment WHERE is_chair") == 0
+    removed = _run_sql(
+        url,
+        "SELECT payload FROM audit_log WHERE event_type = 'panel_assignment_changed' "
+        "ORDER BY id DESC LIMIT 1",
+    )
+    assert f'"chair_removed": {ids["p1"]}' in removed[0]["payload"]
+
+
+def test_panel_pages_say_who_the_chair_is_and_whether_you_are(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    overview = client.get("/panel-overview", headers=_as(ids["a"])).json()
+    g1 = next(item for item in overview["items"] if item["group_id"] == ids["g1"])
+    assert g1["chair_id"] == ids["p1"]
+    assert [p["is_chair"] for p in g1["panelists"]] == [True, False]
+    for who, is_chair in (("p1", True), ("p2", False)):
+        home = client.get("/panel/home", headers=_as(ids[who])).json()
+        group = home["items"][0]
+        assert group["chair"]["panelist_id"] == ids["p1"]
+        assert group["chair"]["is_you"] is is_chair and group["is_chair"] is is_chair
+        sheet = _sheet(client, ids, who).json()
+        assert sheet["chair"]["display_name"] == "Dr. One" and sheet["is_chair"] is is_chair
+        report = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids[who])).json()
+        assert report["chair"]["is_you"] is is_chair and report["is_chair"] is is_chair
+    comparison = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"])).json()
+    assert comparison["chair"]["panelist_id"] == ids["p1"]
+    assert [p["is_chair"] for p in comparison["panelists"]] == [True, False]
+
+
+# ---- the instructor reads and sets up, and no longer judges ------------------
+
+
+def _judgment_requests(client, ids, url) -> list[tuple[str, str, dict]]:
+    """Every route an instructor used to judge with, each with a body that
+    would have been accepted, so a refusal cannot be a validation answer."""
+    flag = _flag_id(url, ids)
+    escalated = _run_sql(
+        url,
+        "SELECT id FROM check_result WHERE check_run_id = $1 AND outcome = 'escalated'",
+        ids["run1"],
+    )[0]["id"]
+    run = f"/check-runs/{ids['run1']}"
+    criterion = f"{run}/criteria/{ids['c_decided']}/judgment"
+    return [
+        ("POST", f"/flags/{flag}/annotate", {"annotation": "A note."}),
+        ("POST", f"/flags/{flag}/override", {"expected_revision": 0, "reason": OVERRIDE_REASON}),
+        ("POST", f"/flags/{flag}/confirm-finding", {"expected_revision": 0}),
+        (
+            "POST",
+            f"/flags/{flag}/confirm-source",
+            {"expected_revision": 0, "reason": "I checked the source myself."},
+        ),
+        ("POST", f"/flags/{flag}/correct-values", {"expected_revision": 0, "values": {"n": 1}}),
+        (
+            "POST",
+            f"{run}/flags/bulk-resolve",
+            {"action": "confirm", "flag_ids": [flag], "expected_revision": 0},
+        ),
+        (
+            "POST",
+            f"{run}/escalated/{escalated}/resolve",
+            {
+                "resolution": "mark_pass",
+                "reason": "The criterion is met in chapter two.",
+                "expected_revision": 0,
+            },
+        ),
+        ("POST", f"{criterion}/records", {"expected_revision": 0, "level_name": "Proficient"}),
+        ("POST", f"{criterion}/revisions", {"expected_revision": 0, "level_name": "Proficient"}),
+        ("POST", f"{run}/decision", {"decision": "approved", "expected_revision": 0}),
+        (
+            "POST",
+            f"{run}/reopen",
+            {"expected_revision": 0, "reason": "Reopening to look again."},
+        ),
+    ]
+
+
+def _state(url: str) -> tuple:
+    return (
+        _count(url, "SELECT count(*) AS n FROM audit_log"),
+        _run_sql(url, "SELECT overridden, finding_confirmed, annotation FROM flag ORDER BY id"),
+        _run_sql(
+            url,
+            "SELECT decision, assessment_revision FROM readiness_report ORDER BY id",
+        ),
+        _run_sql(url, "SELECT outcome FROM check_result ORDER BY id"),
+    )
+
+
+def test_an_instructor_is_refused_on_every_judgment_route_and_nothing_changes(world):
+    client, ids, url = world
+    before = _state(url)
+    requests = _judgment_requests(client, ids, url)
+    assert len(requests) == 11
+    for method, path, body in requests:
+        response = client.request(method, path, json=body, headers=_as(ids["a"]))
+        assert response.status_code == 403, (path, response.text)
+        error = response.json()["error"]
+        assert error["code"] == "forbidden", path
+        assert "the panel judges" in error["message"].lower(), path
+    assert _state(url) == before
+    # A panelist asking for an instructor route is still refused as before.
+    assert (
+        client.post(
+            f"/check-runs/{ids['run1']}/decision",
+            json={"decision": "approved", "expected_revision": 0},
+            headers=_as(ids["p1"]),
+        ).status_code
+        == 403
+    )
+    # Nobody signed in: still the sign-in answer.
+    assert client.post(f"/check-runs/{ids['run1']}/reopen", json={}).status_code == 401
+
+
+def test_an_instructor_still_reads_everything_and_still_sets_up(world):
+    client, ids, url = world
+    headers = _as(ids["a"])
+    flag = _flag_id(url, ids)
+    run = f"/check-runs/{ids['run1']}"
+    for path in (
+        f"{run}/report",
+        f"{run}/flags",
+        f"{run}/escalated",
+        f"{run}/panel",
+        f"/flags/{flag}",
+        f"/flags/{flag}/history",
+        "/stats",
+        "/stats/rubrics",
+        "/panel-overview",
+    ):
+        assert client.get(path, headers=headers).status_code == 200, path
+    # The setup half is untouched: assign a panel, name a chair, reopen a sheet.
+    assert _assign(client, ids, "g1", ["p1"]).status_code == 200
+    assert _chair(client, ids, "g1", "p1").status_code == 200
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    sheets = client.get(f"{run}/panel", headers=headers).json()["panelists"]
+    sheet = next(p for p in sheets if p["panelist_id"] == ids["p1"])
+    reopened = client.post(
+        f"{run}/panel/sheets/{sheet['sheet_id']}/reopen",
+        json={"expected_revision": sheet["revision"]},
+        headers=headers,
+    )
+    assert reopened.status_code == 200, reopened.text
+
+
+def test_an_earlier_instructor_resolution_stays_readable_with_who_recorded_it(world):
+    client, ids, url = world
+    _run_sql(
+        url,
+        "UPDATE readiness_report SET decision = 'returned', decided_at = now(), "
+        "decision_note = 'Earlier note', decided_by_instructor_id = $1 WHERE check_run_id = $2",
+        ids["a"],
+        ids["run1"],
+    )
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert report["decision"] == "returned"
+    record = report["result_record"]
+    assert record["recorded_by_name"] == "Prof A" and record["recorded_by_role"] == "instructor"
+    assert record["note"] == "Earlier note" and record["missing_sheets"] is None
+
+
+# ---- panelists act on findings together --------------------------------------
+
+
+def test_a_panelist_dismisses_a_finding_and_everyone_sees_the_same_state(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    flag = _flag_id(url, ids)
+    response = _finding(
+        client,
+        ids,
+        "p1",
+        flag,
+        "override",
+        {"reason": "The match is a quotation.", "expected_revision": _revision(client, ids, "p1")},
+    )
+    assert response.status_code == 200, response.text
+    card = response.json()["flags"][0]
+    assert card["overridden"] is True
+    assert card["last_action"] == "dismissed" and card["last_actor_name"] == "Dr. One"
+    assert card["last_actor_role"] == "panelist"
+    assert card["state_note"] == "The match is a quotation."
+    # Another panelist, before submitting anything, sees the one shared state.
+    other = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p2"])).json()
+    seen = other["flags"][0]
+    assert seen["overridden"] is True and seen["last_actor_name"] == "Dr. One"
+    # The instructor sees it too, and the history says who.
+    report_flags = client.get(f"/check-runs/{ids['run1']}/flags", headers=_as(ids["a"])).json()
+    assert report_flags[0]["overridden"] is True
+    history = client.get(f"/flags/{flag}/history", headers=_as(ids["a"])).json()["items"]
+    assert [(i["action"], i["actor_name"], i["actor_role"]) for i in history] == [
+        ("dismissed", "Dr. One", "panelist")
+    ]
+    # The audit names the acting account, not the owner of the check.
+    audit = _run_sql(
+        url, "SELECT payload FROM audit_log WHERE event_type = 'flag_overridden' ORDER BY id"
+    )
+    assert len(audit) == 1
+    payload = audit[0]["payload"]
+    assert f'"actor_id": {ids["p1"]}' in payload and '"actor_role": "panelist"' in payload
+    assert f'"owner_instructor_id": {ids["a"]}' in payload
+    # No other panelist's or the matched group's words leak into what was returned.
+    assert SECRET_GROUP_LABEL not in response.text and SECRET_GROUP_LABEL not in other["flags"][0]
+
+
+def test_panelists_can_confirm_annotate_and_resolve_in_bulk(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    flag = _flag_id(url, ids)
+    confirmed = _finding(
+        client,
+        ids,
+        "p1",
+        flag,
+        "confirm-finding",
+        {"note": "I agree.", "expected_revision": _revision(client, ids, "p1")},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["flags"][0]["finding_confirmed"] is True
+    noted = _finding(client, ids, "p2", flag, "annotate", {"annotation": "See page 3."})
+    assert noted.status_code == 200, noted.text
+    card = noted.json()["flags"][0]
+    assert card["annotation"] == "See page 3." and card["annotation_by_name"] == "Dr. Two"
+    # The second panelist reverses the first: one state, last action wins.
+    bulk = client.post(
+        f"/panel/check-runs/{ids['run1']}/findings/bulk-resolve",
+        json={
+            "action": "dismiss",
+            "flag_ids": [flag],
+            "reason": "On reflection it is quoted.",
+            "expected_revision": _revision(client, ids, "p2"),
+        },
+        headers=_as(ids["p2"]),
+    )
+    assert bulk.status_code == 200, bulk.text
+    body = bulk.json()
+    assert body["flags"][0]["overridden"] is True and body["batch_id"]
+    assert body["flags"][0]["finding_confirmed"] is False
+    history = client.get(
+        f"/panel/check-runs/{ids['run1']}/findings/{flag}/history", headers=_as(ids["p1"])
+    ).json()["items"]
+    assert [(i["action"], i["actor_name"]) for i in history] == [
+        ("confirmed", "Dr. One"),
+        ("annotated", "Dr. Two"),
+        ("dismissed", "Dr. Two"),
+    ]
+
+
+def test_an_instructors_earlier_words_are_not_shown_to_panelists(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    flag = _flag_id(url, ids)
+    check_result = _run_sql(url, "SELECT check_result_id AS id FROM flag WHERE id = $1", flag)[0]
+    _run_sql(
+        url,
+        "INSERT INTO audit_log (event_type, check_run_id, payload) VALUES "
+        "('flag_overridden', $1, $2::jsonb)",
+        ids["run1"],
+        json.dumps(
+            {
+                "flag_id": flag,
+                "check_result_id": check_result["id"],
+                "instructor_id": ids["a"],
+                "reason": OVERRIDE_REASON,
+            }
+        ),
+    )
+    mine = client.get(
+        f"/panel/check-runs/{ids['run1']}/findings/{flag}/history", headers=_as(ids["p1"])
+    )
+    assert mine.status_code == 200
+    assert OVERRIDE_REASON not in mine.text
+    assert mine.json()["items"][0]["actor_role"] == "instructor"
+    report = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"]))
+    assert OVERRIDE_REASON not in report.text
+    # The instructor still reads their own words in the history.
+    theirs = client.get(f"/flags/{flag}/history", headers=_as(ids["a"])).json()["items"]
+    assert theirs[0]["note"] == OVERRIDE_REASON
+
+
+def test_finding_actions_follow_the_assignment_and_the_check(world):
+    client, ids, url = world
+    flag = _flag_id(url, ids)
+    body = {"reason": "Not an issue here.", "expected_revision": 0}
+    path = f"/panel/check-runs/{ids['run1']}/findings/{flag}/override"
+    # Not assigned to anyone's panel, assigned elsewhere, another instructor's.
+    _assign(client, ids, "g2", ["p3"])
+    _assign(client, ids, "g1", ["p1"])
+    before = _state(url)
+    _run_sql(url, "DELETE FROM panel_assignment WHERE group_id = $1", ids["g1"])
+    for who in ("p1", "p3", "q"):
+        assert client.post(path, json=body, headers=_as(ids[who])).status_code == 404, who
+    # An instructor is not a panelist.
+    assert client.post(path, json=body, headers=_as(ids["a"])).status_code == 403
+    assert _state(url) == before
+    # Reaching one check does not open another check's finding.
+    _run_sql(
+        url,
+        "INSERT INTO panel_assignment (group_id, panelist_id, assigned_by) VALUES ($1, $2, $3)",
+        ids["g1"],
+        ids["p1"],
+        ids["a"],
+    )
+    other = f"/panel/check-runs/{ids['run2']}/findings/{flag}/override"
+    assert client.post(other, json=body, headers=_as(ids["p1"])).status_code == 404
+    assert (
+        client.get(
+            f"/panel/check-runs/{ids['run2']}/findings/{flag}/history", headers=_as(ids["p1"])
+        ).status_code
+        == 404
+    )
+    assert _state(url) == before
+    # A switched-off account reaches nothing.
+    _run_sql(url, "UPDATE instructor SET deactivated_at = now() WHERE id = $1", ids["p1"])
+    assert client.post(path, json=body, headers=_as(ids["p1"])).status_code in (401, 404)
+    assert _state(url) == before
+
+
+# ---- the chair records the result --------------------------------------------
+
+
+def test_only_the_chair_records_and_only_after_their_own_sheet(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2", "p3"])
+    _chair(client, ids, "g1", "p1")
+    # Another panelist of the group: refused. Outside the group: not found.
+    assert _decide(client, ids, "p2").status_code == 403
+    for outsider in ("q", "a"):
+        response = client.post(
+            f"/panel/check-runs/{ids['run1']}/decision",
+            json={"decision": "approved", "note": NOTE, "expected_revision": 0},
+            headers=_as(ids[outsider]),
+        )
+        assert response.status_code == (404 if outsider == "q" else 403), outsider
+    # The chair before their own sheet is in.
+    refused = _decide(client, ids, "p1")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "panel_chair_sheet_required"
+    _sheet(client, ids, "p1")
+    assert _decide(client, ids, "p1").status_code == 409
+    assert _count(url, "SELECT count(*) AS n FROM readiness_report WHERE decision IS NOT NULL") == 0
+
+
+def test_the_chair_records_with_missing_sheets_named_and_the_record_is_kept(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2", "p3"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _sheet(client, ids, "p2")  # a draft: still not a submitted sheet
+    # An escalated criterion is still open on this report; it does not hold
+    # the chair back.
+    response = _decide(client, ids, "p1")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    result = body["report"]["result"]
+    assert result["decision"] == "approved" and result["note"] == NOTE
+    assert result["recorded_by_name"] == "Dr. One" and result["recorded_by_role"] == "panel_chair"
+    assert result["missing_sheets"] == ["Dr. Three", "Dr. Two"]
+    assert body["result_recorded"] is True
+    stored = _run_sql(
+        url,
+        "SELECT decision, decided_by_instructor_id, decision_missing_sheets "
+        "FROM readiness_report WHERE check_run_id = $1",
+        ids["run1"],
+    )[0]
+    assert stored["decided_by_instructor_id"] == ids["p1"]
+    assert "Dr. Two" in stored["decision_missing_sheets"]
+    audit = _run_sql(
+        url, "SELECT payload FROM audit_log WHERE event_type = 'report_decided' ORDER BY id"
+    )
+    assert f'"actor_id": {ids["p1"]}' in audit[0]["payload"]
+    assert '"actor_role": "panel_chair"' in audit[0]["payload"]
+    # The instructor reads the same record.
+    seen = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert seen["result_record"]["missing_sheets"] == ["Dr. Three", "Dr. Two"]
+    # Recording again is refused.
+    again = _decide(client, ids, "p1", decision="rejected")
+    assert again.status_code == 409
+
+
+def test_a_result_that_differs_from_the_systems_reading_needs_a_reason(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    # Whatever the system read, a decision that disagrees with it is explained.
+    differing = "rejected" if report["status"] == "ready" else "approved"
+    if (differing, report["status"]) in {
+        ("approved", "not_ready"),
+        ("approved", "conditionally_ready"),
+        ("approved", "needs_review"),
+        ("rejected", "ready"),
+        ("rejected", "needs_review"),
+    }:
+        refused = _decide(client, ids, "p1", decision=differing, note=None)
+        assert refused.status_code == 409
+        assert "disagrees with VERIDICAL" in refused.json()["error"]["message"]
+
+
+def test_a_recorded_result_freezes_sheets_and_findings_until_the_chair_reopens(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    flag = _flag_id(url, ids)
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    sheet = _sheet(client, ids, "p2").json()
+    assert _decide(client, ids, "p1").status_code == 200
+
+    frozen = _put(client, ids, "p2", "c_talk", "Proficient", sheet["revision"])
+    assert frozen.status_code == 409
+    assert frozen.json()["error"]["code"] == "panel_result_recorded"
+    for action, body in (
+        ("annotate", {"annotation": "Late note."}),
+        ("override", {"reason": "Too late now.", "expected_revision": 0}),
+        ("confirm-finding", {"expected_revision": 0}),
+    ):
+        response = _finding(client, ids, "p2", flag, action, body)
+        assert response.status_code == 409, (action, response.text)
+        assert response.json()["error"]["code"] == "panel_result_recorded", action
+    assert (
+        client.post(
+            f"/panel/check-runs/{ids['run1']}/findings/bulk-resolve",
+            json={"action": "confirm", "flag_ids": [flag], "expected_revision": 0},
+            headers=_as(ids["p2"]),
+        ).status_code
+        == 409
+    )
+    own = _sheet(client, ids, "p2").json()
+    assert own["editable"] is False and own["result_recorded"] is True
+    # The instructor cannot hand a sheet back while a result stands.
+    comparison = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"])).json()
+    mine = next(p for p in comparison["panelists"] if p["panelist_id"] == ids["p1"])
+    reopen_sheet = client.post(
+        f"/check-runs/{ids['run1']}/panel/sheets/{mine['sheet_id']}/reopen",
+        json={"expected_revision": mine["revision"]},
+        headers=_as(ids["a"]),
+    )
+    assert reopen_sheet.status_code == 409
+
+    # Only the chair reopens, with a reason.
+    path = f"/panel/check-runs/{ids['run1']}/reopen"
+    revision = _revision(client, ids, "p1")
+    reason = {"reason": "A panelist wants to correct a level.", "expected_revision": revision}
+    assert client.post(path, json=reason, headers=_as(ids["p2"])).status_code == 403
+    assert client.post(
+        path, json={**reason, "reason": "x"}, headers=_as(ids["p1"])
+    ).status_code in (
+        409,
+        422,
+    )
+    reopened = client.post(path, json=reason, headers=_as(ids["p1"]))
+    assert reopened.status_code == 200, reopened.text
+    assert (
+        reopened.json()["result_recorded"] is False and reopened.json()["report"]["result"] is None
+    )
+    assert _put(client, ids, "p2", "c_talk", "Proficient", sheet["revision"]).status_code == 200
+    stored = _run_sql(
+        url,
+        "SELECT decision, decision_missing_sheets FROM readiness_report WHERE check_run_id = $1",
+        ids["run1"],
+    )[0]
+    assert stored["decision"] is None and stored["decision_missing_sheets"] is None
+    events = _run_sql(
+        url, "SELECT payload FROM audit_log WHERE event_type = 'report_reopened' ORDER BY id"
+    )
+    assert f'"actor_id": {ids["p1"]}' in events[0]["payload"]
+    # Reopening with nothing recorded is refused.
+    again = client.post(
+        path,
+        json={**reason, "expected_revision": _revision(client, ids, "p1")},
+        headers=_as(ids["p1"]),
+    )
+    assert again.status_code == 409
+
+
+def test_the_chair_reads_other_panelists_submitted_sheets_and_never_their_drafts(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2", "p3"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", LEVELS_FOR_SUBMIT)
+    draft = _sheet(client, ids, "p3").json()
+    path = f"/panel/check-runs/{ids['run1']}/panel"
+    # Not for other panelists, not for people outside the group.
+    assert client.get(path, headers=_as(ids["p2"])).status_code == 403
+    assert client.get(path, headers=_as(ids["q"])).status_code == 404
+    view = client.get(path, headers=_as(ids["p1"]))
+    assert view.status_code == 200, view.text
+    body = view.json()
+    states = {p["panelist_id"]: p["state"] for p in body["panelists"]}
+    assert states == {ids["p1"]: "submitted", ids["p2"]: "submitted", ids["p3"]: "not_submitted"}
+    shown = {
+        e["panelist_id"] for s in body["sections"] for c in s["criteria"] for e in c["entries"]
+    }
+    assert shown == {ids["p1"], ids["p2"]}
+    assert draft["sheet_id"] not in {p["sheet_id"] for p in body["panelists"]}
+    assert body["chair"]["is_you"] is True
+
+
+# ---- the panel's mean is the official points ----------------------------------
+
+
+def _section(report: dict, title: str) -> dict:
+    return next(s for s in report["rubric_sections"] if s["title"] == title)
+
+
+def test_rubric_points_are_the_mean_of_submitted_sheets(world):
+    client, ids, _ = world
+    headers = _as(ids["a"])
+    run = f"/check-runs/{ids['run1']}"
+    _assign(client, ids, "g1", ["p1", "p2"])
+    waiting = _section(client.get(f"{run}/report", headers=headers).json(), "Paper rubric")
+    assert waiting["rating_basis"] == "waiting" and waiting["panel_state"] == "waiting"
+    assert waiting["panel_points"] is None and waiting["meets_pass_mark"] is None
+    assert waiting["panel_sheets"] == 0 and waiting["panel_assigned"] == 2
+    overview = client.get("/stats/rubrics", headers=headers).json()["rubrics"]
+    paper = next(r for r in overview if r["title"] == "Paper rubric")
+    assert (paper["met"], paper["not_met"], paper["not_stated"]) == (0, 0, 2)
+    assert paper["waiting_for_panel"] == 2
+
+    # P1: 3 + 2 + 3 = 8 of 12; P2 sets the escalated row higher: 3 + 4 + 3 = 10.
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    one = _section(client.get(f"{run}/report", headers=headers).json(), "Paper rubric")
+    assert one["panel_points"] == 8.0 and one["panel_max_points"] == 12.0
+    assert one["panel_sheets"] == 1 and one["rating_basis"] == "panel"
+    assert one["panel_state"] == "below" and one["meets_pass_mark"] is False
+    _fill_and_submit(
+        client, ids, "p2", {"escalated": "Exemplary", "talk": "Proficient", "talk2": "Exemplary"}
+    )
+    both = _section(client.get(f"{run}/report", headers=headers).json(), "Paper rubric")
+    assert both["panel_points"] == 9.0 and both["panel_sheets"] == 2
+    assert both["panel_state"] == "below" and both["meets_pass_mark"] is False
+    # The comparison the instructor reads agrees with the report.
+    comparison = client.get(f"{run}/panel", headers=headers).json()
+    assert comparison["sections"][0]["panel_mean_total"] == both["panel_points"]
+    # The system's own points stay a suggestion beside them.
+    assert "provisional_meets_pass_mark" in both and both["achieved_points"] is not None
+    overview = client.get("/stats/rubrics", headers=headers).json()["rubrics"]
+    paper = next(r for r in overview if r["title"] == "Paper rubric")
+    assert (paper["met"], paper["not_met"], paper["not_stated"]) == (0, 1, 1)
+
+
+def test_a_met_pass_mark_reads_met_in_the_report_and_the_overview(world):
+    client, ids, url = world
+    headers = _as(ids["a"])
+    _assign(client, ids, "g1", ["p1"])
+    # Lower the recorded pass mark so one sheet's 8 of 12 reaches it.
+    _run_sql(
+        url,
+        "UPDATE check_run_rubric SET pass_mark = 60 WHERE check_run_id = $1",
+        ids["run1"],
+    )
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    section = _section(
+        client.get(f"/check-runs/{ids['run1']}/report", headers=headers).json(), "Paper rubric"
+    )
+    assert section["panel_state"] == "met" and section["meets_pass_mark"] is True
+    paper = next(
+        r
+        for r in client.get("/stats/rubrics", headers=headers).json()["rubrics"]
+        if r["title"] == "Paper rubric"
+    )
+    assert paper["met"] == 1
+
+
+def test_a_sheet_of_someone_no_longer_on_the_panel_does_not_count(world):
+    client, ids, _ = world
+    headers = _as(ids["a"])
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _assign(client, ids, "g1", ["p2"])
+    section = _section(
+        client.get(f"/check-runs/{ids['run1']}/report", headers=headers).json(), "Paper rubric"
+    )
+    assert section["panel_sheets"] == 0 and section["panel_state"] == "waiting"
+
+
+# ---- share link and PDF -------------------------------------------------------
+
+
+def test_share_link_carries_panel_points_and_the_chairs_result_without_sheets(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    assert _decide(client, ids, "p1").status_code == 200
+    link = client.post(f"/check-runs/{ids['run1']}/share", json={}, headers=_as(ids["a"])).json()
+    shared = client.get(f"/shared/{link['token']}/report")
+    assert shared.status_code == 200
+    report = shared.json()["report"]
+    section = _section(report, "Paper rubric")
+    assert section["panel_points"] == 8.0 and section["panel_sheets"] == 1
+    assert section["panel_assigned"] == 2 and section["panel_state"] == "below"
+    record = report["result_record"]
+    assert record["recorded_by_name"] == "Dr. One" and record["decision"] == "approved"
+    assert record["missing_sheets"] == ["Dr. Two"]
+    assert report["panel_submitted"] == 1 and report["system_reading_note"]
+    # Aggregates only: no sheet id, panelist id or address anywhere.
+    text = shared.text
+    assert "p1@tip.edu.ph" not in text and "sheet_id" not in text and "panelist_id" not in text
+    assert "e-mail" not in text.lower()
+
+
+def test_pdf_prints_the_chairs_result_and_the_system_reading_as_a_suggestion(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    before = _instructor_pdf_text(url, ids["run1"], ids["a"])
+    assert "Panel chair's result" in before and "Not recorded" in before
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    assert _decide(client, ids, "p1").status_code == 200
+    text = _instructor_pdf_text(url, ids["run1"], ids["a"])
+    assert "Panel chair's result" in text
+    assert "Recorded by Dr. One, panel chair" in text
+    assert "Score sheets not submitted when this was recorded: Dr. Two." in text
+    assert "a suggestion" in text
+    assert "Paper rubric: panel mean 8 of 12 points, from 1 submitted score sheets." in text
+    assert "The panel's mean is below the pass mark." in text
+
+
+# ---- the dashboard follows the panel ------------------------------------------
+
+
+def test_dashboard_counts_panel_progress_and_keeps_its_old_counts(world):
+    client, ids, _ = world
+    headers = _as(ids["a"])
+    stats = client.get("/stats", headers=headers).json()
+    assert "needs_attention_count" in stats and "ready_to_decide_count" in stats
+    progress = stats["panel_progress"]
+    # Two finished checks, no panel anywhere.
+    assert progress == {"with_panel": 0, "result_recorded": 0, "no_panel_or_chair": 2}
+    _assign(client, ids, "g1", ["p1"])
+    progress = client.get("/stats", headers=headers).json()["panel_progress"]
+    assert progress["no_panel_or_chair"] == 2  # a panel with no chair still cannot record
+    _chair(client, ids, "g1", "p1")
+    progress = client.get("/stats", headers=headers).json()["panel_progress"]
+    assert progress == {"with_panel": 1, "result_recorded": 0, "no_panel_or_chair": 1}
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    assert _decide(client, ids, "p1").status_code == 200
+    stats = client.get("/stats", headers=headers).json()
+    assert stats["panel_progress"] == {
+        "with_panel": 0,
+        "result_recorded": 1,
+        "no_panel_or_chair": 1,
+    }
+    assert sum(stats["panel_progress"].values()) == stats["manuscripts_checked"]
+
+
+# ---- migrations ---------------------------------------------------------------
+
+
+def test_migrations_0060_and_0061_go_down_and_up(scratch_url):
+    from alembic import command
+    from tests.test_schema import _alembic_config
+
+    chair = (
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'panel_assignment' AND column_name = 'is_chair'"
+    )
+    missing = (
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'readiness_report' AND column_name = 'decision_missing_sheets'"
+    )
+    index = "SELECT indexname FROM pg_indexes WHERE indexname = 'uq_panel_assignment_one_chair'"
+    assert _run_sql(scratch_url, chair) and _run_sql(scratch_url, missing)
+    assert _run_sql(scratch_url, index)
+    config = _alembic_config(scratch_url)
+    command.downgrade(config, "0059")
+    assert not _run_sql(scratch_url, chair) and not _run_sql(scratch_url, missing)
+    assert not _run_sql(scratch_url, index)
+    command.upgrade(config, "head")
+    assert _run_sql(scratch_url, chair) and _run_sql(scratch_url, missing)
+    default = _run_sql(
+        scratch_url,
+        "SELECT column_default, is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'panel_assignment' AND column_name = 'is_chair'",
+    )[0]
+    # Rows that existed before the column came in as "not chair".
+    assert default["column_default"] == "false" and default["is_nullable"] == "NO"

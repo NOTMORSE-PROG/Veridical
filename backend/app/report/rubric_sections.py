@@ -6,10 +6,10 @@ while these are the rubric's own printed scale over the levels recorded for
 its criteria. Keeping them in separate code keeps them from being merged.
 
 Whether a paper reaches a rubric's pass mark is a statement about a grade, so
-it is made only on grades a person stands behind: every counted level was set
-by the instructor, or the instructor recorded the final decision on the
-report. Until then the points are a suggestion, labelled as one, and no
-result is stated (ground rule 1).
+it is made only on grades people stand behind: the official points are the
+mean of the panel's submitted score sheets (D-043, `app/panel/basis.py`).
+Until a sheet is in, the system's own points are a suggestion, labelled as
+one, and no result is stated (ground rule 1).
 """
 
 import json
@@ -23,11 +23,12 @@ from app.checks.levels import is_levelled, max_points
 from app.config import Settings
 from app.models.enums import RubricParseStatus
 from app.models.rubric import Rubric
+from app.panel.basis import PanelBasis, rubric_panel_points
 from app.pipeline.applied_rubrics import effective_pass_mark, is_presentation, paper_criteria
 from app.report.rating import compute_levelled_rating
 from app.report.schemas import CriterionResultOut, RubricSectionOut
 
-RatingBasis = Literal["recorded", "automatic"]
+RatingBasis = Literal["recorded", "automatic", "panel", "waiting"]
 
 
 @lru_cache
@@ -150,6 +151,7 @@ def build_rubric_sections(
     pass_marks: dict[int, Decimal] | None = None,
     reported_only: set[int] | None = None,
     decision_recorded: bool = False,
+    panel: PanelBasis | None = None,
 ) -> list[RubricSectionOut]:
     """`rubrics` in applied order with criteria loaded; `rows` are the
     report's criterion rows in display order; `results_by_criterion_id` maps
@@ -157,7 +159,10 @@ def build_rubric_sections(
     ones written down when the check started; a rubric missing from it (a
     check saved before they were recorded) uses its pass mark as it is now.
     `reported_only` are the rubrics that do not count toward the readiness
-    band in this check; they get the same full section as any other."""
+    band in this check; they get the same full section as any other. `panel`
+    carries the submitted sheets' totals: the section's panel fields, its
+    basis and its pass-mark result come from them. `achieved_points` and the
+    rating stay the system's own suggestion."""
     copy = rubric_section_copy()
     sections = []
     for position, rubric in enumerate(rubrics):
@@ -169,6 +174,7 @@ def build_rubric_sections(
         if pass_mark is None:
             pass_mark = effective_pass_mark(rubric, settings)
         basis: RatingBasis | None = None
+        label: str | None = None
         final = provisional = None
         if rating is not None:
             basis = rating_basis(
@@ -179,6 +185,26 @@ def build_rubric_sections(
                 final = reached
             else:
                 provisional = reached
+            label = copy[f"basis_{basis}"]
+        panel_fields: dict[str, Any] = {}
+        if panel is not None:
+            points = rubric_panel_points(rubric, panel, pass_mark)
+            # The system's reading of the points never states a result: only
+            # the panel's mean does, and only once a sheet is in.
+            final = {"met": True, "below": False}.get(points.state)
+            provisional = reached if rating is not None and points.sheets == 0 else None
+            if points.has_scale:
+                basis = "panel" if points.sheets else "waiting"
+                label = copy[f"basis_{basis}"].format(
+                    sheets=points.sheets, assigned=points.assigned
+                )
+            panel_fields = {
+                "panel_points": points.mean_rounded(settings.panel_mean_decimals),
+                "panel_max_points": float(points.max_points) if points.has_scale else None,
+                "panel_sheets": points.sheets,
+                "panel_assigned": points.assigned,
+                "panel_state": points.state,
+            }
         sections.append(
             RubricSectionOut(
                 rubric_id=rubric.id,
@@ -190,7 +216,7 @@ def build_rubric_sections(
                 max_points=rating.max_points if rating else None,
                 rating_percent=rating.rating_percent if rating else None,
                 rating_basis=basis,
-                rating_basis_label=copy[f"basis_{basis}"] if basis else None,
+                rating_basis_label=label,
                 pass_mark=float(pass_mark),
                 meets_pass_mark=final,
                 provisional_meets_pass_mark=provisional,
@@ -206,6 +232,7 @@ def build_rubric_sections(
                 is_current=rubric.is_active,
                 needs_review=rubric.parse_status == RubricParseStatus.needs_review,
                 criteria=[row for row in rows if row.criterion_id in paper_ids],
+                **panel_fields,
             )
         )
     return sections
@@ -234,7 +261,25 @@ def section_notes(section: Any) -> list[str]:
     Works on the instructor's and the public section."""
     copy = rubric_section_copy()
     notes = []
-    if section.max_points is not None:
+    if getattr(section, "panel_max_points", None) is not None:
+        # D-043: the panel's mean is the official reading. The system's own
+        # suggestion is shown separately and never states a result.
+        needed = round(section.panel_max_points * section.pass_mark / 100, 2)
+        values = {
+            "pass_mark": f"{section.pass_mark:g}",
+            "points": copy["pass_mark_points"].format(
+                needed=f"{needed:g}", possible=f"{section.panel_max_points:g}"
+            ),
+        }
+        notes.append(f"{section.rating_basis_label}.")
+        if section.panel_points is not None:
+            notes.append(
+                copy["panel_points_line"].format(
+                    mean=f"{section.panel_points:g}", possible=f"{section.panel_max_points:g}"
+                )
+            )
+        notes.append(copy[f"pass_mark_panel_{section.panel_state}"].format(**values))
+    elif section.max_points is not None:
         undecided = section.n_levelled - section.n_decided
         # One unit everywhere the pass mark is shown: out of 100, and the
         # rubric's own points it stands for (V-108).

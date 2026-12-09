@@ -376,6 +376,13 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
                 rating_percent=section.rating_percent,
                 rating_basis=section.rating_basis,
                 rating_basis_label=section.rating_basis_label,
+                # Aggregates only: the mean, how many sheets it comes from
+                # and the pass-mark result. Never an individual sheet.
+                panel_points=section.panel_points,
+                panel_max_points=section.panel_max_points,
+                panel_sheets=section.panel_sheets,
+                panel_assigned=section.panel_assigned,
+                panel_state=section.panel_state,
                 pass_mark=section.pass_mark,
                 meets_pass_mark=section.meets_pass_mark,
                 n_decided=section.n_decided,
@@ -396,6 +403,10 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
         decision=report.decision,
         decided_at=report.decided_at,
         decision_note=report.decision_note,
+        result_record=report.result_record,
+        panel_assigned=report.panel_assigned,
+        panel_submitted=report.panel_submitted,
+        system_reading_note=report.system_reading_note,
         rubric_is_current=report.rubric_is_current,
         # BUG-052: deliberately published -- the adviser needs to know the
         # measuring instrument was flagged too, not just the instructor.

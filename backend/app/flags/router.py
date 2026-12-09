@@ -26,8 +26,12 @@ from app.flags.service import (
     correct_flag_values,
     get_flag,
     override_flag,
+    owned_flag_run_id,
 )
 from app.models.instructor import Instructor
+from app.panel.findings_read import finding_history
+from app.panel.refusal import refuse_instructor_judgment
+from app.panel.sheet_schemas import FindingHistoryOut
 from app.report.service import attach_report_figures
 
 router = APIRouter(prefix="/flags", tags=["flags"])
@@ -42,7 +46,23 @@ async def get_flag_route(
     return await get_flag(session, flag_id, instructor.id)
 
 
-@router.post("/{flag_id}/annotate", response_model=FlagOut)
+@router.get("/{flag_id}/history", response_model=FindingHistoryOut)
+async def flag_history_route(
+    flag_id: DbInt,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    instructor: Annotated[Instructor, Depends(get_current_instructor)],
+) -> FindingHistoryOut:
+    """Who did what to this finding, oldest first: panel members' actions and
+    any recorded earlier by an instructor. Read only."""
+    run_id = await owned_flag_run_id(session, flag_id, instructor.id)
+    return await finding_history(session, run_id, flag_id, for_panelist=False)
+
+
+@router.post(
+    "/{flag_id}/annotate",
+    response_model=FlagOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def annotate_flag_route(
     flag_id: DbInt,
     body: AnnotateFlagIn,
@@ -52,7 +72,11 @@ async def annotate_flag_route(
     return await annotate_flag(session, flag_id, instructor.id, body.annotation)
 
 
-@router.post("/{flag_id}/override", response_model=OverrideFlagOut)
+@router.post(
+    "/{flag_id}/override",
+    response_model=OverrideFlagOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def override_flag_route(
     flag_id: DbInt,
     body: OverrideFlagIn,
@@ -66,7 +90,11 @@ async def override_flag_route(
     return out
 
 
-@router.post("/{flag_id}/confirm-finding", response_model=ConfirmFindingOut)
+@router.post(
+    "/{flag_id}/confirm-finding",
+    response_model=ConfirmFindingOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def confirm_finding_route(
     flag_id: DbInt,
     body: ConfirmFindingIn,
@@ -80,7 +108,11 @@ async def confirm_finding_route(
     return out
 
 
-@router.post("/{flag_id}/confirm-source", response_model=ConfirmCitationSourceOut)
+@router.post(
+    "/{flag_id}/confirm-source",
+    response_model=ConfirmCitationSourceOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def confirm_citation_source_route(
     flag_id: DbInt,
     body: ConfirmCitationSourceIn,
@@ -94,7 +126,11 @@ async def confirm_citation_source_route(
     return out
 
 
-@router.post("/{flag_id}/correct-values", response_model=CorrectStatValuesOut)
+@router.post(
+    "/{flag_id}/correct-values",
+    response_model=CorrectStatValuesOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def correct_flag_values_route(
     flag_id: DbInt,
     body: CorrectStatValuesIn,

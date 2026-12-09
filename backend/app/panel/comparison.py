@@ -24,9 +24,11 @@ from app.models.group import Group
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
-from app.models.run import CheckRun
+from app.models.run import CheckRun, ReadinessReport
+from app.panel.freeze import ensure_result_open
 from app.panel.layout import SheetPart, sheet_layout, stored_results
 from app.panel.prefill import ai_proposal, instructor_level
+from app.panel.record import result_record
 from app.panel.sheet_schemas import (
     AiProposalOut,
     ComparisonCriterionOut,
@@ -213,10 +215,41 @@ async def panel_comparison(
     session: AsyncSession, instructor_id: int, check_run_id: int, settings: Settings
 ) -> PanelComparisonOut:
     run = await _owned_run(session, instructor_id, check_run_id)
+    return await comparison_for_run(session, run, settings)
+
+
+async def comparison_for_run(
+    session: AsyncSession, run: CheckRun, settings: Settings, *, viewer_id: int | None = None
+) -> PanelComparisonOut:
+    """The comparison of a check's sheets. With `viewer_id` (the chair), a
+    sheet that is not submitted is not shown at all, except the viewer's own:
+    the chair reads the others' submitted sheets, never their drafts."""
+    from app.panel.chair import chair_of_group, chair_out
+
     if run.status != CheckRunStatus.done:
         raise ConflictError(panel_wording()["check_not_finished"])
+    check_run_id = run.id
     manuscript = await session.get(Manuscript, run.manuscript_id)
     state = await load_panel_state(session, run, manuscript, settings)
+    hidden: set[int | None] = set()
+    if viewer_id is not None:
+        state.seats = [
+            seat
+            if seat.panelist_id == viewer_id
+            or seat.sheet is None
+            or seat.sheet.status == PanelSheetStatus.submitted
+            else Seat(seat.panelist_id, seat.display_name, seat.on_panel, None)
+            for seat in state.seats
+        ]
+        hidden = {
+            seat.panelist_id
+            for seat in state.seats
+            if seat.sheet is None and seat.panelist_id != viewer_id
+        }
+    chair = await chair_of_group(session, manuscript.group_id)
+    report = await session.scalar(
+        select(ReadinessReport).where(ReadinessReport.check_run_id == check_run_id)
+    )
     results = await stored_results(session, run.id)
     counted = state.counted()
     decimals = settings.panel_mean_decimals
@@ -310,13 +343,18 @@ async def panel_comparison(
                 display_name=seat.display_name,
                 on_panel=seat.on_panel,
                 sheet_id=seat.sheet.id if seat.sheet else None,
-                state=seat.sheet.status.value if seat.sheet else "not_started",
+                state=seat.sheet.status.value
+                if seat.sheet
+                else ("not_submitted" if seat.panelist_id in hidden else "not_started"),
                 revision=seat.sheet.revision if seat.sheet else None,
                 submitted_at=seat.sheet.submitted_at if seat.sheet else None,
+                is_chair=chair is not None and seat.panelist_id == chair.panelist_id,
             )
             for seat in state.seats
         ],
         sections=sections,
+        chair=chair_out(chair, viewer_id),
+        result=await result_record(session, report),
     )
 
 
@@ -331,6 +369,8 @@ async def reopen_sheet(
     again. Only the instructor who owns the check can, and it is audited."""
     wording = panel_wording()
     await _owned_run(session, instructor_id, check_run_id)
+    # A recorded result rests on the submitted sheets as they are.
+    await ensure_result_open(session, check_run_id)
     sheet = await session.scalar(
         select(PanelSheet)
         .where(PanelSheet.id == sheet_id, PanelSheet.check_run_id == check_run_id)

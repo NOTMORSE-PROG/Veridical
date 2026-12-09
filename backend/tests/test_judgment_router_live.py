@@ -14,9 +14,13 @@ from app.models.audit import AuditLog
 from app.models.enums import ResultOutcome
 from app.models.run import CheckResult
 from tests import test_share_router_live as sharing
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
 from tests.test_schema import _admin_execute, _alembic_config, _swap_db
 
-pytestmark = pytest.mark.skipif("DATABASE_URL" not in os.environ, reason="owned Postgres required")
+pytestmark = [
+    pytest.mark.skipif("DATABASE_URL" not in os.environ, reason="owned Postgres required"),
+    pytest.mark.usefixtures("lifted_instructor_judgment"),
+]
 SCRATCH_DB = "veridical_judgment_http_aeac_test"
 client = sharing.client
 logged_in_with_a_done_run = sharing.logged_in_with_a_done_run

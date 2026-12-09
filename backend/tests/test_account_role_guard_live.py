@@ -82,6 +82,16 @@ PANELIST_ONLY = {
     ("GET", "/panel/check-runs/{check_run_id}/document/file"),
     ("GET", "/panel/check-runs/{check_run_id}/document/paragraphs"),
     ("GET", "/panel/check-runs/{check_run_id}/document/images/{image_index}"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/annotate"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/override"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/confirm-finding"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/confirm-source"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/correct-values"),
+    ("GET", "/panel/check-runs/{check_run_id}/findings/{flag_id}/history"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/bulk-resolve"),
+    ("POST", "/panel/check-runs/{check_run_id}/decision"),
+    ("POST", "/panel/check-runs/{check_run_id}/reopen"),
+    ("GET", "/panel/check-runs/{check_run_id}/panel"),
 }
 NO_SESSION_NEEDED = {
     ("GET", "/health"),

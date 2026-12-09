@@ -15,6 +15,9 @@ from app.config import Settings, get_settings
 from app.db import BIGINT_MAX, BIGINT_MIN, DbInt, get_session
 from app.flags.schemas import BulkResolveFlagsIn, OverrideFlagIn
 from app.main import app
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("lifted_instructor_judgment")
 
 
 def _int_schema(schema):

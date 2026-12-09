@@ -154,22 +154,45 @@ def _stored_passage_pair(
         return None
 
 
+def _who(owner_id: int, actor_id: int | None, actor_role: str) -> dict[str, Any]:
+    """Who made a change, for an audit entry. `owner_id` is the instructor whose
+    check it is; `actor_id` the account that acted, which is the same
+    account unless a panelist acted on the owner's check."""
+    actor = owner_id if actor_id is None else actor_id
+    who: dict[str, Any] = {"instructor_id": actor, "actor_id": actor, "actor_role": actor_role}
+    if actor != owner_id:
+        who["owner_instructor_id"] = owner_id
+    return who
+
+
 async def _scoped_flag(
-    session: AsyncSession, flag_id: int, instructor_id: int
+    session: AsyncSession, flag_id: int, instructor_id: int, check_run_id: int | None = None
 ) -> tuple[Flag, CheckResult, Manuscript, CheckRun]:
+    """The flag, when it belongs to a check of this instructor. A caller that
+    reached one particular check (a panelist) also names it, so being let into
+    one check never opens another check of the same instructor."""
+    scope = [Flag.id == flag_id, Manuscript.instructor_id == instructor_id]
+    if check_run_id is not None:
+        scope.append(CheckResult.check_run_id == check_run_id)
     row = (
         await session.execute(
             select(Flag, CheckResult, Manuscript, CheckRun)
             .join(CheckResult, CheckResult.id == Flag.check_result_id)
             .join(CheckRun, CheckRun.id == CheckResult.check_run_id)
             .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
-            .where(Flag.id == flag_id, Manuscript.instructor_id == instructor_id)
+            .where(*scope)
             .execution_options(populate_existing=True)
         )
     ).first()
     if row is None:
         raise NotFoundError(f"No flag {flag_id}.")
     return row
+
+
+async def owned_flag_run_id(session: AsyncSession, flag_id: int, instructor_id: int) -> int:
+    """The check run of a flag on this instructor's account, for read routes."""
+    _flag, result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
+    return result.check_run_id
 
 
 def _citation_source_key(detail: dict) -> CitationSourceKeyOut | None:
@@ -393,10 +416,16 @@ async def _to_flag_out(
     )
 
 
-async def get_flag(session: AsyncSession, flag_id: int, instructor_id: int) -> FlagOut:
-    flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+async def get_flag(
+    session: AsyncSession, flag_id: int, instructor_id: int, *, check_run_id: int | None = None
+) -> FlagOut:
+    flag, result, manuscript, check_run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     report = await lock_assessment(session, result.check_run_id)
-    flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+    flag, result, manuscript, check_run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     return await _to_flag_out(
         session,
         flag,
@@ -409,9 +438,18 @@ async def get_flag(session: AsyncSession, flag_id: int, instructor_id: int) -> F
 
 
 async def annotate_flag(
-    session: AsyncSession, flag_id: int, instructor_id: int, annotation: str
+    session: AsyncSession,
+    flag_id: int,
+    instructor_id: int,
+    annotation: str,
+    *,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    check_run_id: int | None = None,
 ) -> FlagOut:
-    flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+    flag, result, manuscript, check_run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     flag.annotation = annotation.strip()
     session.add(
         AuditLog(
@@ -420,13 +458,13 @@ async def annotate_flag(
             payload={
                 "flag_id": flag_id,
                 "check_result_id": result.id,
-                "instructor_id": instructor_id,
+                **_who(instructor_id, actor_id, actor_role),
                 "annotation": annotation.strip(),
             },
         )
     )
     await session.commit()
-    return await get_flag(session, flag_id, instructor_id)
+    return await get_flag(session, flag_id, instructor_id, check_run_id=check_run_id)
 
 
 def _dismiss_finding(
@@ -438,6 +476,7 @@ def _dismiss_finding(
     revision_before: int,
     revision: int,
     batch: dict | None = None,
+    who: dict | None = None,
 ) -> AuditLog:
     """Dismiss one finding and return its audit entry (single or bulk)."""
     flag.overridden = True
@@ -455,6 +494,7 @@ def _dismiss_finding(
         "assessment_revision_before": revision_before,
         "assessment_revision": revision,
     }
+    payload.update(who or {})
     payload.update(batch or {})
     return AuditLog(
         event_type="flag_overridden",
@@ -474,6 +514,7 @@ def _confirm_finding(
     revision_before: int,
     revision: int,
     batch: dict | None = None,
+    who: dict | None = None,
 ) -> AuditLog:
     """Confirm one finding as a real issue and return its audit entry."""
     cleaned = (note or "").strip() or None
@@ -491,6 +532,7 @@ def _confirm_finding(
         "assessment_revision_before": revision_before,
         "assessment_revision": revision,
     }
+    payload.update(who or {})
     payload.update(batch or {})
     return AuditLog(
         event_type="flag_finding_confirmed",
@@ -507,12 +549,19 @@ async def override_flag(
     reason: str,
     *,
     expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    check_run_id: int | None = None,
 ) -> OverrideFlagOut:
     """Override the owned flag and bind its rescore acknowledgment atomically."""
-    _flag, initial_result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
+    _flag, initial_result, _manuscript, _run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     run_id = initial_result.check_run_id
     async with assessment_write(session, run_id, instructor_id, expected_revision) as report:
-        flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+        flag, result, manuscript, check_run = await _scoped_flag(
+            session, flag_id, instructor_id, check_run_id
+        )
         session.add(
             _dismiss_finding(
                 flag,
@@ -521,6 +570,7 @@ async def override_flag(
                 reason,
                 revision_before=expected_revision,
                 revision=report.assessment_revision,
+                who=_who(instructor_id, actor_id, actor_role),
             )
         )
         await session.flush()
@@ -547,14 +597,21 @@ async def confirm_finding(
     note: str | None,
     *,
     expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    check_run_id: int | None = None,
 ) -> ConfirmFindingOut:
     """The instructor agrees the finding is a real issue (BUG-518). It keeps
     counting for readiness and replaces an earlier dismissal; one audit,
     rescore and revision, like an override."""
-    _flag, initial_result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
+    _flag, initial_result, _manuscript, _run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     run_id = initial_result.check_run_id
     async with assessment_write(session, run_id, instructor_id, expected_revision) as report:
-        flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+        flag, result, manuscript, check_run = await _scoped_flag(
+            session, flag_id, instructor_id, check_run_id
+        )
         if flag.confirmed_citation_source:
             raise ConflictError(
                 "This finding was cleared by confirming its citation source. "
@@ -569,6 +626,7 @@ async def confirm_finding(
                 confirmed_at=datetime.now(UTC),
                 revision_before=expected_revision,
                 revision=report.assessment_revision,
+                who=_who(instructor_id, actor_id, actor_role),
             )
         )
         await session.flush()
@@ -595,12 +653,19 @@ async def confirm_citation_source(
     reason: str,
     *,
     expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    check_run_id: int | None = None,
 ) -> ConfirmCitationSourceOut:
     """Confirm this account's source judgment with one audit, rescore and revision."""
-    _flag, initial_result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
+    _flag, initial_result, _manuscript, _run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     run_id = initial_result.check_run_id
     async with assessment_write(session, run_id, instructor_id, expected_revision) as report:
-        flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+        flag, result, manuscript, check_run = await _scoped_flag(
+            session, flag_id, instructor_id, check_run_id
+        )
         detail = flag.detail or result.detail or {}
         key_kind, key_value = detail.get("key_kind"), detail.get("key_value")
         if detail.get("kind") != "unverifiable_not_found" or not key_kind or not key_value:
@@ -618,7 +683,7 @@ async def confirm_citation_source(
                 payload={
                     "flag_id": flag_id,
                     "check_result_id": result.id,
-                    "instructor_id": instructor_id,
+                    **_who(instructor_id, actor_id, actor_role),
                     "reason": stripped_reason,
                     "key_kind": key_kind,
                     "key_value": key_value,
@@ -652,6 +717,7 @@ def _reopen_finding(
     revision_before: int,
     revision: int,
     link: dict[str, Any],
+    who: dict | None = None,
 ) -> AuditLog:
     """Withdraw the dismissal an earlier correction made, so the finding counts
     again, and return the audit entry. Never used on a dismissal the
@@ -669,6 +735,7 @@ def _reopen_finding(
             "severity": flag.severity.value,
             "assessment_revision_before": revision_before,
             "assessment_revision": revision,
+            **(who or {}),
             **link,
         },
     )
@@ -693,6 +760,9 @@ async def correct_flag_values(
     note: str | None,
     *,
     expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    check_run_id: int | None = None,
 ) -> CorrectStatValuesOut:
     """Record the values the instructor says the manuscript prints, and run
     the finding's own check on them (V-105).
@@ -705,10 +775,15 @@ async def correct_flag_values(
     a dismissal in their words) is left as it is either way.
     One audit trail, one rescore and one revision, like an override.
     """
-    _flag, initial_result, _manuscript, _run = await _scoped_flag(session, flag_id, instructor_id)
+    _flag, initial_result, _manuscript, _run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
     run_id = initial_result.check_run_id
+    who = _who(instructor_id, actor_id, actor_role)
     async with assessment_write(session, run_id, instructor_id, expected_revision) as report:
-        flag, result, manuscript, check_run = await _scoped_flag(session, flag_id, instructor_id)
+        flag, result, manuscript, check_run = await _scoped_flag(
+            session, flag_id, instructor_id, check_run_id
+        )
         detail = flag.detail or {}
         fields = (
             correctable_fields(detail, flag.evidence_excerpt)
@@ -743,7 +818,7 @@ async def correct_flag_values(
         cleaned_note = (note or "").strip() or None
         row = FlagStatCorrection(
             flag_id=flag.id,
-            instructor_id=instructor_id,
+            instructor_id=who["actor_id"],
             values=corrected,
             original_values=original,
             result={
@@ -764,11 +839,19 @@ async def correct_flag_values(
         if set_aside:
             session.add(
                 _dismiss_finding(
-                    flag, result, instructor_id, SET_ASIDE_REASON, **revisions, batch=link
+                    flag,
+                    result,
+                    instructor_id,
+                    SET_ASIDE_REASON,
+                    **revisions,
+                    batch=link,
+                    who=who,
                 )
             )
         elif reopened:
-            session.add(_reopen_finding(flag, result, instructor_id, **revisions, link=link))
+            session.add(
+                _reopen_finding(flag, result, instructor_id, **revisions, link=link, who=who)
+            )
         session.add(
             AuditLog(
                 event_type="flag_values_corrected",
@@ -776,7 +859,7 @@ async def correct_flag_values(
                 payload={
                     "flag_id": flag.id,
                     "check_result_id": result.id,
-                    "instructor_id": instructor_id,
+                    **who,
                     "finding_kind": detail.get("kind"),
                     # Numbers only. The recheck's sentence and the row labels
                     # stay out: neither is needed to reproduce the result.
@@ -831,6 +914,8 @@ async def bulk_resolve_flags(
     note: str | None = None,
     reason: str | None = None,
     unopened_count: int | None = None,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
 ) -> BulkResolveFlagsOut:
     """V-089: confirm or dismiss many findings of one run as one action.
 
@@ -846,6 +931,7 @@ async def bulk_resolve_flags(
     if action == "dismiss" and not (reason or "").strip():
         raise ConflictError("A reason is required to dismiss findings.")
     batch_id = uuid4().hex
+    who = _who(instructor_id, actor_id, actor_role)
     batch = {"batch_id": batch_id, "batch_selected_count": len(ids)}
     if unopened_count is not None:
         # As counted by the reviewer's screen, not measured here.
@@ -901,6 +987,7 @@ async def bulk_resolve_flags(
                         revision_before=expected_revision,
                         revision=report.assessment_revision,
                         batch=batch,
+                        who=who,
                     )
                 else:
                     entry = _dismiss_finding(
@@ -911,6 +998,7 @@ async def bulk_resolve_flags(
                         revision_before=expected_revision,
                         revision=report.assessment_revision,
                         batch=batch,
+                        who=who,
                     )
                 session.add(entry)
             await session.flush()

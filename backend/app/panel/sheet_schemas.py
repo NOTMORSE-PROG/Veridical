@@ -17,6 +17,7 @@ from app.report.schemas import (
     IntegrityModuleOut,
     OriginalityScopeOut,
     PublicCoverageOut,
+    ResultRecordOut,
     RubricLevelOut,
 )
 from app.report.statistical_scope import StatisticalCheckScopeOut
@@ -31,8 +32,28 @@ _REASON_MAX_CHARS = _settings.panel_override_reason_max_chars
 
 SheetStatus = Literal["draft", "submitted", "reopened"]
 # "not_started" = the panelist has not opened the sheet yet, so none exists.
-SheetState = Literal["not_started", "draft", "submitted", "reopened"]
+# "not_submitted" = a sheet the reader is not shown (the chair sees other
+# panelists' submitted sheets only, never a draft).
+SheetState = Literal["not_started", "draft", "submitted", "reopened", "not_submitted"]
 ProposalConfidence = Literal["decided", "unsure"]
+# How the report's rubric points are stood behind: the panel's submitted
+# sheets, or "waiting" while none is in. "recorded" and "automatic" are the
+# older readings and still appear on a section with no panel data.
+RatingBasisName = Literal["recorded", "automatic", "panel", "waiting"]
+# A rubric's pass mark against the panel's mean points.
+PanelPassState = Literal["met", "below", "waiting"]
+
+
+class PanelChairOut(BaseModel):
+    """The panelist who records a group's result. `is_you` is true when the
+    person reading is that chair."""
+
+    panelist_id: int
+    display_name: str
+    is_you: bool = False
+    # Set when the chair's account is switched off: no one can record the
+    # result until the instructor names another chair or reactivates them.
+    deactivated: bool = False
 
 
 # ---- assignment (instructor) -------------------------------------------------
@@ -45,12 +66,21 @@ class PanelMemberOut(BaseModel):
     # Set = switched off: still listed, but reaches no check until reactivated.
     deactivated_at: datetime | None
     assigned_at: datetime
+    # The group's chair, who records the final result. At most one per group.
+    is_chair: bool = False
 
 
 class GroupPanelOut(BaseModel):
     group_id: int
     group_name: str
     panelists: list[PanelMemberOut]
+    # Null when no chair is named; the group then cannot record a result.
+    chair_id: int | None = None
+
+
+class GroupChairIn(BaseModel):
+    # The panelist to name chair; null leaves the group without a chair.
+    panelist_id: DbInt | None = None
 
 
 class GroupPanelIn(BaseModel):
@@ -67,18 +97,22 @@ class OverviewCheckOut(BaseModel):
     check_run_id: int
     finished_at: datetime | None
     sheets: list[OverviewSheetOut]
+    # The chair's recorded result for this check, or null while none is.
+    result: ResultRecordOut | None = None
 
 
 class OverviewPanelistOut(BaseModel):
     panelist_id: int
     display_name: str
     deactivated_at: datetime | None
+    is_chair: bool = False
 
 
 class OverviewGroupOut(BaseModel):
     group_id: int
     group_name: str
     panelists: list[OverviewPanelistOut]
+    chair_id: int | None = None
     # The group's newest finished check, or None before its first one.
     latest_check: OverviewCheckOut | None
 
@@ -98,6 +132,8 @@ class HomeCheckOut(BaseModel):
     manuscript_original_filename: str | None
     finished_at: datetime | None
     sheet_state: SheetState
+    # True once the chair has recorded the group's result for this check.
+    result_recorded: bool = False
 
 
 class HomeGroupOut(BaseModel):
@@ -108,6 +144,9 @@ class HomeGroupOut(BaseModel):
     checks: list[HomeCheckOut]
     # Finished checks of this group, including any not listed above.
     total_checks: int
+    chair: PanelChairOut | None = None
+    # True when the panelist reading is this group's chair.
+    is_chair: bool = False
 
 
 class PanelHomeOut(BaseModel):
@@ -176,8 +215,14 @@ class PanelSheetOut(BaseModel):
     revision: int
     submitted_at: datetime | None
     reopened_at: datetime | None
-    # False once submitted, until the instructor reopens it.
+    # False once submitted, until the instructor reopens it, and while the
+    # chair's recorded result for the check stands.
     editable: bool
+    chair: PanelChairOut | None = None
+    is_chair: bool = False
+    # True while the chair's result for this check stands; the sheet is then
+    # frozen until the chair reopens it.
+    result_recorded: bool = False
     n_entries: int
     # Rows with no level, and rows pre-filled with a suggestion the panelist
     # has not confirmed. Submit is possible when both are 0.
@@ -213,6 +258,7 @@ class ComparisonPanelistOut(BaseModel):
     state: SheetState
     revision: int | None
     submitted_at: datetime | None
+    is_chair: bool = False
 
 
 class LevelPointsOut(BaseModel):
@@ -285,6 +331,9 @@ class PanelComparisonOut(BaseModel):
     disagreement_spread_fraction: float
     panelists: list[ComparisonPanelistOut]
     sections: list[ComparisonSectionOut]
+    chair: PanelChairOut | None = None
+    # The recorded result for this check, or null while none is recorded.
+    result: ResultRecordOut | None = None
 
 
 # ---- panelist's read-only review ---------------------------------------------
@@ -348,8 +397,16 @@ class PanelistSectionOut(BaseModel):
     needs_review: bool
     # Withheld (null) until this panelist's sheet is submitted.
     achieved_points: float | None = None
-    rating_basis: Literal["recorded", "automatic"] | None = None
+    rating_basis: RatingBasisName | None = None
     rating_basis_label: str | None = None
+    # The panel's mean on this rubric, the sheets it comes from and how it
+    # stands against the pass mark. Aggregates only; withheld until this
+    # panelist submits, so other panelists' scores cannot steer their own.
+    panel_points: float | None = None
+    panel_max_points: float | None = None
+    panel_sheets: int | None = None
+    panel_assigned: int | None = None
+    panel_state: PanelPassState | None = None
     meets_pass_mark: bool | None = None
     n_decided: int | None = None
     criteria: list[PanelistCriterionOut]
@@ -366,6 +423,8 @@ class PanelistLevelledPointsOut(BaseModel):
 
 class PanelistReportViewOut(BaseModel):
     check_run_id: int
+    # The assessment as it stands; actions on findings send it back.
+    assessment_revision: int | None = None
     subject: ReportSubjectOut
     integrity_modules: list[IntegrityModuleOut]
     manuscript_group_label: str
@@ -385,11 +444,17 @@ class PanelistReportViewOut(BaseModel):
     semantic_support_unverified: bool
     results: list[PanelistCriterionOut]
     rubric_sections: list[PanelistSectionOut]
-    # Withheld (null) until this panelist's sheet is submitted.
+    # Withheld (null) until this panelist's sheet is submitted. `status` and
+    # `reason` are the system's reading of the check, a suggestion; the result
+    # is the chair's. `result` is the chair's recorded result.
     status: str | None = None
     reason: str | None = None
     unresolved_high_flag_count: int | None = None
     levelled_rating: PanelistLevelledPointsOut | None = None
+    result: ResultRecordOut | None = None
+    panel_assigned: int | None = None
+    panel_submitted: int | None = None
+    system_reading_note: str | None = None
 
 
 class PanelistFlagOut(BaseModel):
@@ -408,11 +473,25 @@ class PanelistFlagOut(BaseModel):
     citation_metadata_review_warning: Literal["quoted_title_projection_unverified"] | None
     matched_ref: int | None
     matched_refs: list[int]
-    # Withheld (null) until this panelist's sheet is submitted: whether the
-    # instructor dismissed or confirmed the finding.
-    overridden: bool | None = None
-    finding_confirmed: bool | None = None
-    confirmed_citation_source: bool | None = None
+    # The finding's one shared state (D-043): the panel acts on it together
+    # and every panelist, and the instructor, sees the same thing, with who
+    # last acted. Shown from the start, unlike the levels and grades above.
+    overridden: bool = False
+    finding_confirmed: bool = False
+    confirmed_citation_source: bool = False
+    # The last action on the finding: "dismissed", "confirmed",
+    # "source_confirmed", "reopened", "values_corrected" or "annotated", who
+    # took it and when. The words behind it (`state_note`, `annotation`) are
+    # shown only when a panel member wrote them; an earlier instructor's
+    # remain on record but are not shown here.
+    last_action: str | None = None
+    last_actor_name: str | None = None
+    last_actor_role: Literal["panelist", "instructor"] | None = None
+    last_action_at: datetime | None = None
+    state_note: str | None = None
+    annotation: str | None = None
+    annotation_by_name: str | None = None
+    # Withheld (null) until this panelist's sheet is submitted.
     affects_readiness: bool | None = None
     readiness_exclusion_reason: str | None = None
 
@@ -427,3 +506,39 @@ class PanelistReportOut(BaseModel):
     report: PanelistReportViewOut
     flags: list[PanelistFlagOut]
     finding_details: list[PublicFindingDetailOut]
+    chair: PanelChairOut | None = None
+    # True when the panelist reading is the group's chair.
+    is_chair: bool = False
+    # True while the chair's result for this check stands: findings and
+    # sheets are frozen until the chair reopens it.
+    result_recorded: bool = False
+
+
+class FindingHistoryItemOut(BaseModel):
+    """One step in a finding's history: what was done, by whom, and when."""
+
+    action: Literal[
+        "dismissed", "confirmed", "source_confirmed", "reopened", "values_corrected", "annotated"
+    ]
+    actor_name: str
+    actor_role: Literal["panelist", "instructor"]
+    at: datetime
+    # The words the actor wrote. Withheld from panelists for an instructor's
+    # earlier work, which stays on record.
+    note: str | None = None
+
+
+class FindingHistoryOut(BaseModel):
+    flag_id: int
+    items: list[FindingHistoryItemOut]
+
+
+class PanelistFindingActionOut(BaseModel):
+    """What a panelist gets back from acting on findings: the changed
+    findings as the panel sees them, and the report as the panelist reads it
+    (with the new assessment revision)."""
+
+    flags: list[PanelistFlagOut]
+    unchanged_ids: list[int] = Field(default_factory=list)
+    batch_id: str | None = None
+    report: PanelistReportOut

@@ -76,7 +76,9 @@ from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, CheckRunRubric, Flag, ReadinessReport
 from app.models.student_outcome import CheckRunOutcomeTag
+from app.panel.basis import panel_basis_for_runs
 from app.panel.comparison import panel_summary_for_run
+from app.panel.record import result_record
 from app.pipeline.applied_rubrics import (
     applied_family_ids,
     applied_rubrics,
@@ -97,6 +99,7 @@ from app.report.rubric_sections import (
     grade_state,
     readiness_basis_statement,
     readiness_reason_without_points,
+    rubric_section_copy,
 )
 from app.report.rule_facts import project_rule_facts, project_rule_scope_unconfirmed
 from app.report.schemas import (
@@ -1290,6 +1293,7 @@ async def report_out_for_check_run(
         results, _images_not_assessed([row.detail for row in forensics_rows])
     )
     reported_only = await _reported_only_rubric_ids(session, check_run_id)
+    panel_basis = (await panel_basis_for_runs(session, [check_run_id]))[check_run_id]
     rubric_sections = build_rubric_sections(
         rubrics,
         results_by_criterion_id,
@@ -1298,6 +1302,7 @@ async def report_out_for_check_run(
         pass_marks=await recorded_pass_marks(session, check_run),
         reported_only=reported_only,
         decision_recorded=report is not None and report.decision is not None,
+        panel=panel_basis,
     )
     so_rollup = build_so_rollup(
         rubrics,
@@ -1383,6 +1388,10 @@ async def report_out_for_check_run(
         decision=report.decision.value if report is not None and report.decision else None,
         decided_at=report.decided_at if report is not None else None,
         decision_note=report.decision_note if report is not None else None,
+        result_record=await result_record(session, report),
+        panel_assigned=panel_basis.assigned,
+        panel_submitted=panel_basis.submitted,
+        system_reading_note=rubric_section_copy()["system_reading_note"],
         pending_review_count=pending_review_count or 0,
         rubric_is_current=rubric.is_active,
         rubric_needs_review=rubric.parse_status == RubricParseStatus.needs_review,
@@ -2315,17 +2324,32 @@ async def decide_report(
     settings: Settings | None = None,
     *,
     expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    panel_chair: bool = False,
+    missing_sheets: list[str] | None = None,
 ) -> ReportOut:
-    """Record the instructor decision against the exact assessment reviewed.
+    """Record the decision against the exact assessment reviewed.
 
-    Return preserves unresolved criteria. Approval and rejection retain their
-    pending-judgment gate. Every decision freezes subsequent score changes.
+    `instructor_id` is the owner of the check, used to find it; `actor_id` is
+    the account that records the decision (the group's panel chair, when
+    `panel_chair` is set). Return preserves unresolved criteria. Approval and
+    rejection retain their pending-judgment gate, which the panel chair does
+    not have: the panel's sheets, not the system's open criteria, are what
+    the chair's result rests on. `missing_sheets` are the names of panel
+    members who had not submitted, written into the record as they were.
+    Every decision freezes subsequent score changes.
     """
     settings = settings or get_settings()
     try:
         decision_enum = ReportDecision(decision)
     except ValueError as error:
-        raise ConflictError("Choose an available instructor decision.") from error
+        raise ConflictError(
+            "Choose an available result."
+            if panel_chair
+            else "Choose an available instructor decision."
+        ) from error
+    actor = instructor_id if actor_id is None else actor_id
     async with assessment_write(session, check_run_id, instructor_id, expected_revision) as report:
         pending_rows = (
             await session.execute(
@@ -2338,7 +2362,7 @@ async def decide_report(
                 .order_by(CheckResult.id)
             )
         ).all()
-        if pending_rows and decision_enum != ReportDecision.returned:
+        if pending_rows and decision_enum != ReportDecision.returned and not panel_chair:
             count = len(pending_rows)
             raise ConflictError(
                 f"{count} criteri{'on' if count == 1 else 'a'} still need your review "
@@ -2348,7 +2372,9 @@ async def decide_report(
         current_status = ReadinessStatus(current_scoring["status"])
         stripped_note = note.strip() if note and note.strip() else None
         minimum = settings.resolution_reason_min_length
-        requires_reason = (decision_enum == ReportDecision.returned and bool(pending_rows)) or (
+        requires_reason = (
+            decision_enum == ReportDecision.returned and bool(pending_rows) and not panel_chair
+        ) or (
             decision_enum,
             current_status,
         ) in DECISIONS_REQUIRING_A_REASON
@@ -2368,8 +2394,9 @@ async def decide_report(
         report.composite_score = Decimal(str(round(score, 2))) if score is not None else None
         report.decision = decision_enum
         report.decided_at = await session.scalar(select(func.clock_timestamp()))
-        report.decided_by_instructor_id = instructor_id
+        report.decided_by_instructor_id = actor
         report.decision_note = stripped_note
+        report.decision_missing_sheets = missing_sheets
         await session.flush()
         await write_audit_event(
             session,
@@ -2394,9 +2421,12 @@ async def decide_report(
             check_run_id=check_run_id,
             created_at=report.decided_at,
             payload={
-                "instructor_id": instructor_id,
+                "instructor_id": actor,
+                "actor_id": actor,
+                "actor_role": actor_role,
                 "decision": decision,
                 "note": stripped_note,
+                "missing_sheets": missing_sheets,
                 "composite_score": float(report.composite_score)
                 if report.composite_score is not None
                 else None,
@@ -2426,8 +2456,11 @@ async def reopen_report(
     settings: Settings | None = None,
     *,
     expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
 ) -> ReportOut:
     """Explicitly reopen the reviewed decision without erasing its audit history."""
+    actor = instructor_id if actor_id is None else actor_id
     minimum = (settings or get_settings()).resolution_reason_min_length
     if not reason or len(reason.strip()) < minimum:
         raise ConflictError(f"A reason of at least {minimum} characters is required to reopen.")
@@ -2442,16 +2475,21 @@ async def reopen_report(
         prior_actor = report.decided_by_instructor_id
         report.decision = None
         report.decided_at = None
+        prior_missing = report.decision_missing_sheets
         report.decided_by_instructor_id = None
         report.decision_note = None
+        report.decision_missing_sheets = None
         await write_audit_event(
             session,
             event_type="report_reopened",
             check_run_id=check_run_id,
             created_at=await session.scalar(select(func.clock_timestamp())),
             payload={
-                "instructor_id": instructor_id,
+                "instructor_id": actor,
+                "actor_id": actor,
+                "actor_role": actor_role,
                 "reason": reason.strip(),
+                "prior_missing_sheets": prior_missing,
                 "prior_decision": prior_decision,
                 "prior_note": prior_note,
                 "prior_decided_at": prior_at.isoformat() if prior_at else None,

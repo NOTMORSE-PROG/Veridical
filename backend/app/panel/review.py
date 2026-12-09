@@ -8,8 +8,10 @@ The report is cut from the share link's projection (`app.share.service`)
 by `app.panel.report_view`: no decision, no comment count, no private
 reasoning, no panel data, and the instructor's recorded work withheld until
 the panelist's own sheet is submitted. Findings and evidence are
-at the share-link level too. The Library and the reuse exploration list are
-not offered to panelists at all.
+at the share-link level too, and a finding's shared state (dismissed,
+confirmed, who last acted) is shown from the start: it is the panel's own.
+The Library and the reuse exploration list are not offered to panelists at
+all.
 """
 
 from pathlib import Path
@@ -21,8 +23,11 @@ from app.config import Settings
 from app.models.enums import PanelSheetStatus
 from app.models.panel import PanelSheet
 from app.models.run import CheckRun
+from app.panel.chair import chair_for_run, chair_out
+from app.panel.findings_read import panelist_cards
+from app.panel.freeze import result_is_recorded
 from app.panel.reach import resolve_assigned_run
-from app.panel.report_view import panelist_flag, panelist_report_view
+from app.panel.report_view import panelist_report_view
 from app.panel.sheet_schemas import PanelistReportOut
 from app.report.evidence_service import (
     EvidenceManifestOut,
@@ -65,13 +70,17 @@ async def panelist_report(
     )
     submitted = status == PanelSheetStatus.submitted
     run = await session.get(CheckRun, check_run_id)
+    chair = chair_out(await chair_for_run(session, check_run_id), panelist_id)
     return PanelistReportOut(
         withheld_until_submitted=not submitted,
         report=panelist_report_view(public, submitted),
-        flags=[
-            panelist_flag(flag, submitted) for flag in await flags_for_check_run(session, run.id)
-        ],
+        flags=await panelist_cards(
+            session, run.id, await flags_for_check_run(session, run.id), submitted
+        ),
         finding_details=await public_finding_details(session, run, report.assessment_revision or 0),
+        chair=chair,
+        is_chair=chair is not None and chair.is_you,
+        result_recorded=await result_is_recorded(session, check_run_id),
     )
 
 

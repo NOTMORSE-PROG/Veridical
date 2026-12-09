@@ -14,6 +14,18 @@ class WeeklyFinishedChecks(BaseModel):
     finished_checks: int
 
 
+class PanelProgress(BaseModel):
+    """Where each manuscript's latest finished check stands with its panel
+    (D-043). The three counts add up to `manuscripts_checked`: the result is
+    recorded, the group has a panel and a chair and the result is still to be
+    recorded, or the group has no panel or no chair yet. A count of checks,
+    not a judgment."""
+
+    with_panel: int = 0
+    result_recorded: int = 0
+    no_panel_or_chair: int = 0
+
+
 class DashboardStats(BaseModel):
     manuscripts_checked: int
     ready_count: int
@@ -53,6 +65,11 @@ class DashboardStats(BaseModel):
     not_checked_count: int
     # The program every count above was narrowed to, as sent; None for all.
     program: str | None = None
+    # D-043: panel progress over the same latest finished checks. The counts
+    # above that mean "needs the instructor's judgment" stay as they were (the
+    # Review Desk's lists use the same rules); this is what the instructor
+    # now follows instead.
+    panel_progress: PanelProgress = PanelProgress()
     # Finished checks per week, oldest first, for the Overview's activity
     # line. A count of checks, not a judgment, so it is a plain number.
     weekly_finished_checks: list[WeeklyFinishedChecks] = []
@@ -60,9 +77,9 @@ class DashboardStats(BaseModel):
 
 class RubricPassCounts(BaseModel):
     """One rubric across the latest finished check of each manuscript that
-    applied it (D-038). A pass mark is stated met or not met only when a
-    person stands behind every counted level; points that are still the
-    system's suggestion are counted as not stated yet, never as met."""
+    applied it (D-038). A pass mark is stated met or not met from the mean of
+    the panel's submitted score sheets (D-043); a check with no submitted
+    sheet is waiting for the panel, never counted as met."""
 
     rubric_family_id: str
     title: str
@@ -73,7 +90,10 @@ class RubricPassCounts(BaseModel):
     checks: int
     met: int
     not_met: int
+    # Checks with no submitted panel sheet yet. `waiting_for_panel` says the
+    # same thing in the Overview's words and carries the same number.
     not_stated: int
+    waiting_for_panel: int = 0
     # Checks whose copy of this rubric has no points scale, so there are no
     # points to compare with a pass mark. Counted apart from not_stated.
     no_points_scale: int

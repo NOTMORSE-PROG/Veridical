@@ -60,6 +60,11 @@ def panelist_report_view(public: PublicReportOut, submitted: bool) -> PanelistRe
                 "achieved_points": section.achieved_points,
                 "rating_basis": section.rating_basis,
                 "rating_basis_label": section.rating_basis_label,
+                "panel_points": section.panel_points,
+                "panel_max_points": section.panel_max_points,
+                "panel_sheets": section.panel_sheets,
+                "panel_assigned": section.panel_assigned,
+                "panel_state": section.panel_state,
                 "meets_pass_mark": section.meets_pass_mark,
                 "n_decided": section.n_decided,
             }
@@ -87,6 +92,10 @@ def panelist_report_view(public: PublicReportOut, submitted: bool) -> PanelistRe
             "status": public.status,
             "reason": public.reason,
             "unresolved_high_flag_count": public.unresolved_high_flag_count,
+            "result": public.result_record,
+            "panel_assigned": public.panel_assigned,
+            "panel_submitted": public.panel_submitted,
+            "system_reading_note": public.system_reading_note,
             "levelled_rating": PanelistLevelledPointsOut(
                 achieved_points=rating.achieved_points,
                 max_points=rating.max_points,
@@ -98,6 +107,7 @@ def panelist_report_view(public: PublicReportOut, submitted: bool) -> PanelistRe
         }
     return PanelistReportViewOut(
         check_run_id=public.check_run_id,
+        assessment_revision=public.assessment_revision,
         subject=public.subject,
         integrity_modules=public.integrity_modules,
         manuscript_group_label=public.manuscript_group_label,
@@ -125,9 +135,6 @@ def panelist_flag(flag: FlagSummaryOut, submitted: bool) -> PanelistFlagOut:
     recorded = {}
     if submitted:
         recorded = {
-            "overridden": flag.overridden,
-            "finding_confirmed": flag.finding_confirmed,
-            "confirmed_citation_source": flag.confirmed_citation_source,
             "affects_readiness": flag.affects_readiness,
             "readiness_exclusion_reason": flag.readiness_exclusion_reason,
         }
@@ -147,5 +154,10 @@ def panelist_flag(flag: FlagSummaryOut, submitted: bool) -> PanelistFlagOut:
         citation_metadata_review_warning=flag.citation_metadata_review_warning,
         matched_ref=flag.matched_ref,
         matched_refs=flag.matched_refs,
+        # The finding's shared state is the panel's own, so it is shown from
+        # the start (D-043).
+        overridden=flag.overridden,
+        finding_confirmed=flag.finding_confirmed,
+        confirmed_citation_source=flag.confirmed_citation_source,
         **recorded,
     )

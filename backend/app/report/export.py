@@ -1305,12 +1305,50 @@ def _merged_images_line(merged: int, pieces: int) -> str:
     )
 
 
+def _result_by_chair(report) -> bool:
+    """True when the recorded result is the panel chair's, or none is recorded
+    yet (the chair is who will record it). An instructor's earlier decision
+    keeps the instructor's name."""
+    if not report.decision:
+        return True
+    record = getattr(report, "result_record", None)
+    return record is not None and record.recorded_by_role == "panel_chair"
+
+
+def _result_heading(report) -> str:
+    return rubric_section_copy()[
+        "result_heading_chair" if _result_by_chair(report) else "result_heading_instructor"
+    ]
+
+
+def _recorded_line(report) -> str:
+    """Who recorded the result and when, for the decision record."""
+    copy = rubric_section_copy()
+    record = getattr(report, "result_record", None)
+    when = _format_date(report.decided_at) if report.decided_at else "an unrecorded date"
+    if record is not None and record.recorded_by_role == "panel_chair" and record.recorded_by_name:
+        return copy["recorded_by_chair"].format(name=record.recorded_by_name, when=when)
+    return copy["recorded_by_instructor"].format(when=when)
+
+
+def _missing_sheets_line(report) -> str | None:
+    record = getattr(report, "result_record", None)
+    if record is None or not record.missing_sheets:
+        return None
+    return rubric_section_copy()["missing_sheets"].format(names=", ".join(record.missing_sheets))
+
+
 def _panel_score_flowables(report, styles: dict[str, ParagraphStyle]) -> list:
-    """The panel's scores per rubric, printed apart from the readiness band
-    and the instructor's points. Only the instructor's export carries
-    `panel_summary`; the share link and the panelist view never do."""
-    summary = getattr(report, "panel_summary", None)
-    if summary is None:
+    """The panel's points per rubric: the mean of the submitted score sheets,
+    which is the official reading. The readiness band is printed apart from
+    it, as the system's suggestion. Individual sheets are never printed."""
+    sections = [
+        section
+        for section in report.rubric_sections
+        if getattr(section, "panel_max_points", None) is not None
+    ]
+    assigned = getattr(report, "panel_assigned", 0)
+    if not assigned:
         return []
     copy = rubric_section_copy()
     flowables: list = [
@@ -1320,31 +1358,27 @@ def _panel_score_flowables(report, styles: dict[str, ParagraphStyle]) -> list:
         Paragraph(
             escape(
                 copy["panel_progress"].format(
-                    submitted=summary.submitted, assigned=summary.assigned
+                    submitted=getattr(report, "panel_submitted", 0), assigned=assigned
                 )
             ),
             styles["caption"],
         ),
     ]
-    for section in summary.sections:
-        needed = round(section.max_points * section.pass_mark / 100, 2)
+    for section in sections:
+        needed = round(section.panel_max_points * section.pass_mark / 100, 2)
         values = {
             "title": section.title,
-            "possible": f"{section.max_points:g}",
+            "possible": f"{section.panel_max_points:g}",
             "pass_mark": f"{section.pass_mark:g}",
             "needed": f"{needed:g}",
         }
-        if section.max_points <= 0:
-            line = copy["panel_no_scale"].format(title=section.title)
-        elif section.panel_mean_points is None:
+        if section.panel_points is None:
             line = copy["panel_section_no_mean"].format(**values)
         else:
-            line = copy["panel_section"].format(mean=f"{section.panel_mean_points:g}", **values)
-            if section.meets_pass_mark_by_panel_mean is None:
-                line += " " + copy["panel_waiting"]
-            else:
-                key = "panel_met" if section.meets_pass_mark_by_panel_mean else "panel_not_met"
-                line += " " + copy[key]
+            line = copy["panel_section"].format(
+                mean=f"{section.panel_points:g}", sheets=section.panel_sheets, **values
+            )
+            line += " " + copy[f"panel_{section.panel_state}"]
         flowables.append(Spacer(1, 2))
         flowables.append(Paragraph(escape(line), styles["caption"]))
     return flowables
@@ -1651,7 +1685,7 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
 
     summary_start = len(flow)
     # F8.5: show the human decision before the supporting assessment/appendix.
-    flow.append(Paragraph("Instructor decision", styles["body_bold"]))
+    flow.append(Paragraph(escape(_result_heading(report)), styles["body_bold"]))
     if report.decision:
         flow.append(
             _tone_badge(
@@ -1664,6 +1698,9 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             flow.append(
                 Paragraph(f"Recorded {_format_date(report.decided_at)}.", styles["caption"])
             )
+        missing_line = _missing_sheets_line(report)
+        if missing_line:
+            flow.append(Paragraph(escape(missing_line), styles["caption"]))
         if pending:
             noun = "criterion remains" if len(pending) == 1 else "criteria remain"
             flow.append(
@@ -1695,6 +1732,9 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             "Saved readiness band" if unconfirmed else "System readiness", styles["body_bold"]
         )
     )
+    reading_note = getattr(report, "system_reading_note", None)
+    if reading_note:
+        flow.append(Paragraph(escape(reading_note), styles["caption"]))
     # 2. System band and subordinate calculation detail.
     flow.append(
         Paragraph(escape(READINESS_LABEL.get(report.status, report.status)), styles["body"])
@@ -1855,7 +1895,9 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     calculation_section = flow[calculation_start:]
     cover = flow[:calculation_start]
     card_label = (
-        "Instructor decision" if report.decision else "System readiness - no instructor decision"
+        _result_heading(report)
+        if report.decision
+        else rubric_section_copy()["card_label_no_result"]
     )
     card_verdict = (
         DECISION_LABEL.get(report.decision, report.decision)
@@ -2831,8 +2873,10 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             )
         )
         flow.append(Spacer(1, 6))
-        decided_at = _format_date(report.decided_at) if report.decided_at else "an unrecorded date"
-        flow.append(Paragraph(f"Decided by the instructor on {decided_at}.", styles["body"]))
+        flow.append(Paragraph(escape(_recorded_line(report)), styles["body"]))
+        missing_line = _missing_sheets_line(report)
+        if missing_line:
+            flow.append(Paragraph(escape(missing_line), styles["body"]))
         if report.decision_note:
             flow.append(Spacer(1, 4))
             note_table = Table(

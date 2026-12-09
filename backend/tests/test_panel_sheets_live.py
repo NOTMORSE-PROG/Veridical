@@ -1148,9 +1148,9 @@ def test_the_instructors_pdf_prints_the_panel_scores(world):
     assert "Panel scores" in text
     assert "1 of 2 score sheets submitted." in text
     # P1: 3 + 2 + 3 = 8 of 12 on the paper rubric, pass mark 80 = 9.6 points.
-    assert "Paper rubric: panel mean 8 of 12 points." in text
+    assert "Paper rubric: panel mean 8 of 12 points, from 1 submitted score sheets." in text
     assert "Pass mark: 80 out of 100 (9.6 of 12 points)." in text
-    assert "Met or not met is stated once every panel member has submitted." in text
+    assert "The panel's mean is below the pass mark." in text
     # Nothing about the panel without a panel.
     assert "Panel scores" not in _instructor_pdf_text(url, ids["run2"], ids["a"])
 
@@ -1241,13 +1241,6 @@ def _keys(value) -> set[str]:
 def test_panelist_report_is_the_share_projection_without_the_decision(world):
     client, ids, url = world
     _assign(client, ids, "g1", ["p1", "p2"])
-    _run_sql(
-        url,
-        "UPDATE readiness_report SET decision = 'returned', decided_at = now(), "
-        "decision_note = $1 WHERE check_run_id = $2",
-        DECISION_NOTE,
-        ids["run1"],
-    )
     anchor = {"kind": "pdf_region", "page": 1, "rects": [{"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.05}]}
     client.post(
         f"/panel/check-runs/{ids['run1']}/comments",
@@ -1256,6 +1249,14 @@ def test_panelist_report_is_the_share_projection_without_the_decision(world):
     )
     _fill_and_submit(
         client, ids, "p2", {"escalated": "Developing", "talk": "Proficient", "talk2": "Exemplary"}
+    )
+    # The record is written after the sheets, as a recorded result freezes them.
+    _run_sql(
+        url,
+        "UPDATE readiness_report SET decision = 'returned', decided_at = now(), "
+        "decision_note = $1 WHERE check_run_id = $2",
+        DECISION_NOTE,
+        ids["run1"],
     )
 
     response = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"]))
@@ -1314,10 +1315,10 @@ def test_panelist_sees_none_of_the_instructors_recorded_work_before_submitting(w
         for field in ("achieved_points", "rating_basis", "meets_pass_mark", "n_decided"):
             assert section[field] is None, field
         assert section["max_points"] is not None
+    # Findings are one state the whole panel shares, so it shows from the start
+    # (the instructor's dismissal included); only levels and grades wait.
     for flag in body["flags"]:
-        for field in ("overridden", "finding_confirmed", "confirmed_citation_source"):
-            assert flag[field] is None, field
-        assert flag["affects_readiness"] is None
+        assert flag["overridden"] is True
     # Evidence and the system's reasoning stay readable.
     decided = next(r for r in report["results"] if r["criterion_id"] == ids["c_decided"])
     assert decided["evidence"] == [{"quote": "The first page", "anchor": "p. 1"}]

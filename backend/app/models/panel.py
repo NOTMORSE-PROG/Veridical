@@ -14,15 +14,18 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -35,6 +38,14 @@ class PanelAssignment(Base, PkCreatedMixin):
     __tablename__ = "panel_assignment"
     __table_args__ = (
         UniqueConstraint("group_id", "panelist_id", name="uq_panel_assignment_group_panelist"),
+        # At most one chair per group; the database holds the rule so two
+        # requests naming different chairs cannot both succeed.
+        Index(
+            "uq_panel_assignment_one_chair",
+            "group_id",
+            unique=True,
+            postgresql_where=text("is_chair"),
+        ),
     )
 
     group_id: Mapped[int] = mapped_column(
@@ -47,6 +58,9 @@ class PanelAssignment(Base, PkCreatedMixin):
     assigned_by: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("instructor.id", ondelete="SET NULL")
     )
+    # The panelist who records the group's final result. Removing the
+    # assignment removes the mark with it, leaving the group without a chair.
+    is_chair: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
 
 
 class PanelSheet(Base, PkCreatedMixin):

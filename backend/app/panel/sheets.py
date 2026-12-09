@@ -10,7 +10,8 @@ for reference, never pre-filled or accepted in bulk. Submit
 waits for every row to be confirmed. Only the panelist submits, and a
 submitted sheet changes only after the instructor reopens it (ground rule
 1). Every change carries the revision the panelist loaded, so two tabs
-cannot overwrite each other unseen.
+cannot overwrite each other unseen. Once the chair records the group's
+result for the check, every sheet is frozen until the chair reopens it.
 """
 
 from datetime import UTC, datetime
@@ -32,6 +33,8 @@ from app.errors import (
 from app.models.enums import CriterionScope, PanelSheetStatus
 from app.models.panel import PanelSheet, PanelSheetEntry
 from app.models.run import CheckRun
+from app.panel.chair import chair_for_run, chair_out
+from app.panel.freeze import ensure_result_open, result_is_recorded
 from app.panel.layout import SheetPart, sheet_layout, stored_results
 from app.panel.prefill import (
     DECIDED,
@@ -112,8 +115,13 @@ def sheet_out(
     parts: list[SheetPart],
     entries: dict[int, PanelSheetEntry],
     reference: dict[int, Proposal] | None = None,
+    *,
+    roles: dict | None = None,
 ) -> PanelSheetOut:
+    """`roles` is who the group's chair is and whether a result is recorded
+    (see `_roles`); without it the sheet shows no chair."""
     reference = reference or {}
+    roles = roles or {}
     sections = []
     for part in parts:
         rows = []
@@ -169,12 +177,25 @@ def sheet_out(
         revision=sheet.revision,
         submitted_at=sheet.submitted_at,
         reopened_at=sheet.reopened_at,
-        editable=sheet.status != PanelSheetStatus.submitted,
+        editable=sheet.status != PanelSheetStatus.submitted
+        and not roles.get("result_recorded", False),
+        chair=roles.get("chair"),
+        is_chair=roles["chair"].is_you if roles.get("chair") is not None else False,
+        result_recorded=roles.get("result_recorded", False),
         n_entries=len(entries),
         n_empty=n_empty,
         n_unconfirmed=sum(1 for entry in entries.values() if _awaiting_confirmation(entry)),
         sections=sections,
     )
+
+
+async def _roles(session: AsyncSession, panelist_id: int, check_run_id: int) -> dict:
+    """The group's chair as this panelist sees them, and whether the chair's
+    result for the check is recorded (which freezes the sheet)."""
+    return {
+        "chair": chair_out(await chair_for_run(session, check_run_id), panelist_id),
+        "result_recorded": await result_is_recorded(session, check_run_id),
+    }
 
 
 def _part_entries(part: SheetPart, entries: dict[int, PanelSheetEntry]) -> list[PanelSheetEntry]:
@@ -235,7 +256,8 @@ async def open_sheet(
     )
     entries = await _entries(session, sheet.id)
     reference = await reference_proposals(session, check_run_id, parts, entries)
-    return sheet_out(sheet, parts, entries, reference)
+    roles = await _roles(session, panelist_id, check_run_id)
+    return sheet_out(sheet, parts, entries, reference, roles=roles)
 
 
 async def _editable_sheet(
@@ -244,6 +266,7 @@ async def _editable_sheet(
     """The panelist's sheet, locked for this change, after the reach, the
     revision and the submitted state have all been checked."""
     await resolve_assigned_run(session, panelist_id, check_run_id)
+    await ensure_result_open(session, check_run_id)
     sheet = await session.scalar(
         select(PanelSheet)
         .where(PanelSheet.check_run_id == check_run_id, PanelSheet.panelist_id == panelist_id)
@@ -268,7 +291,8 @@ async def _finish(
     await session.refresh(sheet)
     entries = await _entries(session, sheet.id)
     reference = await reference_proposals(session, check_run_id, parts, entries)
-    return sheet_out(sheet, parts, entries, reference)
+    roles = await _roles(session, sheet.panelist_id, check_run_id)
+    return sheet_out(sheet, parts, entries, reference, roles=roles)
 
 
 async def set_entry(

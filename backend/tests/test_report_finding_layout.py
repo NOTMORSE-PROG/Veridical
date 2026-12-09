@@ -152,7 +152,7 @@ def test_calculation_detail_follows_primary_summary_and_coverage_without_changin
     export.build_report_pdf(data)
     texts = [part.getPlainText() for part in paragraphs(story)]
     calculation = texts.index("Calculation details")
-    assert next(i for i, value in enumerate(texts) if "Instructor decision" in value) < calculation
+    assert next(i for i, value in enumerate(texts) if "Panel chair's result" in value) < calculation
     assert next(i for i, value in enumerate(texts) if "System readiness" in value) < calculation
     assert (
         next(i for i, value in enumerate(texts) if "1 of 1 criteria remain unresolved" in value)

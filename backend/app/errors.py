@@ -340,6 +340,19 @@ class PanelSheetSubmittedError(ConflictError):
     code = "panel_sheet_submitted"
 
 
+class PanelResultRecordedError(ConflictError):
+    """The chair has recorded this group's result for the check. Sheets and
+    findings stay as they were until the chair reopens it."""
+
+    code = "panel_result_recorded"
+
+
+class PanelChairSheetRequiredError(ConflictError):
+    """The chair records the result only after submitting their own sheet."""
+
+    code = "panel_chair_sheet_required"
+
+
 class SourceReadUnavailableError(VeridicalError):
     """An authorized local source read failed; no assessment was changed."""
 
@@ -456,6 +469,8 @@ HTTP_STATUS: dict[str, int] = {
     "panel_sheet_incomplete": 422,
     "panel_sheet_changed": 409,
     "panel_sheet_submitted": 409,
+    "panel_result_recorded": 409,
+    "panel_chair_sheet_required": 409,
     # A rubric-decomposition parse that failed schema validation (V-010) —
     # user-actionable (re-review/re-upload); V-011 wraps this in a retry
     # loop so it only ever reaches HTTP after repeated failure.

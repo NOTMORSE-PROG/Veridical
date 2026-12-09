@@ -15,12 +15,13 @@ import app.auth.service as auth_service
 from app.auth.security import hash_password
 from app.config import get_settings
 from app.report.service import aggregate_and_score
+from tests.judgment_lift import lifted_instructor_judgment  # noqa: F401
 
 live = pytest.mark.skipif(
     "DATABASE_URL" not in os.environ,
     reason="integration: needs a live Postgres (CI service or local docker-compose)",
 )
-pytestmark = live
+pytestmark = [live, pytest.mark.usefixtures("lifted_instructor_judgment")]
 
 SCRATCH_DB = "veridical_flagsapitest"
 

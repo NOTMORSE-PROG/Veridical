@@ -236,5 +236,10 @@ class ReadinessReport(Base, PkCreatedMixin):
         BigInteger, ForeignKey("instructor.id")
     )
     decision_note: Mapped[str | None] = mapped_column(Text)
+    # Names of the panel members whose sheets were not submitted when the
+    # chair recorded the result. Kept as written then: the panel can change
+    # afterwards, the record of what it rested on cannot. NULL on decisions
+    # recorded before the panel did this, and cleared with the decision.
+    decision_missing_sheets: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
 
     check_run: Mapped["CheckRun"] = relationship(back_populates="report")

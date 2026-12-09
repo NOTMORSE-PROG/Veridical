@@ -4,6 +4,10 @@ Panelists are assigned to a group, so every finished check of that group's
 manuscripts reaches them. An instructor reaches only their own groups and
 only panelists they invited; anything else is "not found".
 
+One member of the panel can be named its chair (D-043). The chair records
+the group's final result, and is a mark on the member's assignment: removing
+that assignment leaves the group without a chair until another is named.
+
 Removing a panelist from a group ends their access to every check of that
 group at once (the reach rule needs a live assignment). Their sheets are
 not deleted: submitted ones stay as history and drafts stay as they were,
@@ -11,20 +15,22 @@ so putting the panelist back lets them carry on. Neither counts in the
 panel's means while the panelist is off the panel.
 """
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import messages
 from app.audit.service import write_audit_event
 from app.config import Settings
-from app.errors import NotFoundError, PanelAssignmentInvalidError
+from app.errors import ConflictError, NotFoundError, PanelAssignmentInvalidError
 from app.groups.service import UNSET_PROGRAM_FILTER
 from app.models.enums import AccountRole, CheckRunStatus
 from app.models.group import Group, Program
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet
-from app.models.run import CheckRun
+from app.models.run import CheckRun, ReadinessReport
+from app.panel.record import result_record
 from app.panel.sheet_schemas import (
     GroupPanelOut,
     OverviewCheckOut,
@@ -65,18 +71,24 @@ async def _members(session: AsyncSession, group_id: int) -> list[PanelMemberOut]
             email=account.email,
             deactivated_at=account.deactivated_at,
             assigned_at=assignment.created_at,
+            is_chair=assignment.is_chair,
         )
         for assignment, account in rows
     ]
+
+
+def _group_panel_out(group: Group, members: list[PanelMemberOut]) -> GroupPanelOut:
+    chair = next((member.panelist_id for member in members if member.is_chair), None)
+    return GroupPanelOut(
+        group_id=group.id, group_name=group.name, panelists=members, chair_id=chair
+    )
 
 
 async def get_group_panel(
     session: AsyncSession, instructor_id: int, group_id: int
 ) -> GroupPanelOut:
     group = await _owned_group(session, instructor_id, group_id)
-    return GroupPanelOut(
-        group_id=group.id, group_name=group.name, panelists=await _members(session, group.id)
-    )
+    return _group_panel_out(group, await _members(session, group.id))
 
 
 async def set_group_panel(
@@ -123,6 +135,13 @@ async def set_group_panel(
         raise PanelAssignmentInvalidError(
             panel_wording()["panelist_inactive"], reason="panelist_inactive", panelist_ids=inactive
         )
+    removed_chair = await session.scalar(
+        select(PanelAssignment.panelist_id).where(
+            PanelAssignment.group_id == group.id,
+            PanelAssignment.is_chair.is_(True),
+            PanelAssignment.panelist_id.in_(removed),
+        )
+    )
     if removed:
         await session.execute(
             delete(PanelAssignment).where(
@@ -144,12 +163,78 @@ async def set_group_panel(
                 "instructor_id": instructor_id,
                 "added": added,
                 "removed": removed,
+                # Removing the chair's seat leaves the group without a chair.
+                "chair_removed": removed_chair,
             },
         )
     await session.commit()
-    return GroupPanelOut(
-        group_id=group.id, group_name=group.name, panelists=await _members(session, group.id)
+    return _group_panel_out(group, await _members(session, group.id))
+
+
+async def set_group_chair(
+    session: AsyncSession, instructor_id: int, group_id: int, panelist_id: int | None
+) -> GroupPanelOut:
+    """Name the group's chair, or clear it with None. The previous chair is
+    cleared in the same transaction. Only an active panelist already on the
+    group's panel can be chair."""
+    group = await _owned_group(session, instructor_id, group_id, lock=True)
+    if panelist_id is not None:
+        seat = await session.scalar(
+            select(PanelAssignment)
+            .join(Instructor, Instructor.id == PanelAssignment.panelist_id)
+            .where(
+                PanelAssignment.group_id == group.id,
+                PanelAssignment.panelist_id == panelist_id,
+                Instructor.role == AccountRole.panelist,
+                Instructor.deactivated_at.is_(None),
+            )
+        )
+        if seat is None:
+            raise PanelAssignmentInvalidError(
+                panel_wording()["chair_not_eligible"],
+                reason="chair_not_eligible",
+                panelist_ids=[panelist_id],
+            )
+    previous = await session.scalar(
+        select(PanelAssignment.panelist_id).where(
+            PanelAssignment.group_id == group.id, PanelAssignment.is_chair.is_(True)
+        )
     )
+    if previous != panelist_id:
+        try:
+            # Clear first, then set: the unique index allows one chair at any
+            # moment, so the two statements must not be reordered.
+            await session.execute(
+                update(PanelAssignment)
+                .where(PanelAssignment.group_id == group.id, PanelAssignment.is_chair.is_(True))
+                .values(is_chair=False)
+            )
+            if panelist_id is not None:
+                await session.execute(
+                    update(PanelAssignment)
+                    .where(
+                        PanelAssignment.group_id == group.id,
+                        PanelAssignment.panelist_id == panelist_id,
+                    )
+                    .values(is_chair=True)
+                )
+            await write_audit_event(
+                session,
+                event_type="panel_chair_changed",
+                check_run_id=None,
+                instructor_id=instructor_id,
+                payload={
+                    "group_id": group.id,
+                    "instructor_id": instructor_id,
+                    "previous_chair_id": previous,
+                    "chair_id": panelist_id,
+                },
+            )
+            await session.commit()
+        except IntegrityError as error:
+            await session.rollback()
+            raise ConflictError(panel_wording()["chair_changed"]) from error
+    return _group_panel_out(group, await _members(session, group.id))
 
 
 def latest_done_runs(group_ids: list[int]):
@@ -194,17 +279,18 @@ async def panel_overview(
     panelists: dict[int, list[OverviewPanelistOut]] = {}
     if group_ids:
         rows = await session.execute(
-            select(PanelAssignment.group_id, Instructor)
+            select(PanelAssignment.group_id, Instructor, PanelAssignment.is_chair)
             .join(Instructor, Instructor.id == PanelAssignment.panelist_id)
             .where(PanelAssignment.group_id.in_(group_ids))
             .order_by(Instructor.display_name, Instructor.id)
         )
-        for group_id, account in rows:
+        for group_id, account, is_chair in rows:
             panelists.setdefault(group_id, []).append(
                 OverviewPanelistOut(
                     panelist_id=account.id,
                     display_name=account.display_name,
                     deactivated_at=account.deactivated_at,
+                    is_chair=is_chair,
                 )
             )
     latest = (
@@ -221,6 +307,14 @@ async def panel_overview(
             )
         ):
             states.setdefault(run_id, {})[panelist_id] = status.value
+    reports: dict[int, ReadinessReport] = {}
+    if run_ids:
+        reports = {
+            report.check_run_id: report
+            for report in await session.scalars(
+                select(ReadinessReport).where(ReadinessReport.check_run_id.in_(run_ids))
+            )
+        }
     items = []
     for group in groups:
         members = panelists.get(group.id, [])
@@ -231,6 +325,7 @@ async def panel_overview(
             latest_check = OverviewCheckOut(
                 check_run_id=run_id,
                 finished_at=finished_at,
+                result=await result_record(session, reports.get(run_id)),
                 sheets=[
                     OverviewSheetOut(
                         panelist_id=member.panelist_id,
@@ -244,6 +339,7 @@ async def panel_overview(
                 group_id=group.id,
                 group_name=group.name,
                 panelists=members,
+                chair_id=next((m.panelist_id for m in members if m.is_chair), None),
                 latest_check=latest_check,
             )
         )

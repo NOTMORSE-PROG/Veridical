@@ -15,6 +15,7 @@ from app.flags.schemas import BulkResolveFlagsIn, BulkResolveFlagsOut
 from app.flags.service import bulk_resolve_flags
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
+from app.panel.refusal import refuse_instructor_judgment
 from app.ratelimit import enforce_action_rate_limit
 from app.report.evidence_images import evidence_image_admission
 from app.report.evidence_service import (
@@ -290,6 +291,7 @@ async def judgment_history_route(
 @router.post(
     "/check-runs/{check_run_id}/criteria/{criterion_id}/judgment/revisions",
     response_model=JudgmentRevisionOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
 )
 async def judgment_revision_route(
     check_run_id: DbInt,
@@ -307,6 +309,7 @@ async def judgment_revision_route(
 @router.post(
     "/check-runs/{check_run_id}/criteria/{criterion_id}/judgment/records",
     response_model=JudgmentRecordOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
 )
 async def judgment_record_route(
     check_run_id: DbInt,
@@ -453,7 +456,11 @@ async def list_flags_route(
     return await list_flags_for_run(session, check_run_id, instructor.id)
 
 
-@router.post("/check-runs/{check_run_id}/flags/bulk-resolve", response_model=BulkResolveFlagsOut)
+@router.post(
+    "/check-runs/{check_run_id}/flags/bulk-resolve",
+    response_model=BulkResolveFlagsOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def bulk_resolve_flags_route(
     check_run_id: DbInt,
     body: BulkResolveFlagsIn,
@@ -576,6 +583,7 @@ async def get_manuscript_file_route(
 @router.post(
     "/check-runs/{check_run_id}/escalated/{check_result_id}/resolve",
     response_model=ResolveEscalationOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
 )
 async def resolve_escalation_route(
     check_run_id: DbInt,
@@ -598,7 +606,11 @@ async def resolve_escalation_route(
     return out
 
 
-@router.post("/check-runs/{check_run_id}/decision", response_model=ReportOut)
+@router.post(
+    "/check-runs/{check_run_id}/decision",
+    response_model=ReportOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def decide_report_route(
     check_run_id: DbInt,
     body: DecisionIn,
@@ -616,7 +628,11 @@ async def decide_report_route(
     return await attach_report_figures(session, report)
 
 
-@router.post("/check-runs/{check_run_id}/reopen", response_model=ReportOut)
+@router.post(
+    "/check-runs/{check_run_id}/reopen",
+    response_model=ReportOut,
+    dependencies=[Depends(refuse_instructor_judgment)],
+)
 async def reopen_report_route(
     check_run_id: DbInt,
     body: ReopenIn,

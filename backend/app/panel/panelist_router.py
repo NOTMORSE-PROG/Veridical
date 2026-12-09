@@ -12,7 +12,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_panelist
 from app.config import get_settings
 from app.db import DbInt, get_session
+from app.flags.schemas import (
+    AnnotateFlagIn,
+    BulkResolveFlagsIn,
+    ConfirmCitationSourceIn,
+    ConfirmFindingIn,
+    CorrectStatValuesIn,
+    OverrideFlagIn,
+)
 from app.models.instructor import Instructor
+from app.models.run import CheckRun
+from app.panel import findings
+from app.panel.chair import record_result, reopen_result, require_chair
+from app.panel.comparison import comparison_for_run
 from app.panel.home import panel_home
 from app.panel.review import (
     panelist_docx_image,
@@ -24,7 +36,10 @@ from app.panel.review import (
     panelist_viewer,
 )
 from app.panel.sheet_schemas import (
+    FindingHistoryOut,
+    PanelComparisonOut,
     PanelHomeOut,
+    PanelistFindingActionOut,
     PanelistReportOut,
     PanelSheetOut,
     SheetEntryIn,
@@ -33,7 +48,7 @@ from app.panel.sheet_schemas import (
 from app.panel.sheets import accept_all, open_sheet, set_entry, submit_sheet
 from app.ratelimit import enforce_action_rate_limit
 from app.report.evidence_service import EvidenceManifestOut, EvidencePageOut
-from app.report.schemas import DocumentParagraphsOut, ManuscriptViewerOut
+from app.report.schemas import DecisionIn, DocumentParagraphsOut, ManuscriptViewerOut, ReopenIn
 
 router = APIRouter(prefix="/panel", tags=["panel"])
 
@@ -187,3 +202,135 @@ async def panelist_docx_image_route(
         session, panelist.id, check_run_id, image_index, settings
     )
     return Response(content, media_type=content_type, headers=_PRIVATE_HEADERS)
+
+
+# ---- findings: the panel's shared state --------------------------------------
+
+
+@router.post(_RUN + "/findings/bulk-resolve", response_model=PanelistFindingActionOut)
+async def bulk_resolve_route(
+    check_run_id: DbInt,
+    body: BulkResolveFlagsIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.bulk_resolve(session, panelist.id, check_run_id, body)
+
+
+@router.get(_RUN + "/findings/{flag_id}/history", response_model=FindingHistoryOut)
+async def finding_history_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> FindingHistoryOut:
+    return await findings.history(session, panelist.id, check_run_id, flag_id)
+
+
+@router.post(_RUN + "/findings/{flag_id}/annotate", response_model=PanelistFindingActionOut)
+async def annotate_finding_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    body: AnnotateFlagIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.annotate(session, panelist.id, check_run_id, flag_id, body)
+
+
+@router.post(_RUN + "/findings/{flag_id}/override", response_model=PanelistFindingActionOut)
+async def dismiss_finding_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    body: OverrideFlagIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.dismiss(session, panelist.id, check_run_id, flag_id, body)
+
+
+@router.post(_RUN + "/findings/{flag_id}/confirm-finding", response_model=PanelistFindingActionOut)
+async def confirm_finding_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    body: ConfirmFindingIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.confirm(session, panelist.id, check_run_id, flag_id, body)
+
+
+@router.post(_RUN + "/findings/{flag_id}/confirm-source", response_model=PanelistFindingActionOut)
+async def confirm_source_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    body: ConfirmCitationSourceIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.confirm_source(session, panelist.id, check_run_id, flag_id, body)
+
+
+@router.post(_RUN + "/findings/{flag_id}/correct-values", response_model=PanelistFindingActionOut)
+async def correct_values_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    body: CorrectStatValuesIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.correct_values(session, panelist.id, check_run_id, flag_id, body)
+
+
+# ---- the chair: the group's result -------------------------------------------
+
+
+@router.get(_RUN + "/panel", response_model=PanelComparisonOut)
+async def chair_comparison_route(
+    check_run_id: DbInt,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelComparisonOut:
+    """The panel's submitted sheets side by side, for the chair only. Another
+    panelist's draft is never part of it."""
+    await require_chair(session, panelist.id, check_run_id)
+    run = await session.get(CheckRun, check_run_id)
+    out = await comparison_for_run(session, run, get_settings(), viewer_id=panelist.id)
+    await session.commit()
+    return out
+
+
+@router.post(_RUN + "/decision", response_model=PanelistReportOut)
+async def record_result_route(
+    check_run_id: DbInt,
+    body: DecisionIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistReportOut:
+    await record_result(
+        session,
+        panelist.id,
+        check_run_id,
+        body.decision,
+        body.note,
+        body.expected_revision,
+        get_settings(),
+    )
+    report = await panelist_report(session, panelist.id, check_run_id)
+    await session.commit()
+    return report
+
+
+@router.post(_RUN + "/reopen", response_model=PanelistReportOut)
+async def reopen_result_route(
+    check_run_id: DbInt,
+    body: ReopenIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistReportOut:
+    await reopen_result(
+        session, panelist.id, check_run_id, body.reason, body.expected_revision, get_settings()
+    )
+    report = await panelist_report(session, panelist.id, check_run_id)
+    await session.commit()
+    return report
