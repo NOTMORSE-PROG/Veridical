@@ -72,12 +72,10 @@ describe("New check: several rubrics", () => {
     renderWithProviders(<NewCheckModal onClose={() => {}} />);
     await chooseBoth();
     expect(await screen.findByText("Student outcome rubrics")).toBeVisible();
-    expect(screen.getByText("Pass mark: 75 out of 100")).toBeVisible();
-    expect(screen.getByText("Pass mark: 80 out of 100, the default")).toBeVisible();
-    // Each card splits its criteria into paper and presentation, in words beside the bar.
-    const splits = screen.getAllByRole("group", { name: "Criteria by scope" });
-    expect(splits).toHaveLength(2);
-    for (const split of splits) expect(split).toHaveTextContent(/1 paper.*1 presentation/);
+    expect(screen.getByText("Pass mark 75")).toBeVisible();
+    expect(screen.getByText("Pass mark 80")).toBeVisible();
+    // The track, the split and the full points reading are on the rubric itself, not in the picker.
+    expect(screen.queryAllByRole("group", { name: "Criteria by scope" })).toHaveLength(0);
     const order = await screen.findByRole("region", { name: "Report order and roles" });
     await waitFor(() => expect(within(order).getAllByRole("radio", { name: "Reported only" })[1]).toBeChecked());
     expect(within(order).getAllByRole("radio", { name: "Counts toward readiness" })[0]).toBeChecked();

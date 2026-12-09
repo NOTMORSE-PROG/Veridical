@@ -5245,9 +5245,10 @@
     position: relative;
     isolation: isolate;
     box-sizing: border-box;
-    block-size: var(--signal-library-card-height);
+    /* A floor, not a fixed height: a long title, several authors or a larger
+       text size make the card taller instead of cutting its content off. */
+    min-block-size: var(--signal-library-card-height);
     min-width: 0;
-    overflow: hidden;
     border: var(--signal-border-hairline) solid var(--color-signal-border);
     border-radius: var(--signal-radius-panel);
     background: var(--color-signal-surface);
@@ -5264,11 +5265,13 @@
     block-size: 100%;
     min-width: 0;
     min-height: 0;
-    padding: var(--signal-space-4);
+    padding: var(--signal-rhythm-card-padding);
+    gap: var(--signal-rhythm-card-stack);
   }
 
   .signal-library-card__context-row {
     display: flex;
+    flex-wrap: wrap;
     flex-shrink: 0;
     align-items: baseline;
     justify-content: space-between;
@@ -6577,6 +6580,16 @@
   }
   .signal-stored-files .signal-stored-file__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--signal-rhythm-control); }
   .signal-stored-files .signal-stored-file__note { grid-column: 1 / -1; margin: 0; }
+  .signal-stored-file__notes {
+    grid-column: 1 / -1;
+    flex-basis: 100%;
+    display: grid;
+    gap: var(--signal-rhythm-attached);
+    border-radius: var(--signal-radius-compact);
+    padding: var(--signal-rhythm-control);
+    background: var(--color-signal-surface-muted);
+  }
+  .signal-stored-file__notes:empty { display: none; }
 
   .signal-report-summary-row #review-criteria > .signal-review-section__heading { padding: var(--signal-space-6); }
 

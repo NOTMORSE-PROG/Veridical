@@ -596,7 +596,7 @@ function QuotaSection() {
 
   return (
     <SectionCard headingId="quota-heading" title="Local AI budget">
-      <div className="signal-settings-budget-copy signal-attached-flow">
+      <div className="signal-settings-budget-copy signal-copy-flow">
         {quota.mode === "live" && (
           <StatusChip tone={quota.key_source === "own" ? "success" : "neutral"}>
             {quota.key_source === "own" ? "Quota record: personal key" : "Quota record: shared key"}

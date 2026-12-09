@@ -26,6 +26,7 @@ import {
   useLibraryPending,
 } from "./useLibrary";
 import { PageHeader } from "../ui/PageHeader";
+import { ProgramChips } from "../ui/ProgramChips";
 
 type ComparisonAvailabilityStatus = "checking" | "available" | "unavailable" | "error";
 
@@ -275,7 +276,7 @@ function LibraryCard({
           </div>
           <dl className="signal-library-card__metadata">
             {showTeam && <div><dt>Team</dt><dd>{team || "Not recorded"}</dd></div>}
-            <div><dt>Program</dt><dd>{item.program?.trim() || "Not recorded"}</dd></div>
+            <div><dt>Program</dt><dd>{item.program?.trim() ? <ProgramChips program={item.program.trim()} /> : "Not recorded"}</dd></div>
             <div><dt>School year</dt><dd>{item.school_year?.trim() || "Not recorded"}</dd></div>
             {showFile && <div><dt>File</dt><dd>{file || "Not recorded"}</dd></div>}
           </dl>

@@ -10,9 +10,8 @@ import type { Rubric, RubricKind, RubricListItem, RubricRole } from "../api/type
 import { Alert } from "../ui/Alert";
 import { Dialog } from "../ui/Dialog";
 import { Disclosure } from "../ui/Disclosure";
-import { IconChip, PassMarkTrack, SegmentToggle, SetupIcon, SplitBar } from "../ui/SetupVisuals";
+import { IconChip, SegmentToggle, SetupIcon } from "../ui/SetupVisuals";
 import { KindChip, NO_LEVELS_CHIP } from "../rubric/RubricVisuals";
-import { criteriaSplitParts } from "../rubric/rubricScale";
 import { formatManuscriptOption, manuscriptIdentity } from "../domain/manuscriptLabel";
 import { isRubricEligibleForProgram } from "../domain/rubricEligibility";
 import { useRubricDetails, useRubricFamilies } from "../rubric/useRubric";
@@ -24,7 +23,7 @@ import { SelectionEstimate } from "./SelectionEstimate";
 import {
   effectiveRoles, estimateBlocksStart, estimateState, moveRubric, noRubricCounts, requestsWord, toggleRubric,
 } from "./rubricSelection";
-import { isRubricDetail, passMarkLabel } from "../rubric/rubricFacts";
+import { isRubricDetail, passMarkShort } from "../rubric/rubricFacts";
 import { hasLevelledPaperCriterion } from "../rubric/levelRules";
 import { NO_LEVELS_WARNING } from "../rubric/rubricCopy";
 import { SignalIcon } from "../ui/icons";
@@ -438,10 +437,8 @@ export function NewCheckModal({
                                         <IconChip icon="warning" tone="warning" label="No levels yet, so this rubric shows no points or pass mark">{NO_LEVELS_CHIP}</IconChip>
                                       )}
                                     </span>
-                                    {detail.effective_pass_mark !== undefined
-                                      ? <PassMarkTrack size="sm" passMark={detail.effective_pass_mark} text={passMarkLabel(detail)} />
-                                      : <span>{passMarkLabel(detail)}</span>}
-                                    <SplitBar parts={criteriaSplitParts(detail.criteria)} label="Criteria by scope" />
+                                    {/* The pass mark in full, the scale and the paper/presentation split are on the rubric itself, behind "View criteria". */}
+                                    <span className="signal-vis-plain">{passMarkShort(detail)}</span>
                                   </span>
                                 )}
                                 {failed && <span className="signal-text-help">Kind and pass mark could not be loaded.</span>}

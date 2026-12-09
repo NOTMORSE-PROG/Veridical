@@ -31,7 +31,7 @@ import {
 import { Disclosure } from "../ui/Disclosure";
 import { Panel } from "../ui/Panel";
 import { IconChip, SetupIcon } from "../ui/SetupVisuals";
-import { StatusChip } from "../ui/StatusChip";
+import { ProgramChips } from "../ui/ProgramChips";
 import { RubricIdentityForm } from "./RubricIdentityForm";
 import { KIND_LABEL, criteriaCountText, isRubricDetail, kindLabel, passMarkLabel, passMarkShort } from "./rubricFacts";
 import { KindChip, RubricSummaryTiles, VersionStateChip, type VersionStateWord } from "./RubricVisuals";
@@ -137,7 +137,7 @@ function RubricList({ families, selectedId, details }: {
                 <span className="signal-vis-chips">
                   {detail && <KindChip kind={detail.kind} />}
                   <VersionStateChip state={family.is_active ? "Active" : "Draft"} />
-                  {family.program && <StatusChip tone="neutral" title={`Program: ${family.program}`}>{family.program}</StatusChip>}
+                  <ProgramChips program={family.program} />
                 </span>
                 <span className="signal-vis-inline signal-vis-plain">
                   <span>{detail ? passMarkShort(detail) : "Pass mark loading"}</span>

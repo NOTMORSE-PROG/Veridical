@@ -2,8 +2,9 @@
 // holds and how many criteria are tagged with them, so a set is recognised
 // at a glance instead of by its name in a list. The selected card is the
 // one whose outcomes the table below edits. A card holds three things: the
-// name, the codes and one count.
+// name, the codes and the program and count chips.
 import type { StudentOutcomeSetSummary } from "../api/types";
+import { ProgramChips } from "../ui/ProgramChips";
 import { IconChip } from "../ui/SetupVisuals";
 import { shownCodes, taggedCriteriaLabel } from "./outcomeLabel";
 import { useOutcomeSet } from "./useOutcomes";
@@ -25,8 +26,9 @@ function SetCard({ set, current, onSelect }: { set: StudentOutcomeSetSummary; cu
                   {codes.more > 0 && <span className="signal-vis-plain">and {codes.more} more</span>}
                 </span>
               )}
-        {/* The program is shown with the opened set; a card keeps its name, its codes and one count. */}
+        {/* A card keeps its name, its codes, and chips for the program and the one count. */}
         <span className="signal-vis-chips">
+          <ProgramChips program={set.program} empty="Program not set" />
           <IconChip icon="tag">{taggedCriteriaLabel(set.tagged_criteria_count)}</IconChip>
         </span>
       </button>

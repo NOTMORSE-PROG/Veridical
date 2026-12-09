@@ -265,10 +265,14 @@ function WorkQueueRecord({
           <div><dt>Program</dt><dd>{row.program ?? "Not set"}</dd></div>
           <div><dt>Uploaded</dt><dd>{formatActivity(row.created_at)}</dd></div>
         </dl>
+        {/* Quiet text, not chips: the row's chips are its state, and the rubric is a fact about the finished check. */}
         {rubricNames.length > 0 && (
-          <ul className="signal-vis-chips signal-vis-list" aria-label={rubricNames.length === 1 ? "Rubric of the finished check" : "Rubrics of the finished check"}>
-            {rubricNames.map((name) => <li key={name}><IconChip icon="rubric">{name}</IconChip></li>)}
-          </ul>
+          <div className="signal-vis-record__rubrics signal-vis-plain">
+            <span>{rubricNames.length === 1 ? "Rubric:" : "Rubrics:"}</span>
+            <ul className="signal-vis-list" aria-label={rubricNames.length === 1 ? "Rubric of the finished check" : "Rubrics of the finished check"}>
+              {rubricNames.map((name) => <li key={name}>{name}</li>)}
+            </ul>
+          </div>
         )}
       </div>
       <div className="signal-record__state">

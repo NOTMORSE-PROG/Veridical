@@ -383,6 +383,29 @@
     gap: var(--signal-space-2);
   }
 
+  /* Program and upload date share one line instead of two stacked ones. */
+  .signal-vis-record .signal-record__identity dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-4);
+    margin: 0;
+  }
+
+  /* The applied rubrics as a wrapping line of names; each name stays whole. */
+  .signal-vis-record__rubrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-2);
+    min-inline-size: 0;
+  }
+
+  .signal-vis-record__rubrics ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-1) var(--signal-space-3);
+    min-inline-size: 0;
+  }
+
   .signal-vis-record .signal-process-stepper--compact {
     inline-size: 100%;
   }

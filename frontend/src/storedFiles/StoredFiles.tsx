@@ -110,22 +110,25 @@ function StoredFileRow({ item, onDelete }: { item: StoredFileOut; onDelete: () =
       <div className="signal-visually-hidden" role="status" aria-live="polite" aria-busy={availability.isPending}>
         {recorded && !availability.isIdle && `${fileName(item)}: ${fileState}.`}
       </div>
-      {item.dismissed_at && (
-        <p className="signal-stored-file__note">
-          Removed from Manuscripts on {formatDate(item.dismissed_at)}. VERIDICAL kept the record.
-        </p>
-      )}
-      {item.in_library && (
-        <p className="signal-stored-file__note">
-          Also in the Library, because it was added before the Library became a separate collection.
-        </p>
-      )}
-      {item.has_stored_file && running && (
-        <p className="signal-stored-file__note">A preparation or check is running. You can delete the stored file when it stops.</p>
-      )}
-      {recorded && (item.ingest_status === "pending" || item.ingest_status === "processing") && (
-        <p className="signal-stored-file__note">Preparation is in progress. File status may change.</p>
-      )}
+      {/* The notes about this file share one block, so a row never stacks several separate notices. */}
+      <div className="signal-stored-file__notes">
+        {item.dismissed_at && (
+          <p className="signal-stored-file__note">
+            Removed from Manuscripts on {formatDate(item.dismissed_at)}. VERIDICAL kept the record.
+          </p>
+        )}
+        {item.in_library && (
+          <p className="signal-stored-file__note">
+            Also in the Library, because it was added before the Library became a separate collection.
+          </p>
+        )}
+        {item.has_stored_file && running && (
+          <p className="signal-stored-file__note">A preparation or check is running. You can delete the stored file when it stops.</p>
+        )}
+        {recorded && (item.ingest_status === "pending" || item.ingest_status === "processing") && (
+          <p className="signal-stored-file__note">Preparation is in progress. File status may change.</p>
+        )}
+      </div>
       {(item.latest_check_run_id !== null || item.latest_done_check_run_id !== null || recorded) && (
         <div className="signal-stored-file__actions">
           {item.latest_done_check_run_id !== null && (
