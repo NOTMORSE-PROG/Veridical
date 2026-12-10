@@ -11,8 +11,11 @@ from app.report.schemas import ResultRecordOut
 
 
 async def result_record(
-    session: AsyncSession, report: ReadinessReport | None
+    session: AsyncSession, report: ReadinessReport | None, *, for_panelist: bool = False
 ) -> ResultRecordOut | None:
+    """With `for_panelist`, an instructor's earlier decision shows who, what
+    and when but not the note the instructor wrote: that was never written for
+    the panel to read."""
     if report is None or report.decision is None:
         return None
     account = (
@@ -25,7 +28,7 @@ async def result_record(
         role = "panel_chair" if account.role == AccountRole.panelist else "instructor"
     return ResultRecordOut(
         decision=report.decision.value,
-        note=report.decision_note,
+        note=None if for_panelist and role == "instructor" else report.decision_note,
         recorded_by_name=account.display_name if account is not None else None,
         recorded_by_role=role,
         recorded_at=report.decided_at,

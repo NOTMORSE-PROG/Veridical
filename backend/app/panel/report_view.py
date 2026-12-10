@@ -17,6 +17,14 @@ from app.panel.sheet_schemas import (
 from app.report.schemas import FlagSummaryOut, PublicCriterionResultOut, PublicReportOut
 
 
+def _for_panelist(record):
+    """An instructor's earlier decision shows who, what and when, not the
+    note the instructor wrote."""
+    if record is not None and record.recorded_by_role == "instructor":
+        return record.model_copy(update={"note": None})
+    return record
+
+
 def _row(row: PublicCriterionResultOut, submitted: bool) -> PanelistCriterionOut:
     recorded = {}
     if submitted:
@@ -92,7 +100,7 @@ def panelist_report_view(public: PublicReportOut, submitted: bool) -> PanelistRe
             "status": public.status,
             "reason": public.reason,
             "unresolved_high_flag_count": public.unresolved_high_flag_count,
-            "result": public.result_record,
+            "result": _for_panelist(public.result_record),
             "panel_assigned": public.panel_assigned,
             "panel_submitted": public.panel_submitted,
             "system_reading_note": public.system_reading_note,

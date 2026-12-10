@@ -23,7 +23,7 @@ from app.flags.schemas import (
 from app.models.instructor import Instructor
 from app.models.run import CheckRun
 from app.panel import findings
-from app.panel.chair import record_result, reopen_result, require_chair
+from app.panel.chair import record_result, reopen_result, require_chair_to_compare
 from app.panel.comparison import comparison_for_run
 from app.panel.home import panel_home
 from app.panel.review import (
@@ -293,7 +293,7 @@ async def chair_comparison_route(
 ) -> PanelComparisonOut:
     """The panel's submitted sheets side by side, for the chair only. Another
     panelist's draft is never part of it."""
-    await require_chair(session, panelist.id, check_run_id)
+    await require_chair_to_compare(session, panelist.id, check_run_id)
     run = await session.get(CheckRun, check_run_id)
     out = await comparison_for_run(session, run, get_settings(), viewer_id=panelist.id)
     await session.commit()

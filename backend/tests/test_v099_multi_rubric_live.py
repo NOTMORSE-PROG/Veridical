@@ -636,7 +636,7 @@ async def test_automatic_levels_alone_give_suggested_points_and_no_pass_mark_res
         assert sections[0].rating_basis_label.startswith("Waiting for the panel")
 
 
-async def test_recording_the_decision_does_not_turn_the_points_into_a_pass_mark_result(
+async def test_an_instructors_earlier_decision_keeps_its_recorded_pass_mark_result(
     session_factory,
 ):
     async with session_factory() as session:
@@ -645,11 +645,15 @@ async def test_recording_the_decision_does_not_turn_the_points_into_a_pass_mark_
 
         sections = (await get_report(session, run.id, instructor.id)).rubric_sections
 
-        # The recorded decision is the chair's call on the readiness band; the
-        # rubric's pass mark is judged on the panel's mean alone.
-        assert [s.rating_basis for s in sections] == ["waiting", "waiting"]
-        assert sections[0].pass_mark == 80.0 and sections[0].meets_pass_mark is None
-        assert sections[1].pass_mark == 80.0 and sections[1].meets_pass_mark is None
+        # Decided by the instructor before panels, with no sheet submitted:
+        # the check keeps reading as that recorded result, and says so.
+        assert [s.rating_basis for s in sections] == ["recorded", "recorded"]
+        assert (
+            sections[0].rating_basis_label == "Recorded by the instructor before panels were used"
+        )
+        assert sections[0].pass_mark == 80.0 and sections[0].meets_pass_mark is True
+        assert sections[1].pass_mark == 80.0 and sections[1].meets_pass_mark is False
+        assert [s.provisional_meets_pass_mark for s in sections] == [None, None]
 
 
 async def test_a_rubrics_own_pass_mark_replaces_the_configured_default(session_factory):
@@ -660,7 +664,7 @@ async def test_a_rubrics_own_pass_mark_replaces_the_configured_default(session_f
         section = (await get_report(session, run.id, instructor.id)).rubric_sections[0]
 
         assert section.pass_mark == 90.0
-        assert section.meets_pass_mark is None
+        assert section.meets_pass_mark is False
 
 
 async def test_report_reports_presentation_points_as_pending_not_as_unassessed(session_factory):
@@ -830,8 +834,8 @@ async def test_public_share_payload_carries_the_rubric_sections(session_factory)
         # Sections are keyed by position; the internal rubric id stays private.
         assert not hasattr(sections[0], "rubric_id")
         assert (sections[0].achieved_points, sections[0].max_points) == (7.0, 8.0)
-        assert sections[0].rating_basis == "waiting"
-        assert sections[0].meets_pass_mark is None
+        assert sections[0].rating_basis == "recorded"
+        assert sections[0].meets_pass_mark is True
         assert sections[0].pending_presentation_points == 4.0
         assert [row.text for row in sections[1].criteria] == ["Outcome 0"]
         # Public rows only: the instructor's private resolution is not a field.
@@ -853,11 +857,17 @@ async def test_pdf_export_prints_each_rubrics_points_and_pass_mark(session_facto
 
         printed = _pdf_text(build_report_pdf(data))
 
-        assert "Waiting for the panel" in printed
+        assert "Recorded by the instructor before panels were used." in printed
         assert "Rubric formula detail, Paper rubric: 7/8 points = 87.5%" in printed
         assert "Rubric formula detail, Outcomes rubric: 2/4 points = 50.0%" in printed
-        assert "No result is stated until a panel member submits a score sheet." in printed
-        assert "The recorded rating reaches it" not in printed
+        assert (
+            "Pass mark for this rubric: 80 out of 100 (6.4 of 8 points). "
+            "The recorded rating reaches it."
+        ) in printed
+        assert (
+            "Pass mark for this rubric: 80 out of 100 (3.2 of 4 points). "
+            "The recorded rating is below it."
+        ) in printed
         assert "4 points are still pending and are not part of this rating." in printed
         assert "Rubric: Outcomes rubric" in printed
 
@@ -1200,6 +1210,7 @@ async def test_changing_the_default_or_the_rubric_later_does_not_rewrite_an_old_
         sections = (await get_report(session, run.id, instructor.id)).rubric_sections
 
         assert [s.pass_mark for s in sections] == [80.0, 80.0]
+        assert sections[0].meets_pass_mark is True
 
 
 async def test_a_pass_mark_with_more_than_two_decimal_places_is_refused_not_rounded(

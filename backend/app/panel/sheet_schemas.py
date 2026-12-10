@@ -322,6 +322,8 @@ class ComparisonSectionOut(BaseModel):
     panel_mean_total: float | None
     # Null unless everyone on the panel has submitted.
     meets_pass_mark_by_panel_mean: bool | None
+    # The report's own met / below / waiting for this rubric.
+    panel_state: Literal["met", "below", "waiting"] = "waiting"
 
 
 class PanelComparisonOut(BaseModel):

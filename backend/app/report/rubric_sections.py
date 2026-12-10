@@ -186,8 +186,12 @@ def build_rubric_sections(
             else:
                 provisional = reached
             label = copy[f"basis_{basis}"]
+            if panel is not None and panel.legacy_recorded and basis == "recorded":
+                label = copy["basis_recorded_before_panels"]
         panel_fields: dict[str, Any] = {}
-        if panel is not None:
+        # A decision an instructor recorded before panels, with no sheet
+        # submitted since, keeps reading as that recorded result.
+        if panel is not None and not panel.legacy_recorded:
             points = rubric_panel_points(rubric, panel, pass_mark)
             # The system's reading of the points never states a result: only
             # the panel's mean does, and only once a sheet is in.

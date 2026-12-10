@@ -1080,8 +1080,10 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
     assert totals[ids["p2"]]["total_points"] == 7.0
     assert totals[ids["p3"]]["meets_pass_mark"] is None and not totals[ids["p3"]]["complete"]
     assert paper["panel_mean_total"] == 7.5
-    # P3 has not submitted, so no panel result is stated.
-    assert paper["meets_pass_mark_by_panel_mean"] is None
+    # The comparison states what the report states: the mean of the sheets in
+    # (7.5 of 12 is below 80), once one sheet is in.
+    assert paper["meets_pass_mark_by_panel_mean"] is False
+    assert paper["panel_state"] == "below"
 
     # Outcomes rubric: P1 2 + 4 = 6, P2 2 + 3 = 5 of 8, pass mark 75.
     out_totals = {t["panelist_id"]: t for t in outcomes["totals"]}
@@ -1103,7 +1105,7 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
                 "panel_mean_points": 7.5,
                 "max_points": 12.0,
                 "pass_mark": 80.0,
-                "meets_pass_mark_by_panel_mean": None,
+                "meets_pass_mark_by_panel_mean": False,
             },
             {
                 "position": 1,
@@ -1112,7 +1114,7 @@ def test_comparison_counts_submitted_sheets_of_the_panel_only(world):
                 "panel_mean_points": 5.5,
                 "max_points": 8.0,
                 "pass_mark": 75.0,
-                "meets_pass_mark_by_panel_mean": None,
+                "meets_pass_mark_by_panel_mean": False,
             },
         ],
     }

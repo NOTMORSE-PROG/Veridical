@@ -252,6 +252,9 @@ async def create_comment(
     *,
     reach: PanelistReach = no_panelist_reach,
 ) -> CommentOut:
+    # Comments stay open after the panel chair records a result: they are
+    # discussion about the manuscript, not a judgment the result rests on, so
+    # the freeze on sheets and findings deliberately does not cover them.
     access = await _require_access(session, account, check_run_id, reach)
     if not access.can_write:
         raise NotFoundError(f"No check run with id {check_run_id}.")

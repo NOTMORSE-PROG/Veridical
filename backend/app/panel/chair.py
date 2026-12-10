@@ -20,6 +20,7 @@ from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet
 from app.models.run import CheckRun, ReadinessReport
+from app.panel.basis import snapshot_for_run
 from app.panel.comparison import load_panel_state
 from app.panel.reach import resolve_assigned_run
 from app.panel.sheet_schemas import PanelChairOut
@@ -85,14 +86,35 @@ async def require_chair(session: AsyncSession, panelist_id: int, check_run_id: i
     return owner_id
 
 
-async def _missing_sheets(
+async def require_chair_to_compare(
+    session: AsyncSession, panelist_id: int, check_run_id: int
+) -> int:
+    """The chair may read the others' submitted sheets only after their own
+    is submitted: the same withholding every panelist has."""
+    owner_id = await require_chair(session, panelist_id, check_run_id)
+    own_submitted = await session.scalar(
+        select(PanelSheet.id).where(
+            PanelSheet.check_run_id == check_run_id,
+            PanelSheet.panelist_id == panelist_id,
+            PanelSheet.status == PanelSheetStatus.submitted,
+        )
+    )
+    if own_submitted is None:
+        raise PanelChairSheetRequiredError(panel_wording()["chair_comparison_withheld"])
+    return owner_id
+
+
+async def _panel_names(
     session: AsyncSession, check_run_id: int, settings: Settings
-) -> list[str]:
-    """Names of the people on the panel now whose sheet is not submitted."""
+) -> tuple[list[str], list[str]]:
+    """Names of the people on the panel now whose sheet is not submitted, and
+    of those whose sheet is."""
     run = await session.get(CheckRun, check_run_id)
     manuscript = await session.get(Manuscript, run.manuscript_id)
     state = await load_panel_state(session, run, manuscript, settings)
-    return [seat.display_name for seat in state.seats if seat.on_panel and not seat.counted]
+    missing = [seat.display_name for seat in state.seats if seat.on_panel and not seat.counted]
+    submitted = [seat.display_name for seat in state.seats if seat.counted]
+    return missing, submitted
 
 
 async def record_result(
@@ -105,27 +127,45 @@ async def record_result(
     settings: Settings,
 ) -> ReportOut:
     """The chair records the group's result for the check. Their own sheet
-    must be submitted first; sheets still missing are named in the record.
-    The system's open criteria do not hold it back: the panel's sheets do the
-    judging now, and the system's reading is only a suggestion."""
+    must be submitted first; sheets still missing are named in the record,
+    and the panel's points are written down with it. The system's open
+    criteria do not hold it back: the panel's sheets do the judging now, and
+    the system's reading is only a suggestion.
+
+    The own-sheet check, the missing names and the points all happen once the
+    report is locked and the check's sheets are locked, so nothing they read
+    can change before the result is written."""
     owner_id = await require_chair(session, chair_id, check_run_id)
-    submitted = await session.scalar(
-        select(PanelSheet.id).where(
-            PanelSheet.check_run_id == check_run_id,
-            PanelSheet.panelist_id == chair_id,
-            PanelSheet.status == PanelSheetStatus.submitted,
-        )
-    )
-    if submitted is None:
-        raise PanelChairSheetRequiredError(panel_wording()["chair_sheet_required"])
     report = await session.scalar(
         select(ReadinessReport).where(ReadinessReport.check_run_id == check_run_id)
     )
     if report is not None and report.decision is not None:
         raise PanelResultRecordedError(panel_wording()["result_recorded"])
-    missing = await _missing_sheets(session, check_run_id, settings)
-    # Reading the panel opened a transaction; the write below starts its own.
+    # Reading opened a transaction; the write below starts its own.
     await session.rollback()
+
+    async def inside_lock(locked: AsyncSession) -> tuple[list[str], dict]:
+        # Still the chair, now that nothing else can move the panel.
+        await require_chair(locked, chair_id, check_run_id)
+        sheets = (
+            await locked.scalars(
+                select(PanelSheet)
+                .where(PanelSheet.check_run_id == check_run_id)
+                .order_by(PanelSheet.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        own_submitted = any(
+            sheet.panelist_id == chair_id and sheet.status == PanelSheetStatus.submitted
+            for sheet in sheets
+        )
+        if not own_submitted:
+            raise PanelChairSheetRequiredError(panel_wording()["chair_sheet_required"])
+        missing, submitted_by = await _panel_names(locked, check_run_id, settings)
+        run = await locked.get(CheckRun, check_run_id)
+        return missing, await snapshot_for_run(locked, run, submitted_by)
+
     return await decide_report(
         session,
         check_run_id,
@@ -137,7 +177,7 @@ async def record_result(
         actor_id=chair_id,
         actor_role="panel_chair",
         panel_chair=True,
-        missing_sheets=missing,
+        inside_lock=inside_lock,
     )
 
 

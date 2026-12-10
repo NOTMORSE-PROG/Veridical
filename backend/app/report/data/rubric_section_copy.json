@@ -27,6 +27,7 @@
   "readiness_proposed_one": "No criterion is confirmed yet. The system proposed a grade for {n_proposed} of the {n_total} criteria; confirm it to see recorded points.",
   "readiness_proposed_many": "No criterion is confirmed yet. The system proposed grades for {n_proposed} of the {n_total} criteria; confirm them to see recorded points.",
   "basis_panel": "Panel points: the mean of {sheets} submitted score sheets of {assigned} on the panel",
+  "basis_recorded_before_panels": "Recorded by the instructor before panels were used",
   "basis_waiting": "Waiting for the panel: no score sheet has been submitted yet",
   "panel_points_line": "Panel mean: {mean} of {possible} points.",
   "pass_mark_panel_met": "Pass mark for this rubric: {pass_mark} out of 100{points}. The panel's mean reaches it.",

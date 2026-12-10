@@ -14,6 +14,7 @@ for the panel" (`not_stated`), never "met": the system's own suggested points
 state no result.
 """
 
+from collections import defaultdict
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -27,16 +28,34 @@ from app.dashboard.service import program_condition
 from app.models.enums import CheckRunStatus
 from app.models.manuscript import Manuscript
 from app.models.rubric import Rubric
-from app.models.run import CheckRun, CheckRunRubric
+from app.models.run import CheckResult, CheckRun, CheckRunRubric
 from app.panel.basis import PanelBasis, panel_basis_for_runs, rubric_panel_points
-from app.pipeline.applied_rubrics import effective_pass_mark
+from app.pipeline.applied_rubrics import effective_pass_mark, paper_criteria
+from app.report.rating import compute_levelled_rating
+from app.report.rubric_sections import reaches_pass_mark
 
 PassState = Literal["met", "not_met", "not_stated", "no_points_scale"]
 
 
-def pass_state(rubric: Rubric, panel: PanelBasis, pass_mark: Decimal) -> PassState:
+def pass_state(
+    rubric: Rubric,
+    panel: PanelBasis,
+    pass_mark: Decimal,
+    results_by_criterion_id: dict[int, Any] | None = None,
+) -> PassState:
     """One check's result on one rubric, as its report section states it:
-    the panel's mean points against the pass mark, or waiting for the panel."""
+    the panel's mean points against the pass mark, or waiting for the panel.
+    A check an instructor decided before panels (`legacy_recorded`) keeps the
+    result of that recorded decision."""
+    if panel.legacy_recorded:
+        paper = paper_criteria(rubric)
+        results = results_by_criterion_id or {}
+        if compute_levelled_rating(paper, results) is None:
+            return "no_points_scale"
+        reached = reaches_pass_mark(paper, results, pass_mark)
+        if reached is None:
+            return "not_stated"
+        return "met" if reached else "not_met"
     points = rubric_panel_points(rubric, panel, pass_mark)
     if not points.has_scale:
         return "no_points_scale"
@@ -114,6 +133,15 @@ async def get_rubric_pass_overview(
         }
     counted_runs = [run_id for run_id, ids in applied.items() if any(i in rubrics for i in ids)]
     panels = await panel_basis_for_runs(session, counted_runs)
+    legacy_runs = [run_id for run_id in counted_runs if panels[run_id].legacy_recorded]
+    results: dict[int, dict[int, Any]] = defaultdict(dict)
+    if legacy_runs:
+        for result in await session.scalars(
+            select(CheckResult).where(
+                CheckResult.check_run_id.in_(legacy_runs), CheckResult.criterion_id.is_not(None)
+            )
+        ):
+            results[result.check_run_id][result.criterion_id] = result
 
     tallies: dict[Any, dict[PassState, int]] = {
         family: dict.fromkeys(("met", "not_met", "not_stated", "no_points_scale"), 0)
@@ -127,7 +155,7 @@ async def get_rubric_pass_overview(
             mark = recorded_mark
             if mark is None:
                 mark = effective_pass_mark(rubric, settings)
-            state = pass_state(rubric, panels[run_id], Decimal(str(mark)))
+            state = pass_state(rubric, panels[run_id], Decimal(str(mark)), results[run_id])
             tallies[rubric.rubric_family_id][state] += 1
 
     return RubricPassOverview(

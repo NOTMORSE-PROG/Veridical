@@ -105,6 +105,7 @@ async def annotate(
         actor_id=panelist_id,
         actor_role=ROLE,
         check_run_id=check_run_id,
+        require_open_result=True,
     )
     return await _answer(session, panelist_id, check_run_id, [flag_id])
 

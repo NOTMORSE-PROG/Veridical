@@ -714,6 +714,9 @@ class ReportOut(BaseModel):
     # the sheets still missing then. `decision`, `decided_at` and
     # `decision_note` above stay as they were; this adds the person.
     result_record: ResultRecordOut | None = None
+    # Whether the group's panel has a chair, for the instructor's own screen
+    # and the PDF: no chair means no one can record the result yet.
+    panel_chair_named: bool = False
     # The panel as it stands for this check: members on the panel now, and
     # how many of them have submitted a sheet.
     panel_assigned: int = 0

@@ -241,5 +241,10 @@ class ReadinessReport(Base, PkCreatedMixin):
     # afterwards, the record of what it rested on cannot. NULL on decisions
     # recorded before the panel did this, and cleared with the decision.
     decision_missing_sheets: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    # The panel's points per rubric, fixed when the chair recorded the result
+    # (see app/panel/basis.py). While a result stands the report, the share
+    # link, the PDF and the Overview read this and not the live panel. NULL
+    # while no result is recorded, and on decisions made before panels.
+    decision_panel_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
     check_run: Mapped["CheckRun"] = relationship(back_populates="report")

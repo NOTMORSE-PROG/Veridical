@@ -1331,6 +1331,16 @@ def _recorded_line(report) -> str:
     return copy["recorded_by_instructor"].format(when=when)
 
 
+def _no_result_line(report) -> str:
+    """Why no result stands yet: no panel, no chair, or the chair not done."""
+    copy = rubric_section_copy()
+    if not getattr(report, "panel_assigned", 0):
+        return copy["result_no_panel"]
+    if not getattr(report, "panel_chair_named", False):
+        return copy["result_no_chair"]
+    return copy["result_waiting"]
+
+
 def _missing_sheets_line(report) -> str | None:
     record = getattr(report, "result_record", None)
     if record is None or not record.missing_sheets:
@@ -1720,6 +1730,7 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
         )
     else:
         flow.append(Paragraph("Not recorded", styles["body"]))
+        flow.append(Paragraph(escape(_no_result_line(report)), styles["caption"]))
     flow.append(Spacer(1, 6))
     unconfirmed = sum(
         row.rule_scope_unconfirmed

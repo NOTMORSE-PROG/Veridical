@@ -7,8 +7,10 @@ Needs a live Postgres (same convention as test_panel_sheets_live.py).
 
 # Fixtures are imported from the panel sheet tests so both share one world.
 # ruff: noqa: F811
+import asyncio
 import json
 import os
+import threading
 
 import pytest
 
@@ -19,6 +21,7 @@ from tests.test_panel_sheets_live import (  # noqa: F401  (fixtures and helpers)
     _assign,
     _fill_and_submit,
     _instructor_pdf_text,
+    _post,
     _put,
     _run_sql,
     _sheet,
@@ -793,10 +796,385 @@ def test_dashboard_counts_panel_progress_and_keeps_its_old_counts(world):
     assert sum(stats["panel_progress"].values()) == stats["manuscripts_checked"]
 
 
+# ---- a recorded result rests on a fixed basis ---------------------------------
+
+OTHER_LEVELS = {"escalated": "Exemplary", "talk": "Proficient", "talk2": "Exemplary"}
+
+
+def _paper(client, ids, headers=None) -> dict:
+    report = client.get(
+        f"/check-runs/{ids['run1']}/report", headers=headers or _as(ids["a"])
+    ).json()
+    return _section(report, "Paper rubric")
+
+
+def _overview_paper(client, ids) -> dict:
+    rows = client.get("/stats/rubrics", headers=_as(ids["a"])).json()["rubrics"]
+    return next(r for r in rows if r["title"] == "Paper rubric")
+
+
+def test_a_recorded_result_keeps_the_points_it_was_recorded_with(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    assert _decide(client, ids, "p1").status_code == 200
+
+    snapshot = json.loads(
+        _run_sql(
+            url,
+            "SELECT decision_panel_snapshot::text AS snap FROM readiness_report "
+            "WHERE check_run_id = $1",
+            ids["run1"],
+        )[0]["snap"]
+    )
+    assert snapshot["submitted"] == 2 and snapshot["submitted_by"] == ["Dr. One", "Dr. Two"]
+    assert any(
+        item["points"] == "9" and item["sheets"] == 2 for item in snapshot["rubrics"].values()
+    )
+
+    before = _paper(client, ids)
+    assert (before["panel_points"], before["panel_sheets"]) == (9.0, 2)
+    overview_before = _overview_paper(client, ids)
+
+    # The panel changes after the result: one member leaves, another joins.
+    _assign(client, ids, "g1", ["p1", "p3"])
+    _run_sql(url, "UPDATE instructor SET deactivated_at = now() WHERE id = $1", ids["p3"])
+    after = _paper(client, ids)
+    for field in ("panel_points", "panel_max_points", "panel_sheets", "panel_assigned"):
+        assert after[field] == before[field], field
+    assert after["panel_state"] == before["panel_state"] == "below"
+    assert _overview_paper(client, ids) == overview_before
+    link = client.post(f"/check-runs/{ids['run1']}/share", json={}, headers=_as(ids["a"])).json()
+    shared = _section(
+        client.get(f"/shared/{link['token']}/report").json()["report"], "Paper rubric"
+    )
+    assert (shared["panel_points"], shared["panel_sheets"]) == (9.0, 2)
+    comparison = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"])).json()
+    assert comparison["sections"][0]["panel_mean_total"] == 9.0
+    text = _instructor_pdf_text(url, ids["run1"], ids["a"])
+    assert "Paper rubric: panel mean 9 of 12 points, from 2 submitted score sheets." in text
+
+    # Reopening throws the snapshot away: the live panel counts again.
+    revision = _revision(client, ids, "p1")
+    reopened = client.post(
+        f"/panel/check-runs/{ids['run1']}/reopen",
+        json={"reason": "A sheet needs another look.", "expected_revision": revision},
+        headers=_as(ids["p1"]),
+    )
+    assert reopened.status_code == 200, reopened.text
+    stored = _run_sql(
+        url,
+        "SELECT decision_panel_snapshot IS NULL AS gone FROM readiness_report "
+        "WHERE check_run_id = $1",
+        ids["run1"],
+    )[0]
+    assert stored["gone"] is True
+    live = _paper(client, ids)
+    assert (live["panel_points"], live["panel_sheets"]) == (8.0, 1)
+
+
+# ---- a write that began before the result cannot land after it ----------------
+
+
+def _hold_report_then_record(url: str, run_id: int, locked, hold: float = 1.2) -> None:
+    """Stand in for a chair recording the result: take the report's row lock,
+    keep it a moment, write the decision, commit."""
+    import asyncpg
+
+    async def go():
+        conn = await asyncpg.connect(url)
+        try:
+            transaction = conn.transaction()
+            await transaction.start()
+            await conn.execute(
+                "SELECT 1 FROM readiness_report WHERE check_run_id = $1 FOR UPDATE", run_id
+            )
+            locked.set()
+            await asyncio.sleep(hold)
+            await conn.execute(
+                "UPDATE readiness_report SET decision = 'approved', decided_at = now() "
+                "WHERE check_run_id = $1",
+                run_id,
+            )
+            await transaction.commit()
+        finally:
+            await conn.close()
+
+    asyncio.run(go())
+
+
+def _during_a_recording(call, url: str, run_id: int):
+    locked = threading.Event()
+    worker = threading.Thread(target=_hold_report_then_record, args=(url, run_id, locked))
+    worker.start()
+    assert locked.wait(10)
+    try:
+        return call()
+    finally:
+        worker.join()
+        _run_sql(
+            url,
+            "UPDATE readiness_report SET decision = NULL, decided_at = NULL "
+            "WHERE check_run_id = $1",
+            run_id,
+        )
+
+
+def test_sheet_and_note_writes_that_start_before_a_recording_are_refused_after_it(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    flag = _flag_id(url, ids)
+    revision = _sheet(client, ids, "p1").json()["revision"]
+    run = ids["run1"]
+    attempts = {
+        "entry": lambda: _put(client, ids, "p1", "c_talk", "Proficient", revision),
+        "accept-all": lambda: _post(client, ids, "p1", "accept-all", revision),
+        "submit": lambda: _post(client, ids, "p1", "submit", revision),
+        "annotate": lambda: _finding(client, ids, "p1", flag, "annotate", {"annotation": "Late."}),
+    }
+    for name, call in attempts.items():
+        response = _during_a_recording(call, url, run)
+        assert response.status_code == 409, (name, response.text)
+        assert response.json()["error"]["code"] == "panel_result_recorded", name
+    assert _sheet(client, ids, "p1").json()["revision"] == revision
+    assert _run_sql(url, "SELECT annotation FROM flag WHERE id = $1", flag)[0]["annotation"] is None
+    # Without a recording in the way the same write goes through.
+    assert _put(client, ids, "p1", "c_talk", "Proficient", revision).status_code == 200
+
+    # The instructor's own sheet reopen is covered the same way.
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    comparison = client.get(f"/check-runs/{run}/panel", headers=_as(ids["a"])).json()
+    mine = next(p for p in comparison["panelists"] if p["panelist_id"] == ids["p2"])
+
+    def reopen():
+        return client.post(
+            f"/check-runs/{run}/panel/sheets/{mine['sheet_id']}/reopen",
+            json={"expected_revision": mine["revision"]},
+            headers=_as(ids["a"]),
+        )
+
+    response = _during_a_recording(reopen, url, run)
+    assert response.status_code == 409, response.text
+    state = _run_sql(url, "SELECT status FROM panel_sheet WHERE id = $1", mine["sheet_id"])
+    assert state[0]["status"] == "submitted"
+
+
+def _hold_sheet_then_submit(url: str, run_id: int, panelist_id: int, locked, hold: float = 1.2):
+    import asyncpg
+
+    async def go():
+        conn = await asyncpg.connect(url)
+        try:
+            transaction = conn.transaction()
+            await transaction.start()
+            await conn.execute(
+                "SELECT 1 FROM panel_sheet WHERE check_run_id = $1 AND panelist_id = $2 FOR UPDATE",
+                run_id,
+                panelist_id,
+            )
+            locked.set()
+            await asyncio.sleep(hold)
+            await conn.execute(
+                "UPDATE panel_sheet SET status = 'submitted', submitted_at = now() "
+                "WHERE check_run_id = $1 AND panelist_id = $2",
+                run_id,
+                panelist_id,
+            )
+            await transaction.commit()
+        finally:
+            await conn.close()
+
+    asyncio.run(go())
+
+
+def test_the_chairs_record_waits_for_sheets_being_written_and_then_counts_them(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _sheet(client, ids, "p2")  # a draft that is being submitted as the chair records
+    revision = _revision(client, ids, "p1")
+    locked = threading.Event()
+    worker = threading.Thread(
+        target=_hold_sheet_then_submit, args=(url, ids["run1"], ids["p2"], locked)
+    )
+    worker.start()
+    assert locked.wait(10)
+    response = client.post(
+        f"/panel/check-runs/{ids['run1']}/decision",
+        json={"decision": "approved", "note": NOTE, "expected_revision": revision},
+        headers=_as(ids["p1"]),
+    )
+    worker.join()
+    assert response.status_code == 200, response.text
+    # The record was made from the sheets as they were once the lock was
+    # free: the second sheet counts and nobody is named as missing.
+    assert response.json()["report"]["result"]["missing_sheets"] == []
+    snapshot = json.loads(
+        _run_sql(
+            url,
+            "SELECT decision_panel_snapshot::text AS snap FROM readiness_report "
+            "WHERE check_run_id = $1",
+            ids["run1"],
+        )[0]["snap"]
+    )
+    assert snapshot["submitted"] == 2 and "Dr. Two" in snapshot["submitted_by"]
+
+
+# ---- the chair reads others' sheets only after their own -----------------------
+
+
+def test_the_chairs_comparison_is_withheld_until_their_own_sheet_is_in(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    path = f"/panel/check-runs/{ids['run1']}/panel"
+    # Not submitted at all, and only a draft: the same answer, and nothing shown.
+    refused = client.get(path, headers=_as(ids["p1"]))
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "panel_chair_sheet_required"
+    _sheet(client, ids, "p1")
+    assert client.get(path, headers=_as(ids["p1"])).status_code == 409
+    assert "Dr. Two" not in refused.text
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    shown = client.get(path, headers=_as(ids["p1"]))
+    assert shown.status_code == 200
+    assert {p["panelist_id"] for p in shown.json()["panelists"]} >= {ids["p1"], ids["p2"]}
+
+
+def test_the_comparison_states_what_the_report_states(world):
+    client, ids, url = world
+    headers = _as(ids["a"])
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)  # P2 has not submitted
+    for pass_mark, expected in ((80, "below"), (60, "met")):
+        _run_sql(
+            url,
+            "UPDATE check_run_rubric SET pass_mark = $1 WHERE check_run_id = $2",
+            pass_mark,
+            ids["run1"],
+        )
+        section = _paper(client, ids)
+        compared = client.get(f"/check-runs/{ids['run1']}/panel", headers=headers).json()[
+            "sections"
+        ][0]
+        assert section["panel_state"] == compared["panel_state"] == expected
+        assert compared["panel_mean_total"] == section["panel_points"] == 8.0
+        assert compared["meets_pass_mark_by_panel_mean"] is (expected == "met")
+
+
+# ---- checks an instructor decided before panels -------------------------------
+
+PRIVATE_NOTE = "instructor-private-note-5521"
+
+
+def _decide_as_instructor(url: str, ids: dict, note: str | None = None) -> None:
+    _run_sql(
+        url,
+        "UPDATE readiness_report SET decision = 'returned', decided_at = now(), "
+        "decision_note = $1, decided_by_instructor_id = $2, decision_panel_snapshot = NULL "
+        "WHERE check_run_id = $3",
+        note,
+        ids["a"],
+        ids["run1"],
+    )
+
+
+def test_an_earlier_instructor_decision_reads_as_recorded_not_waiting(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _decide_as_instructor(url, ids)
+    section = _paper(client, ids)
+    assert section["rating_basis"] == "recorded"
+    assert section["rating_basis_label"].startswith("Recorded by the instructor before panels")
+    assert section["panel_max_points"] is None
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    outcomes = _section(report, "Outcomes rubric")
+    # Every criterion there is decided, so the recorded decision states a result.
+    assert outcomes["rating_basis"] == "recorded" and outcomes["meets_pass_mark"] is not None
+    rows = client.get("/stats/rubrics", headers=_as(ids["a"])).json()["rubrics"]
+    row = next(r for r in rows if r["title"] == "Outcomes rubric")
+    assert row["met"] + row["not_met"] == 1 and row["waiting_for_panel"] == 0
+    link = client.post(f"/check-runs/{ids['run1']}/share", json={}, headers=_as(ids["a"])).json()
+    shared = _section(
+        client.get(f"/shared/{link['token']}/report").json()["report"], "Paper rubric"
+    )
+    assert shared["rating_basis"] == "recorded"
+
+
+def test_the_chair_reopens_an_older_instructor_decision_and_the_sheets_open(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _decide_as_instructor(url, ids, PRIVATE_NOTE)
+    revision = _sheet(client, ids, "p2").json()["revision"]
+    frozen = _put(client, ids, "p2", "c_talk", "Proficient", revision)
+    assert frozen.status_code == 409
+    assert frozen.json()["error"]["code"] == "panel_result_recorded"
+    reopened = client.post(
+        f"/panel/check-runs/{ids['run1']}/reopen",
+        json={
+            "reason": "The panel owns the result now.",
+            "expected_revision": _revision(client, ids, "p1"),
+        },
+        headers=_as(ids["p1"]),
+    )
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["result_recorded"] is False
+    assert _put(client, ids, "p2", "c_talk", "Proficient", revision).status_code == 200
+    assert _paper(client, ids)["rating_basis"] == "waiting"
+
+
+def test_panelists_never_read_an_instructors_decision_note(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    _decide_as_instructor(url, ids, PRIVATE_NOTE)
+    for who in ("p1", "p2"):
+        response = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids[who]))
+        result = response.json()["report"]["result"]
+        assert result["recorded_by_name"] == "Prof A" and result["recorded_by_role"] == "instructor"
+        assert result["note"] is None and result["recorded_at"]
+        assert PRIVATE_NOTE not in response.text
+    comparison = client.get(f"/panel/check-runs/{ids['run1']}/panel", headers=_as(ids["p1"]))
+    assert comparison.status_code == 200 and PRIVATE_NOTE not in comparison.text
+    # The instructor still reads their own note.
+    mine = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert mine["result_record"]["note"] == PRIVATE_NOTE
+
+
+def test_a_chairs_own_note_is_shown_to_the_panel(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    assert _decide(client, ids, "p1").status_code == 200
+    report = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p2"])).json()
+    assert report["report"]["result"]["note"] == NOTE
+
+
+def test_the_pdf_says_why_no_result_stands_yet(world):
+    client, ids, url = world
+    assert "has no panel yet, so no result can be recorded" in _instructor_pdf_text(
+        url, ids["run2"], ids["a"]
+    )
+    _assign(client, ids, "g1", ["p1"])
+    assert "panel has no chair yet" in _instructor_pdf_text(url, ids["run1"], ids["a"])
+    _chair(client, ids, "g1", "p1")
+    assert "No result has been recorded yet" in _instructor_pdf_text(url, ids["run1"], ids["a"])
+
+
 # ---- migrations ---------------------------------------------------------------
 
 
-def test_migrations_0060_and_0061_go_down_and_up(scratch_url):
+def test_migrations_0060_to_0062_go_down_and_up(scratch_url):
     from alembic import command
     from tests.test_schema import _alembic_config
 
@@ -808,13 +1186,17 @@ def test_migrations_0060_and_0061_go_down_and_up(scratch_url):
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_name = 'readiness_report' AND column_name = 'decision_missing_sheets'"
     )
+    snapshot = (
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'readiness_report' AND column_name = 'decision_panel_snapshot'"
+    )
     index = "SELECT indexname FROM pg_indexes WHERE indexname = 'uq_panel_assignment_one_chair'"
     assert _run_sql(scratch_url, chair) and _run_sql(scratch_url, missing)
-    assert _run_sql(scratch_url, index)
+    assert _run_sql(scratch_url, index) and _run_sql(scratch_url, snapshot)
     config = _alembic_config(scratch_url)
     command.downgrade(config, "0059")
     assert not _run_sql(scratch_url, chair) and not _run_sql(scratch_url, missing)
-    assert not _run_sql(scratch_url, index)
+    assert not _run_sql(scratch_url, index) and not _run_sql(scratch_url, snapshot)
     command.upgrade(config, "head")
     assert _run_sql(scratch_url, chair) and _run_sql(scratch_url, missing)
     default = _run_sql(

@@ -61,6 +61,7 @@ from app.models.audit import AuditLog
 from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion
 from app.models.run import CheckResult, CheckRun, Flag, FlagStatCorrection
+from app.panel.freeze import lock_open_result
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.cited_work import cited_work
 from app.report.scoring import flag_ai_verdict_summary
@@ -446,10 +447,16 @@ async def annotate_flag(
     actor_id: int | None = None,
     actor_role: str = "instructor",
     check_run_id: int | None = None,
+    require_open_result: bool = False,
 ) -> FlagOut:
+    """A note on a finding. With `require_open_result` (the panel's route) the
+    note is refused once a result is recorded, checked under the report's own
+    lock so a note begun before the chair recorded cannot land after."""
     flag, result, manuscript, check_run = await _scoped_flag(
         session, flag_id, instructor_id, check_run_id
     )
+    if require_open_result:
+        await lock_open_result(session, result.check_run_id)
     flag.annotation = annotation.strip()
     session.add(
         AuditLog(

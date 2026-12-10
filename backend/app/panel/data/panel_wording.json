@@ -23,5 +23,7 @@
   "result_not_recorded": "No result has been recorded for this check, so there is nothing to reopen.",
   "instructor_judgment_refused": "The panel judges now and the chair records the result. You can read everything here, but you cannot change a judgment.",
   "finding_not_found": "This finding could not be found in a check assigned to your panel.",
-  "former_account": "Former account"
+  "former_account": "Former account",
+  "chair_comparison_withheld": "Submit your own score sheet for this check before reading the other panel members' sheets.",
+  "choose_result": "Choose an available result."
 }

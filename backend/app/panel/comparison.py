@@ -25,7 +25,8 @@ from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
 from app.models.run import CheckRun, ReadinessReport
-from app.panel.freeze import ensure_result_open
+from app.panel.basis import panel_basis_for_runs, rubric_panel_points
+from app.panel.freeze import lock_open_result
 from app.panel.layout import SheetPart, sheet_layout, stored_results
 from app.panel.prefill import ai_proposal, instructor_level
 from app.panel.record import result_record
@@ -118,6 +119,11 @@ async def load_panel_state(
     session: AsyncSession, check_run: CheckRun, manuscript: Manuscript, settings: Settings
 ) -> PanelState:
     group = await session.get(Group, manuscript.group_id) if manuscript.group_id else None
+    # A manuscript filed under another instructor's group never reads that
+    # group's panel: the same rule the report's points and a panelist's own
+    # reach use.
+    if group is not None and group.instructor_id != manuscript.instructor_id:
+        group = None
     people: dict[int, Instructor] = {}
     on_panel: set[int] = set()
     if group is not None:
@@ -246,13 +252,16 @@ async def comparison_for_run(
             for seat in state.seats
             if seat.sheet is None and seat.panelist_id != viewer_id
         }
-    chair = await chair_of_group(session, manuscript.group_id)
+    chair = await chair_of_group(session, state.group.id if state.group else None)
     report = await session.scalar(
         select(ReadinessReport).where(ReadinessReport.check_run_id == check_run_id)
     )
     results = await stored_results(session, run.id)
     counted = state.counted()
     decimals = settings.panel_mean_decimals
+    # The section totals are the report's: one computation (panel/basis.py)
+    # for the mean and for met, below or waiting, snapshot included.
+    basis = (await panel_basis_for_runs(session, [run.id]))[run.id]
     sections = []
     for part in state.parts:
         criteria = []
@@ -315,8 +324,8 @@ async def comparison_for_run(
                     disagreement=summary.disagreement,
                 )
             )
-        totals, counted_totals = _section_totals(state, part)
-        mean_total = _panel_mean(counted_totals)
+        totals, _ = _section_totals(state, part)
+        points = rubric_panel_points(part.rubric, basis, part.pass_mark)
         sections.append(
             ComparisonSectionOut(
                 rubric_id=part.rubric.id,
@@ -326,10 +335,9 @@ async def comparison_for_run(
                 max_points=float(part.max_points),
                 criteria=criteria,
                 totals=totals,
-                panel_mean_total=rounded(mean_total, decimals),
-                meets_pass_mark_by_panel_mean=reaches(mean_total, part.max_points, part.pass_mark)
-                if mean_total is not None and state.everyone_submitted()
-                else None,
+                panel_mean_total=points.mean_rounded(decimals),
+                meets_pass_mark_by_panel_mean={"met": True, "below": False}.get(points.state),
+                panel_state=points.state,
             )
         )
     return PanelComparisonOut(
@@ -354,7 +362,7 @@ async def comparison_for_run(
         ],
         sections=sections,
         chair=chair_out(chair, viewer_id),
-        result=await result_record(session, report),
+        result=await result_record(session, report, for_panelist=viewer_id is not None),
     )
 
 
@@ -369,8 +377,9 @@ async def reopen_sheet(
     again. Only the instructor who owns the check can, and it is audited."""
     wording = panel_wording()
     await _owned_run(session, instructor_id, check_run_id)
-    # A recorded result rests on the submitted sheets as they are.
-    await ensure_result_open(session, check_run_id)
+    # A recorded result rests on the submitted sheets as they are. The check
+    # is made under the report's lock, the one recording a result takes.
+    await lock_open_result(session, check_run_id)
     sheet = await session.scalar(
         select(PanelSheet)
         .where(PanelSheet.id == sheet_id, PanelSheet.check_run_id == check_run_id)
@@ -428,21 +437,19 @@ async def panel_summary_for_run(
     if not state.seats:
         return None
     on_panel_sheets = [seat.sheet for seat in state.seats if seat.on_panel and seat.sheet]
+    basis = (await panel_basis_for_runs(session, [check_run.id]))[check_run.id]
     sections = []
     for part in state.parts:
-        _, counted_totals = _section_totals(state, part)
-        mean_total = _panel_mean(counted_totals)
+        points = rubric_panel_points(part.rubric, basis, part.pass_mark)
         sections.append(
             PanelSummarySectionOut(
                 position=part.position,
                 rubric_id=part.rubric.id,
                 title=part.rubric.title,
-                panel_mean_points=rounded(mean_total, settings.panel_mean_decimals),
+                panel_mean_points=points.mean_rounded(settings.panel_mean_decimals),
                 max_points=float(part.max_points),
                 pass_mark=float(part.pass_mark),
-                meets_pass_mark_by_panel_mean=reaches(mean_total, part.max_points, part.pass_mark)
-                if mean_total is not None and state.everyone_submitted()
-                else None,
+                meets_pass_mark_by_panel_mean={"met": True, "below": False}.get(points.state),
             )
         )
     return PanelSummaryOut(

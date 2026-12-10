@@ -8,6 +8,7 @@ an instructor resolves an escalation).
 import asyncio
 import dataclasses
 import logging
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -76,9 +77,10 @@ from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, CheckRunRubric, Flag, ReadinessReport
 from app.models.student_outcome import CheckRunOutcomeTag
-from app.panel.basis import panel_basis_for_runs
+from app.panel.basis import panel_basis_for_runs, run_has_chair
 from app.panel.comparison import panel_summary_for_run
 from app.panel.record import result_record
+from app.panel.wording import panel_wording
 from app.pipeline.applied_rubrics import (
     applied_family_ids,
     applied_rubrics,
@@ -1389,6 +1391,7 @@ async def report_out_for_check_run(
         decided_at=report.decided_at if report is not None else None,
         decision_note=report.decision_note if report is not None else None,
         result_record=await result_record(session, report),
+        panel_chair_named=await run_has_chair(session, check_run_id),
         panel_assigned=panel_basis.assigned,
         panel_submitted=panel_basis.submitted,
         system_reading_note=rubric_section_copy()["system_reading_note"],
@@ -2327,7 +2330,7 @@ async def decide_report(
     actor_id: int | None = None,
     actor_role: str = "instructor",
     panel_chair: bool = False,
-    missing_sheets: list[str] | None = None,
+    inside_lock: Callable[[AsyncSession], Awaitable[tuple[list[str], dict]]] | None = None,
 ) -> ReportOut:
     """Record the decision against the exact assessment reviewed.
 
@@ -2336,8 +2339,10 @@ async def decide_report(
     `panel_chair` is set). Return preserves unresolved criteria. Approval and
     rejection retain their pending-judgment gate, which the panel chair does
     not have: the panel's sheets, not the system's open criteria, are what
-    the chair's result rests on. `missing_sheets` are the names of panel
-    members who had not submitted, written into the record as they were.
+    the chair's result rests on. `inside_lock` runs once the report row is
+    locked, so what it checks and reads cannot change before the result is
+    written; it returns the names of panel members who had not submitted and
+    the panel's points as they stand, both kept with the result as they were.
     Every decision freezes subsequent score changes.
     """
     settings = settings or get_settings()
@@ -2345,12 +2350,16 @@ async def decide_report(
         decision_enum = ReportDecision(decision)
     except ValueError as error:
         raise ConflictError(
-            "Choose an available result."
+            panel_wording()["choose_result"]
             if panel_chair
             else "Choose an available instructor decision."
         ) from error
     actor = instructor_id if actor_id is None else actor_id
     async with assessment_write(session, check_run_id, instructor_id, expected_revision) as report:
+        missing_sheets: list[str] | None = None
+        panel_snapshot: dict | None = None
+        if inside_lock is not None:
+            missing_sheets, panel_snapshot = await inside_lock(session)
         pending_rows = (
             await session.execute(
                 select(CheckResult.id, CheckResult.criterion_id, CheckResult.outcome)
@@ -2397,6 +2406,7 @@ async def decide_report(
         report.decided_by_instructor_id = actor
         report.decision_note = stripped_note
         report.decision_missing_sheets = missing_sheets
+        report.decision_panel_snapshot = panel_snapshot
         await session.flush()
         await write_audit_event(
             session,
@@ -2427,6 +2437,7 @@ async def decide_report(
                 "decision": decision,
                 "note": stripped_note,
                 "missing_sheets": missing_sheets,
+                "panel_snapshot": panel_snapshot,
                 "composite_score": float(report.composite_score)
                 if report.composite_score is not None
                 else None,
@@ -2476,6 +2487,8 @@ async def reopen_report(
         report.decision = None
         report.decided_at = None
         prior_missing = report.decision_missing_sheets
+        # The snapshot goes with the decision: the points read live again.
+        report.decision_panel_snapshot = None
         report.decided_by_instructor_id = None
         report.decision_note = None
         report.decision_missing_sheets = None

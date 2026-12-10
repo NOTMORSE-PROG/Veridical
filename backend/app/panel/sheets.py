@@ -34,7 +34,7 @@ from app.models.enums import CriterionScope, PanelSheetStatus
 from app.models.panel import PanelSheet, PanelSheetEntry
 from app.models.run import CheckRun
 from app.panel.chair import chair_for_run, chair_out
-from app.panel.freeze import ensure_result_open, result_is_recorded
+from app.panel.freeze import lock_open_result, result_is_recorded
 from app.panel.layout import SheetPart, sheet_layout, stored_results
 from app.panel.prefill import (
     DECIDED,
@@ -264,9 +264,11 @@ async def _editable_sheet(
     session: AsyncSession, panelist_id: int, check_run_id: int, expected_revision: int
 ) -> PanelSheet:
     """The panelist's sheet, locked for this change, after the reach, the
-    revision and the submitted state have all been checked."""
+    revision and the submitted state have all been checked. The report's
+    lock comes first and the recorded-result check is made under it, so a
+    change that began before the chair recorded cannot commit after."""
     await resolve_assigned_run(session, panelist_id, check_run_id)
-    await ensure_result_open(session, check_run_id)
+    await lock_open_result(session, check_run_id)
     sheet = await session.scalar(
         select(PanelSheet)
         .where(PanelSheet.check_run_id == check_run_id, PanelSheet.panelist_id == panelist_id)

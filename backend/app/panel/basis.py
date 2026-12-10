@@ -6,6 +6,13 @@ no longer on the panel, are left out. Each sheet's total covers every
 levelled criterion of the rubric, paper and presentation alike, which is what
 the sheet offers; the pass mark is then read against that mean.
 
+Once the panel's chair records a result, the basis is written down with it
+(`snapshot_for_run`) and every reader takes that snapshot while the result
+stands, so a later change to the panel or to an account cannot move the
+official points. A check an instructor decided before panels existed, with no
+submitted sheet to speak of, keeps reading as that instructor's recorded
+result (`legacy_recorded`).
+
 The report's rubric sections, the share link, the PDF and the Overview's pass
 counts all take their numbers from here, so one manuscript never reads
 differently in two places. Worked in exact fractions: in floating point 29 of
@@ -27,7 +34,8 @@ from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
 from app.models.rubric import Criterion, Rubric
-from app.models.run import CheckRun
+from app.models.run import CheckRun, ReadinessReport
+from app.pipeline.applied_rubrics import applied_rubrics
 from app.report.judgments import criterion_scale
 
 PanelState = Literal["met", "below", "waiting"]
@@ -41,6 +49,14 @@ class PanelBasis:
     assigned: int = 0
     submitted: int = 0
     totals: dict[int, list[Fraction]] = field(default_factory=dict)
+    # Set only when read back from a recorded result: the points each rubric
+    # offered then, and who had submitted. Live bases work these out.
+    max_points: dict[int, Decimal] = field(default_factory=dict)
+    submitted_by: list[str] = field(default_factory=list)
+    from_snapshot: bool = False
+    # Decided by an instructor before panels and no sheet submitted since:
+    # that decision's own recorded points are what the check reads as.
+    legacy_recorded: bool = False
 
 
 @dataclass(frozen=True)
@@ -88,7 +104,7 @@ def rubric_panel_points(rubric: Rubric, basis: PanelBasis, pass_mark: Decimal) -
     mean = sum(totals, Fraction(0)) / len(totals) if totals else None
     return RubricPanelPoints(
         mean=mean,
-        max_points=sheet_max_points(rubric),
+        max_points=basis.max_points.get(rubric.id) or sheet_max_points(rubric),
         sheets=len(totals),
         assigned=basis.assigned,
         pass_mark=pass_mark,
@@ -110,7 +126,12 @@ async def panel_basis_for_runs(session: AsyncSession, run_ids: list[int]) -> dic
         for run_id, count in await session.execute(
             select(CheckRun.id, func.count(on_panel.c.pid))
             .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
-            .outerjoin(on_panel, on_panel.c.group_id == Manuscript.group_id)
+            .outerjoin(
+                Group,
+                (Group.id == Manuscript.group_id)
+                & (Group.instructor_id == Manuscript.instructor_id),
+            )
+            .outerjoin(on_panel, on_panel.c.group_id == Group.id)
             .where(CheckRun.id.in_(run_ids))
             .group_by(CheckRun.id)
         )
@@ -147,11 +168,89 @@ async def panel_basis_for_runs(session: AsyncSession, run_ids: list[int]) -> dic
     for run_id, sheet_id, rubric_id, points in await session.execute(sheet_totals):
         sheets[run_id].add(sheet_id)
         totals[run_id].setdefault(rubric_id, []).append(Fraction(str(points or 0)))
-    return {
-        run_id: PanelBasis(
+    recorded = {
+        run_id: (decision, snapshot)
+        for run_id, decision, snapshot in await session.execute(
+            select(
+                ReadinessReport.check_run_id,
+                ReadinessReport.decision,
+                ReadinessReport.decision_panel_snapshot,
+            ).where(ReadinessReport.check_run_id.in_(run_ids))
+        )
+    }
+    bases: dict[int, PanelBasis] = {}
+    for run_id in run_ids:
+        decision, snapshot = recorded.get(run_id, (None, None))
+        if decision is not None and snapshot is not None:
+            bases[run_id] = basis_from_snapshot(snapshot)
+            continue
+        bases[run_id] = PanelBasis(
             assigned=assigned.get(run_id, 0),
             submitted=len(sheets[run_id]),
             totals=totals[run_id],
+            legacy_recorded=decision is not None and not sheets[run_id],
         )
-        for run_id in run_ids
+    return bases
+
+
+def basis_from_snapshot(snapshot: dict) -> PanelBasis:
+    rubrics = snapshot.get("rubrics", {})
+    return PanelBasis(
+        assigned=int(snapshot.get("assigned", 0)),
+        submitted=int(snapshot.get("submitted", 0)),
+        totals={
+            int(rubric_id): [Fraction(total) for total in item["totals"]]
+            for rubric_id, item in rubrics.items()
+        },
+        max_points={
+            int(rubric_id): Decimal(item["max_points"]) for rubric_id, item in rubrics.items()
+        },
+        submitted_by=list(snapshot.get("submitted_by", [])),
+        from_snapshot=True,
+    )
+
+
+async def snapshot_for_run(
+    session: AsyncSession, check_run: CheckRun, submitted_by: list[str]
+) -> dict:
+    """The panel's points on every rubric of the check as they are right now,
+    in the form stored with a recorded result: per rubric the mean, the points
+    on offer, the sheets counted and each sheet's total (kept as exact
+    fractions), and the names of the people who had submitted."""
+    basis = (await panel_basis_for_runs(session, [check_run.id]))[check_run.id]
+    rubrics: dict[str, dict] = {}
+    for rubric in await applied_rubrics(session, check_run, with_criteria=True):
+        totals = basis.totals.get(rubric.id, [])
+        mean = sum(totals, Fraction(0)) / len(totals) if totals else None
+        rubrics[str(rubric.id)] = {
+            "points": str(mean) if mean is not None else None,
+            "max_points": str(sheet_max_points(rubric)),
+            "sheets": len(totals),
+            "totals": [str(total) for total in totals],
+        }
+    return {
+        "assigned": basis.assigned,
+        "submitted": basis.submitted,
+        "submitted_by": submitted_by,
+        "rubrics": rubrics,
     }
+
+
+async def run_has_chair(session: AsyncSession, check_run_id: int) -> bool:
+    """Whether the check's group (the instructor's own) has a panel chair."""
+    found = await session.scalar(
+        select(PanelAssignment.id)
+        .join(Group, Group.id == PanelAssignment.group_id)
+        .join(
+            Manuscript,
+            (Manuscript.group_id == Group.id) & (Manuscript.instructor_id == Group.instructor_id),
+        )
+        .join(CheckRun, CheckRun.manuscript_id == Manuscript.id)
+        .join(Instructor, Instructor.id == PanelAssignment.panelist_id)
+        .where(
+            CheckRun.id == check_run_id,
+            PanelAssignment.is_chair.is_(True),
+            Instructor.deactivated_at.is_(None),
+        )
+    )
+    return found is not None

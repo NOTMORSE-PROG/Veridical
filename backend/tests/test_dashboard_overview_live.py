@@ -313,7 +313,10 @@ async def test_rubric_pass_counts_state_only_recorded_points(session_factory):
         assert capstone.pass_mark == 70.0
         assert by_title["Checklist"].no_points_scale == 1 and by_title["Checklist"].checks == 1
         assert by_title["Never used"].checks == 0
-        assert (by_title["Outcomes rubric"].met, by_title["Outcomes rubric"].not_met) == (0, 0)
+        # "Decided" was returned by the instructor before panels, with no sheet
+        # submitted, so it keeps reading as that recorded result (1 of 1 points
+        # is below the pass mark).
+        assert (by_title["Outcomes rubric"].met, by_title["Outcomes rubric"].not_met) == (0, 1)
         assert (
             by_title["Outcomes rubric"].pass_mark == get_settings().scoring_rubric_pass_mark_default
         )
