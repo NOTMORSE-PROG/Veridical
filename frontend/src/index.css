@@ -11,6 +11,7 @@
 @import "./ui/charts/charts.css";
 @import "./rubric/setup-visual.css";
 @import "./report/report-visual.css";
+@import "./panelist/panelist.css";
 
 @layer base {
   /* Every route renders inside `.signal-theme`; the page itself carries the

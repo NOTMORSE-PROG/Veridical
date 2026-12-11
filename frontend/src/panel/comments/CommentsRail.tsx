@@ -225,7 +225,7 @@ export function CommentsRail({ workspace, headingLevel = 2, initialAuthorId }: {
             <Button variant="secondary" onClick={() => { void query.refetch(); }}>Try again</Button>
           </Alert>
         ) : comments.length === 0 ? (
-          !workspace.draft && <EmptyState title="No comments yet"><p>Select text or mark an area on the paper to add one.</p></EmptyState>
+          !workspace.draft && <EmptyState title="No comments yet"><p>Select text or mark an area on the paper to add one. Comments are private to the panelist who wrote them; the instructor can read them.</p></EmptyState>
         ) : <>
           <div className="signal-comments-rail__filters">
             {authors.length > 0 && (

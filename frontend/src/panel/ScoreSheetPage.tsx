@@ -6,7 +6,7 @@
 // is submitted for them, and what the instructor recorded stays hidden
 // until they submit.
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import type { PanelSheetOut, SheetEntryOut } from "../api/types";
 import { ManuscriptSourcePane } from "../document/ManuscriptSourcePane";
@@ -26,6 +26,10 @@ import { PASS_POSITION_LOOK, passPosition, ratingOutOf100, sheetProgressParts } 
 import { Panel } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
+import { FindingsTab } from "../panelist/FindingsTab";
+import { FrozenNotice } from "../panelist/FrozenNotice";
+import { ResultTab } from "../panelist/ResultTab";
+import { RESULT_RECORDED_CODE, isSystemSuggestion, PASS_STATE_LOOK } from "../panelist/desk";
 import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
 import { CommentsRail } from "./comments/CommentsRail";
@@ -41,10 +45,11 @@ import {
   useAcceptAllSuggestions, usePanelistParagraphs, usePanelistReport, usePanelistViewer, useScoreSheet, useSetSheetEntry, useSubmitSheet,
 } from "./usePanel";
 
-type View = "manuscript" | "sheet" | "comments";
+type View = "manuscript" | "sheet" | "findings" | "comments" | "result";
+const VIEWS: readonly View[] = ["sheet", "findings", "comments", "result"];
 const TABS_ID = "score-sheet-tabs";
 
-type SaveLine = { state: "idle" } | { state: "saving" } | { state: "saved"; at: string } | { state: "failed"; retry: () => void };
+type SaveLine = { state: "idle" } | { state: "saving" } | { state: "saved"; at: string } | { state: "submitted"; at: string } | { state: "failed"; retry: () => void };
 
 function scrollToRow(criterionId: number | null) {
   if (criterionId === null) return;
@@ -57,6 +62,7 @@ export function ScoreSheetPage() {
   const { checkRunId } = useParams<{ checkRunId: string }>();
   const id = Number(checkRunId);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
   useRouteFocus("Score sheet - VERIDICAL", headingRef);
   const { data: me } = useMe();
   const sheet = useScoreSheet(id);
@@ -68,11 +74,14 @@ export function ScoreSheetPage() {
   const acceptAll = useAcceptAllSuggestions(id);
   const submit = useSubmitSheet(id);
   const layout = useReviewWorkspaceCapacity();
-  const [view, setView] = useState<View>("sheet");
+  const [params] = useSearchParams();
+  // A link can open the desk on a tab (the chair's Record the result).
+  const [view, setView] = useState<View>(() => VIEWS.find((name) => name === params.get("tab")) ?? "sheet");
   const [pending, setPending] = useState<ReadonlyMap<number, PendingChange>>(new Map());
   const [reasonErrors, setReasonErrors] = useState<ReadonlyMap<number, string>>(new Map());
   const [save, setSave] = useState<SaveLine>({ state: "idle" });
-  const [conflict, setConflict] = useState<string | null>(null);
+  // `recorded`: the refusal is the freeze after the chair's result, not a stale revision.
+  const [conflict, setConflict] = useState<{ message: string; recorded: boolean } | null>(null);
   const [incomplete, setIncomplete] = useState<string | null>(null);
   const [confirmingAccept, setConfirmingAccept] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -98,9 +107,16 @@ export function ScoreSheetPage() {
     ? `${report.data.report.manuscript_group_label}: ${report.data.report.manuscript_original_filename ?? viewer.data?.original_filename ?? "Manuscript"}`
     : viewer.data?.original_filename ?? "Score sheet";
 
+  function noteConflict(error: ApiError) {
+    setConflict({ message: error.message, recorded: error.code === RESULT_RECORDED_CODE });
+    // A recorded result means the sheet is frozen now; read it again so the
+    // rows stop offering to change.
+    if (error.code === RESULT_RECORDED_CODE) void sheet.refetch();
+  }
+
   function failed(error: unknown, retry: () => void) {
     if (error instanceof ApiError && error.status === 409) {
-      setConflict(error.message);
+      noteConflict(error);
       setSave({ state: "idle" });
       return;
     }
@@ -239,7 +255,12 @@ export function ScoreSheetPage() {
         setSubmitOpen(false);
         setIncomplete(null);
         setStatus("Score sheet submitted.");
-        headingRef.current?.focus();
+        setSave({ state: "submitted", at: new Date().toISOString() });
+        // The confirmation is at the top of the sheet; land on it so it is on screen.
+        window.requestAnimationFrame(() => {
+          summaryRef.current?.focus();
+          summaryRef.current?.scrollIntoView?.({ block: "start" });
+        });
       },
       onError: (error) => {
         setSubmitOpen(false);
@@ -250,7 +271,7 @@ export function ScoreSheetPage() {
           requestAnimationFrame(() => scrollToRow(ids[0] ?? null));
           return;
         }
-        if (error instanceof ApiError && error.status === 409) setConflict(error.message);
+        if (error instanceof ApiError && error.status === 409) noteConflict(error);
         else setIncomplete(error instanceof ApiError ? error.message : "The score sheet was not submitted. Try again.");
       },
     });
@@ -262,8 +283,11 @@ export function ScoreSheetPage() {
       title={title}
       titleText={title}
       headingRef={headingRef}
-      back={<ActionLink to="/my-sheets" variant="quiet" direction="back">My score sheets</ActionLink>}
-      meta={<SaveStatus line={save} />}
+      back={<ActionLink to="/my-sheets" variant="quiet" direction="back">My manuscripts</ActionLink>}
+      meta={<>
+        {sheet.data?.is_chair && <StatusChip tone="info" icon="panel">You are the chair</StatusChip>}
+        <SaveStatus line={save} />
+      </>}
     />
   );
 
@@ -278,7 +302,7 @@ export function ScoreSheetPage() {
         {notYours ? (
           <Panel flow="copy">
             <p>This score sheet is not part of your access. It may not be assigned to you, or the instructor removed you from this group.</p>
-            <div><ActionLink to="/my-sheets" variant="primary">Go to my score sheets</ActionLink></div>
+            <div><ActionLink to="/my-sheets" variant="primary">Go to my manuscripts</ActionLink></div>
           </Panel>
         ) : (
           <Alert title="The score sheet could not be loaded" tone="error" role="alert">
@@ -293,11 +317,17 @@ export function ScoreSheetPage() {
   const blockers = blockingReasons(data, pending, save.state === "failed");
   const blocked = blockers.length > 0;
   const submitted = data.status === "submitted";
-  const inspectorView: Exclude<View, "manuscript"> = view === "comments" ? "comments" : "sheet";
+  const chair = data.is_chair === true;
+  const frozen = data.result_recorded === true || report.data?.result_recorded === true;
+  // Only the chair has a Result tab; a link to it from anyone else lands on the sheet.
+  const inspectorView: Exclude<View, "manuscript"> = view === "manuscript" || (view === "result" && !chair) ? "sheet" : view;
+  const findingCount = report.data?.flags?.length;
   const tabs = [
     ...(layout.split ? [] : [{ id: "manuscript" as const, label: "Manuscript" }]),
     { id: "sheet" as const, label: "Score sheet", count: progress.scored, countLabel: `of ${progress.total} scored` },
-    { id: "comments" as const, label: "Comments", count: comments.query.data ? comments.comments.length : undefined, countLabel: comments.comments.length === 1 ? "comment" : "comments", end: true },
+    { id: "findings" as const, label: "Findings", count: findingCount, countLabel: findingCount === 1 ? "finding" : "findings" },
+    { id: "comments" as const, label: "Comments", count: comments.query.data ? comments.comments.length : undefined, countLabel: comments.comments.length === 1 ? "comment" : "comments", end: !chair },
+    ...(chair ? [{ id: "result" as const, label: "Result", end: true }] : []),
   ];
   const activeTab: View = layout.split ? inspectorView : view;
   let rowNumber = 0;
@@ -324,14 +354,24 @@ export function ScoreSheetPage() {
           <aside className="signal-document-inspector signal-score-sheet__inspector" data-active={layout.split || view !== "manuscript"}>
             {layout.split && <Tabs tabs={tabs} value={activeTab} onChange={setView} label="Score sheet views" idPrefix={TABS_ID} />}
             <div {...tabPanelProps(TABS_ID, activeTab === "manuscript" ? "sheet" : activeTab)} className="signal-score-sheet__panel">
-              {activeTab === "comments" ? <CommentsRail workspace={comments} headingLevel={2} /> : <>
-                <div className="signal-score-sheet__summary">
+              {activeTab === "comments" ? <>
+                <p className="signal-field-hint">Your comments are private to you. Other panelists cannot read them; the instructor can.</p>
+                <CommentsRail workspace={comments} headingLevel={2} />
+              </>
+                : activeTab === "findings" ? <FindingsTab checkRunId={id} report={report} frozen={frozen} onShow={openEvidence} />
+                  : activeTab === "result" ? <ResultTab checkRunId={id} sheet={data} report={report} onOpenSheet={() => setView("sheet")} />
+                    : <>
+                {frozen && <FrozenNotice record={report.data?.report.result} />}
+                <div ref={summaryRef} tabIndex={-1} className="signal-score-sheet__summary">
                   {submitted && data.submitted_at && <StatusChip tone="success">Submitted {formatDateTime(data.submitted_at)}</StatusChip>}
                   {/* The same counts as the sentence, drawn: confirmed, waiting
-                      for the panelist, and empty rows. */}
-                  <SplitBar parts={sheetProgressParts(progress)} label={`${progress.scored} of ${progress.total} criteria confirmed`} />
-                  <p>{progressSentence(progress)}</p>
-                  {data.editable && progress.acceptable > 0 && !confirmingAccept && (
+                      for the panelist, and empty rows. A sheet that was never
+                      submitted and is now closed has no work left to count. */}
+                  {frozen && !submitted ? <p>No score sheet was submitted from you before the result was recorded.</p> : <>
+                    <SplitBar parts={sheetProgressParts(progress)} label={`${progress.scored} of ${progress.total} criteria confirmed`} />
+                    <p>{progressSentence(progress)}</p>
+                  </>}
+                  {data.editable && !frozen && progress.acceptable > 0 && !confirmingAccept && (
                     <div>
                       <Button variant="secondary" disabled={busy || pending.size > 0} onClick={() => setConfirmingAccept(true)}>
                         {progress.acceptable === 1 ? "Accept 1 remaining suggestion" : `Accept ${progress.acceptable} remaining suggestions`}
@@ -350,8 +390,8 @@ export function ScoreSheetPage() {
                   )}
                 </div>
                 {conflict && (
-                  <Alert title="This score sheet changed" tone="warning" role="alert">
-                    <p>{conflict}</p>
+                  <Alert title={conflict.recorded ? "The result has been recorded" : "This score sheet changed"} tone="warning" role="alert">
+                    <p>{conflict.message}</p>
                     <Button variant="secondary" onClick={reload}>Reload the sheet</Button>
                   </Alert>
                 )}
@@ -372,7 +412,7 @@ export function ScoreSheetPage() {
                     {section.entries.map((entry) => {
                       rowNumber += 1;
                       return (
-                        <SheetRow key={entry.criterion_id} entry={entry} number={rowNumber} editable={data.editable}
+                        <SheetRow key={entry.criterion_id} entry={entry} number={rowNumber} editable={data.editable && !frozen}
                           pending={pending.get(entry.criterion_id)} busy={busy} reasonError={reasonErrors.get(entry.criterion_id) ?? null}
                           queuedLevel={queued.get(entry.criterion_id) ?? (inFlight?.criterionId === entry.criterion_id ? inFlight.level : undefined)} droppedLevel={dropped.get(entry.criterion_id)}
                           onChoose={(level) => choose(entry, level)}
@@ -389,9 +429,9 @@ export function ScoreSheetPage() {
                   </section>
                 ))}
                 <PanelistReport checkRunId={id} report={report} sheet={data} />
-                {submitted ? (
+                {submitted || frozen ? (
                   <SheetFooter>
-                    <ActionLink to="/my-sheets" variant="secondary" direction="back">Back to my score sheets</ActionLink>
+                    <ActionLink to="/my-sheets" variant="secondary" direction="back">Back to my manuscripts</ActionLink>
                   </SheetFooter>
                 ) : (
                   <SubmitBar blockers={blockers} remaining={progress.total - progress.scored}
@@ -656,6 +696,7 @@ function SaveStatus({ line }: { line: SaveLine }) {
     <span className="signal-score-sheet__save" role="status" aria-live="polite">
       {line.state === "saving" && "Saving"}
       {line.state === "saved" && `Saved ${formatDateTime(line.at)}`}
+      {line.state === "submitted" && `Submitted ${formatDateTime(line.at)}`}
       {line.state === "failed" && <>Not saved. <button type="button" className="signal-link-button" onClick={line.retry}>Try again</button></>}
     </span>
   );
@@ -673,7 +714,7 @@ function sheetSectionFor(section: ReportSection, sheet: PanelSheetOut): SheetSec
 
 function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; report: ReturnType<typeof usePanelistReport>; sheet: PanelSheetOut }) {
   return (
-    <Disclosure summary="The instructor's report for this manuscript (read only)" variant="boxed" className="signal-score-sheet__report">
+    <Disclosure summary="The system's reading of this manuscript (read only)" variant="boxed" className="signal-score-sheet__report">
       {report.isPending ? <Skeleton label="Loading the report" lines={3} />
         : report.isError || !report.data ? (
           <Alert title="The report could not be loaded" tone="error">
@@ -682,8 +723,8 @@ function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; rep
           </Alert>
         ) : report.data.withheld_until_submitted ? (
           <div className="signal-group-flow" data-check-run={checkRunId}>
-            <Alert title="Recorded grades are hidden until you submit your sheet" tone="info">
-              <p>The levels and points the instructor recorded are shown here after you submit, so they cannot steer your own scores.</p>
+            <Alert title="The system's grades are hidden until you submit your sheet" tone="info">
+              <p>The levels and points the system suggested are shown here after you submit, so they cannot steer your own scores.</p>
             </Alert>
             {report.data.report.rubric_sections.map((section) => (
               <section key={section.position} className="signal-copy-flow">
@@ -696,7 +737,7 @@ function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; rep
           </div>
         ) : (
           <div className="signal-group-flow" data-check-run={checkRunId}>
-            <p className="signal-field-hint">The report is the instructor's record of this manuscript; your sheet is your own scoring. They are shown side by side and never combined.</p>
+            <p className="signal-field-hint">The system's reading is only a suggestion; your sheet is your own scoring. They are shown side by side and never combined. The panel's points come from the submitted sheets.</p>
             {report.data.report.rubric_sections.map((section) => (
               <ReportSectionCompare key={section.position} section={section} sheetSection={sheetSectionFor(section, sheet)} />
             ))}
@@ -706,28 +747,44 @@ function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; rep
   );
 }
 
-/** One rubric: the report's points and the sheet's points as two bars on the
- * same pass mark, then each criterion with the report's level and the
- * panelist's level side by side. A criterion the report has no level for
- * says so in a chip instead of leaving a blank. */
+/** One rubric: the panel's points (once sheets are in), the system's
+ * suggested points and the panelist's own as bars on the same pass mark, then
+ * each criterion with the system's level and the panelist's level side by
+ * side. A criterion with no system level says so in a chip instead of
+ * leaving a blank. */
 function ReportSectionCompare({ section, sheetSection }: { section: ReportSection; sheetSection: SheetSection | undefined }) {
   const reportPoints = section.achieved_points ?? null;
   const max = section.max_points ?? sheetSection?.max_points ?? null;
-  // Automatic grades the instructor has not confirmed are suggestions, not a
-  // record, so the bar is named for that and states no pass-mark position.
-  const unconfirmed = section.rating_basis === "automatic";
+  // The system's own points are a suggestion, not a result, so the bar is
+  // named for that and states no pass-mark position. Only the panel's points
+  // say where the manuscript stands.
+  const unconfirmed = isSystemSuggestion(section.rating_basis);
+  const reportWord = unconfirmed ? "System" : "Report";
+  const panelMax = typeof section.panel_max_points === "number" && section.panel_max_points > 0 ? section.panel_max_points : null;
+  const panelLook = PASS_STATE_LOOK[section.panel_state ?? "waiting"];
   const mine = sheetSection ? new Map(sheetSection.entries.map((entry) => [entry.criterion_id, entry])) : new Map<number, SheetEntryOut>();
   return (
     <section className="signal-report-compare" aria-labelledby={`report-section-${section.position}`}>
       <h4 id={`report-section-${section.position}`}>{section.title}</h4>
-      {max !== null && max > 0 && (
+      {((max !== null && max > 0) || panelMax !== null) && (
         <ul className="signal-vis-pass-bars signal-vis-list">
-          <li className="signal-vis-pass-bars__row">
-            <span className="signal-vis-person"><strong>{unconfirmed ? "Instructor's report, not yet confirmed" : "Instructor's report"}</strong></span>
-            <PassMarkTrack size="sm" passMark={section.pass_mark} value={reportPoints === null ? undefined : ratingOutOf100(reportPoints, max)}
-              text={reportPoints === null ? "No points on the report yet"
-                : <PassPositionText value={reportPoints} passMark={section.pass_mark} maxPoints={max} lead="Report" unconfirmed={unconfirmed} />} />
-          </li>
+          {panelMax !== null && (
+            <li className="signal-vis-pass-bars__row">
+              <span className="signal-vis-person"><strong>The panel</strong></span>
+              <PassMarkTrack size="sm" passMark={section.pass_mark} value={section.panel_points == null ? undefined : ratingOutOf100(section.panel_points, panelMax)}
+                provisional={(section.panel_sheets ?? 0) < (section.panel_assigned ?? 0)}
+                text={section.panel_points == null ? "No submitted sheet yet"
+                  : `Panel: ${points(section.panel_points)} of ${points(panelMax)} points, from ${section.panel_sheets ?? 0} of ${section.panel_assigned ?? 0} sheets, ${panelLook.word.toLowerCase()}`} />
+            </li>
+          )}
+          {max !== null && max > 0 && (
+            <li className="signal-vis-pass-bars__row">
+              <span className="signal-vis-person"><strong>{unconfirmed ? "System's suggestion" : "Instructor's report"}</strong></span>
+              <PassMarkTrack size="sm" passMark={section.pass_mark} value={reportPoints === null ? undefined : ratingOutOf100(reportPoints, max)}
+                text={reportPoints === null ? "No points on the report yet"
+                  : <PassPositionText value={reportPoints} passMark={section.pass_mark} maxPoints={max} lead={reportWord} unconfirmed={unconfirmed} />} />
+            </li>
+          )}
           {sheetSection && (
             <li className="signal-vis-pass-bars__row">
               <span className="signal-vis-person"><strong>Your sheet</strong></span>
@@ -740,7 +797,7 @@ function ReportSectionCompare({ section, sheetSection }: { section: ReportSectio
       {(section.n_presentation_criteria > 0 || (unconfirmed && section.rating_basis_label)) && (
         <p className="signal-vis-chips">
           {/* The report leaves presentation points out until the panel's are in; the sheet counts them. */}
-          {section.n_presentation_criteria > 0 && <IconChip icon="paper">Report: paper criteria only</IconChip>}
+          {section.n_presentation_criteria > 0 && <IconChip icon="paper">{reportWord}: paper criteria only</IconChip>}
           {unconfirmed && section.rating_basis_label && <IconChip icon="warning" tone="warning">{section.rating_basis_label}</IconChip>}
         </p>
       )}
@@ -752,10 +809,10 @@ function ReportSectionCompare({ section, sheetSection }: { section: ReportSectio
               <span className="signal-report-compare__text">{criterion.text}</span>
               <span className="signal-vis-chips">
                 {criterion.level
-                  ? <IconChip icon="rubric" label={`Report: ${criterion.level.name}, ${points(criterion.level.points)} of ${points(criterion.level.max_points)} points`}>
-                    Report: {criterion.level.name} · {points(criterion.level.points)} of {points(criterion.level.max_points)}
+                  ? <IconChip icon="rubric" label={`${reportWord}: ${criterion.level.name}, ${points(criterion.level.points)} of ${points(criterion.level.max_points)} points`}>
+                    {reportWord}: {criterion.level.name} · {points(criterion.level.points)} of {points(criterion.level.max_points)}
                   </IconChip>
-                  : <IconChip icon="minus">Report: no level recorded yet</IconChip>}
+                  : <IconChip icon="minus">{reportWord}: no level recorded yet</IconChip>}
                 {entry && (entry.level_name
                   ? <IconChip icon="pencil" tone="info" label={`You: ${entry.level_name}, ${points(entry.points ?? 0)} of ${points(entry.max_points)} points`}>
                     You: {entry.level_name} · {points(entry.points ?? 0)} of {points(entry.max_points)}

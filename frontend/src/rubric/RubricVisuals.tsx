@@ -4,9 +4,9 @@
 // (D-038) and are always written beside the picture.
 import { Link } from "react-router";
 import type { Criterion, Rubric, RubricKind } from "../api/types";
-import { IconChip, LevelSteps, PassMarkTrack, SplitBar } from "../ui/SetupVisuals";
+import { IconChip, LevelSteps, SplitBar } from "../ui/SetupVisuals";
 import { hasLevelledPaperCriterion } from "./levelRules";
-import { KIND_LABEL, passMarkLabel, taggedCount } from "./rubricFacts";
+import { KIND_LABEL, taggedCount } from "./rubricFacts";
 import { criteriaSplitParts, rubricScale, scaleText } from "./rubricScale";
 
 export const NO_LEVELS_CHIP = "No levels yet";
@@ -57,7 +57,7 @@ function pluralCriteria(count: number): string {
   return `${count} ${count === 1 ? "criterion" : "criteria"}`;
 }
 
-/** The scale, pass mark, criteria split and outcome tags, one titled tile
+/** The scale, criteria split and outcome tags, one titled tile
  * each, in the opened rubric. The list card carries none of them. */
 export function RubricSummaryTiles({ rubric }: { rubric: Rubric }) {
   const tagged = taggedCount(rubric.criteria);
@@ -66,12 +66,6 @@ export function RubricSummaryTiles({ rubric }: { rubric: Rubric }) {
       <div className="signal-vis-tile signal-vis-tile--wide">
         <p className="signal-vis-tile__label">Points scale</p>
         <RubricScaleVisual rubricId={rubric.id} criteria={rubric.criteria} size="md" />
-      </div>
-      <div className="signal-vis-tile">
-        <p className="signal-vis-tile__label">Pass mark</p>
-        {rubric.effective_pass_mark !== undefined
-          ? <PassMarkTrack passMark={rubric.effective_pass_mark} text={passMarkLabel(rubric)} />
-          : <span className="signal-vis-note">{passMarkLabel(rubric)}</span>}
       </div>
       <div className="signal-vis-tile">
         <p className="signal-vis-tile__label">Criteria</p>

@@ -139,7 +139,7 @@ export function SignInPage() {
       skipTarget="signin-form"
       skipLabel="Skip to sign-in form"
       lead="Check the evidence. Keep the decision human."
-      body="Instructors review each manuscript and record the decision. Panel members score the manuscripts their instructor assigns."
+      body="Instructors set up the checks and assign the panel. Panel members score the manuscripts, and the chair records the result."
     >
       <h1 id="signin-heading" ref={headingRef} tabIndex={-1}>
         Sign in to VERIDICAL

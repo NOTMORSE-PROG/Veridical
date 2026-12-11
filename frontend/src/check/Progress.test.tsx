@@ -197,7 +197,7 @@ describe("CheckProgressPage", () => {
       route: "/checks/5",
       path: "/checks/:checkRunId",
     });
-    const link = await screen.findByRole("link", { name: "Review" });
+    const link = await screen.findByRole("link", { name: "Open the report" });
     expect(link).toHaveAttribute("href", "/report/5/document");
     expect(screen.getByRole("status")).toHaveTextContent("Check finished. Open review to check the results and assessment limits.");
   });
@@ -209,7 +209,7 @@ describe("CheckProgressPage", () => {
       path: "/checks/:checkRunId",
     });
     await screen.findByText("Criteria grading");
-    expect(screen.queryByRole("link", { name: "Review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the report" })).not.toBeInTheDocument();
   });
 
   it("requires confirmation before cancelling and records the request through the run endpoint", async () => {
@@ -243,7 +243,7 @@ describe("CheckProgressPage", () => {
       route: "/checks/5",
       path: "/checks/:checkRunId",
     });
-    await screen.findByRole("link", { name: "Review" });
+    await screen.findByRole("link", { name: "Open the report" });
     expect(screen.getByText("Skipped")).toBeInTheDocument();
     // "Done" tags exist for the genuinely-completed stages, distinct text
     // from "Skipped" for the honestly-not-implemented integrity stage.
@@ -256,7 +256,7 @@ describe("CheckProgressPage", () => {
       route: "/checks/5",
       path: "/checks/:checkRunId",
     });
-    await screen.findByRole("link", { name: "Review" });
+    await screen.findByRole("link", { name: "Open the report" });
     expect(screen.getByText("Needs review")).toBeInTheDocument();
     expect(
       screen.getByText(/3 of 12 criteria were not graded by AI \(today's free AI capacity was reached\)/),
@@ -280,7 +280,7 @@ describe("CheckProgressPage", () => {
     expect(detail).toHaveTextContent("If a report is produced, review the ungraded criteria in manuscript review and record your own judgments. You can also start a new check later.");
     expect(detail).not.toHaveTextContent(/daily reset|graded normally|This completed run/);
     expect(screen.getByText("Needs review")).toBeInTheDocument();
-    if (status !== "done") expect(screen.queryByRole("link", { name: "Review" })).not.toBeInTheDocument();
+    if (status !== "done") expect(screen.queryByRole("link", { name: "Open the report" })).not.toBeInTheDocument();
   });
 
   it("does not promise a quota reset for an unknown degraded cause", async () => {
@@ -301,7 +301,7 @@ describe("CheckProgressPage", () => {
       } } },
     } }));
     renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
-    await screen.findByRole("link", { name: "Review" });
+    await screen.findByRole("link", { name: "Open the report" });
     expect(screen.queryByText("Needs review")).not.toBeInTheDocument();
     expect(screen.queryByText(/service was unavailable/)).not.toBeInTheDocument();
   });
@@ -378,7 +378,7 @@ describe("CheckProgressPage", () => {
       stage_status: { ...DEGRADED.stage_status, blocked: BLOCKED_ON_QUOTA.stage_status.blocked },
     } }));
     renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
-    await screen.findByRole("link", { name: "Review" });
+    await screen.findByRole("link", { name: "Open the report" });
     expect(screen.getByText("Needs review")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Check finished");
     expect(screen.queryByText("Cancellation requested")).not.toBeInTheDocument();
@@ -543,7 +543,7 @@ describe("AI configuration progress", () => {
     } } } };
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5": run }));
     renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
-    await screen.findByRole("link", { name: "Review" });
+    await screen.findByRole("link", { name: "Open the report" });
     expect(screen.getByText("Needs review")).toBeInTheDocument();
     const detail = screen.getByText(new RegExp(cause));
     expect(detail).toHaveTextContent("2 of 5 semantic criteria have no completed AI grade");
@@ -565,7 +565,7 @@ describe("stopped stage receipts", () => {
     expect(screen.queryByText("Not started yet")).not.toBeInTheDocument();
     expect(within(screen.getByRole("heading", { name: "Preparing the manuscript" }).closest("li")!).getByText("Done")).toBeVisible();
     expect(within(screen.getByRole("heading", { name: "Criteria grading" }).closest("li")!).getByText("Skipped")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the report" })).not.toBeInTheDocument();
   });
 });
 
@@ -597,12 +597,12 @@ describe("check progress in the manuscript's process", () => {
     await waitFor(() => expect(within(process).getAllByRole("listitem")[4]).toHaveTextContent("Waiting for sheets (2 of 3 in)"));
   });
 
-  it("makes Review the current step with a link once the check is done", async () => {
+  it("finishes Review with the check and links to it, leaving the panel as the current step", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/check-runs/5": DONE }));
     renderWithProviders(<CheckProgressPage />, { route: "/checks/5", path: "/checks/:checkRunId" });
     const process = await screen.findByRole("navigation", { name: "Process for this manuscript" });
     expect(within(process).getByRole("link", { name: "Step 3 of 6, Check, Done" })).toBeInTheDocument();
-    expect(within(process).getByRole("link", { name: "Step 4 of 6, Review, current" })).toHaveAttribute("href", "/report/5/document");
+    expect(within(process).getByRole("link", { name: "Step 4 of 6, Review, Done" })).toHaveAttribute("href", "/report/5/document");
   });
 
   it("names the place in the breadcrumb and keeps Cancel check an outline, not a filled red button", async () => {

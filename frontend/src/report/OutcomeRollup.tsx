@@ -15,7 +15,7 @@ import { Disclosure } from "../ui/Disclosure";
 import { MeterBar } from "../ui/MeterBar";
 import { Panel } from "../ui/Panel";
 import { PointsBar, PointsBarKey } from "./ReportVisuals";
-import { pointsBar, pointsText } from "./reportVisualData";
+import { pointsBar, pointsText, suggestedBasis } from "./reportVisualData";
 import { formatPoints, wholeOutOf100 } from "../rubric/rubricFacts";
 import { useRefreshOutcomeTags } from "../outcomes/useOutcomes";
 
@@ -67,7 +67,7 @@ function OutcomeTable({ title, rows, showCaption }: { title: string; rows: Outco
                 </th>
                 <td>
                   {hasScale ? <>
-                    <span>{row.rating_basis === "automatic" ? "Suggested " : ""}{formatPoints(row.achieved_points!)} of {formatPoints(row.max_points!)}</span>
+                    <span>{suggestedBasis(row.rating_basis) ? "Suggested " : ""}{formatPoints(row.achieved_points!)} of {formatPoints(row.max_points!)}</span>
                     <MeterBar value={row.achieved_points!} max={row.max_points!} slim />
                   </> : "No points scale"}
                 </td>
@@ -100,7 +100,7 @@ function OutcomeBars({ title, rows, showTitle }: { title: string; rows: OutcomeR
       <ul className="signal-rv-outcome-list" aria-label={`Student Outcomes, ${title}`}>
         {rows.map((row) => {
           const hasScale = row.achieved_points !== null && row.max_points !== null && row.max_points > 0;
-          const basis = row.rating_basis === "automatic" ? "suggested" : "recorded";
+          const basis = suggestedBasis(row.rating_basis) ? "suggested" : "recorded";
           return (
             <li key={`${row.so_set_id}-${row.code}`} className="signal-rv-outcome">
               <span className="signal-rv-outcome__name">

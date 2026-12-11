@@ -1,0 +1,353 @@
+/*
+ * The panelist's desk (V-116): the top-bar shell, the manuscript cards, and
+ * the findings and result tabs. Tokens only; no raw colour or size.
+ */
+@layer components {
+  /* Shell ------------------------------------------------------------------ */
+  .signal-app--panelist {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  /* The bar is always on screen, so anything that offsets a sticky part by
+     the top chrome counts it, as the narrow window's menu bar does. */
+  :root:has(.signal-app--panelist) {
+    --signal-workspace-header-height: var(--signal-workspace-header-compact-height);
+    scroll-padding-block-start: var(--signal-workspace-header-compact-height);
+  }
+
+  .signal-panelist-bar {
+    --signal-panelist-bar-ink-quiet: color-mix(in srgb, var(--color-signal-surface) 78%, transparent);
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--signal-z-navigation);
+    min-block-size: var(--signal-workspace-header-compact-height);
+    display: flex;
+    align-items: center;
+    gap: var(--signal-space-5);
+    padding-inline: var(--signal-space-6);
+    background: var(--color-signal-role-panelist);
+    color: var(--color-signal-surface);
+  }
+
+  .signal-panelist-bar__nav {
+    margin-inline-end: auto;
+  }
+
+  .signal-panelist-bar__nav ul {
+    display: flex;
+    gap: var(--signal-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-panelist-bar__link {
+    min-block-size: var(--signal-control-height);
+    display: inline-flex;
+    align-items: center;
+    border-block-end: var(--signal-border-emphasis) solid transparent;
+    padding-inline: var(--signal-space-3);
+    color: var(--signal-panelist-bar-ink-quiet);
+    font: var(--signal-weight-semibold) var(--signal-type-label) / var(--signal-line-control) var(--font-signal-interface);
+    text-decoration: none;
+  }
+
+  .signal-panelist-bar__link:hover {
+    color: var(--color-signal-surface);
+  }
+
+  /* Yellow marks the current place, here as in the side navigation. */
+  .signal-panelist-bar__link[aria-current="page"] {
+    border-block-end-color: var(--color-signal-brand);
+    color: var(--color-signal-surface);
+  }
+
+  .signal-panelist-bar__role {
+    border: var(--signal-border-hairline) solid var(--color-signal-border-on-dark);
+    border-radius: var(--signal-radius-pill);
+    padding: var(--signal-space-1) var(--signal-space-3);
+    font-size: var(--signal-type-label);
+    font-weight: var(--signal-weight-semibold);
+    line-height: var(--signal-line-label);
+  }
+
+  .signal-panelist-bar .signal-topbar__test {
+    margin-inline-start: 0;
+  }
+
+  .signal-panelist-bar__account-trigger {
+    min-block-size: var(--signal-control-height);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    border: var(--signal-border-hairline) solid transparent;
+    border-radius: var(--signal-radius-control);
+    padding-inline: var(--signal-space-2);
+    background: transparent;
+    color: var(--color-signal-surface);
+    font: var(--signal-weight-semibold) var(--signal-type-label) / var(--signal-line-control) var(--font-signal-interface);
+    cursor: pointer;
+  }
+
+  .signal-panelist-bar__account-trigger:hover {
+    border-color: var(--color-signal-border-on-dark);
+  }
+
+  .signal-panelist-bar__initials {
+    inline-size: var(--signal-account-initials-size);
+    block-size: var(--signal-account-initials-size);
+    display: grid;
+    place-items: center;
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-surface);
+    color: var(--color-signal-role-panelist);
+    font-size: var(--signal-type-meta);
+    font-weight: var(--signal-weight-bold);
+  }
+
+  .signal-panelist-bar__name {
+    max-inline-size: var(--signal-space-24);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The account panel opens from a bar at the top, so it hangs below it. */
+  .signal-panelist-bar__account .signal-account__panel {
+    color: var(--color-signal-ink);
+  }
+
+  /* Home: one card per manuscript --------------------------------------------- */
+  .signal-panelist-cards {
+    display: grid;
+    gap: var(--signal-rhythm-group);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-panelist-card {
+    display: grid;
+    gap: var(--signal-rhythm-card-stack);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-rhythm-card-padding);
+    background: var(--color-signal-surface);
+  }
+
+  .signal-panelist-card__identity h2 {
+    margin: 0;
+    font: var(--signal-weight-semibold) var(--signal-type-subhead) / var(--signal-line-section) var(--font-signal-display);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-panelist-card__identity p {
+    margin: var(--signal-space-1) 0 0;
+  }
+
+  /* Findings ---------------------------------------------------------------- */
+  .signal-panelist-findings,
+  .signal-panelist-result {
+    display: grid;
+    gap: var(--signal-rhythm-group);
+  }
+
+  .signal-panelist-finding-list {
+    display: grid;
+    gap: var(--signal-rhythm-group);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-panelist-finding > article {
+    display: grid;
+    gap: var(--signal-rhythm-card-stack);
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-rhythm-card-padding);
+    background: var(--color-signal-surface);
+  }
+
+  /* A finding the panel has settled sits back from one still open. */
+  .signal-panelist-finding[data-settled] > article {
+    background: var(--color-signal-surface-muted);
+  }
+
+  .signal-panelist-finding__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+  }
+
+  .signal-panelist-finding__head h3 {
+    margin: 0;
+    margin-inline-end: auto;
+    font-size: var(--signal-type-body-lg);
+    font-weight: var(--signal-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-panelist-finding__excerpt {
+    margin: 0;
+    border-inline-start: var(--signal-border-emphasis) solid var(--color-signal-border-strong);
+    padding-inline-start: var(--signal-space-4);
+    color: var(--color-signal-ink-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-panelist-finding__state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+  }
+
+  .signal-panelist-finding__quote {
+    margin: 0;
+    max-inline-size: var(--signal-prose-width);
+    overflow-wrap: anywhere;
+  }
+
+  .signal-panelist-finding__form {
+    display: grid;
+    gap: var(--signal-rhythm-control);
+    border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding-block-start: var(--signal-rhythm-control);
+  }
+
+  .signal-panelist-finding__history-list {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: var(--signal-space-2) 0 0;
+    padding-inline-start: var(--signal-space-5);
+  }
+
+  /* Result ------------------------------------------------------------------ */
+  .signal-panelist-result__block {
+    display: grid;
+    gap: var(--signal-rhythm-control);
+  }
+
+  .signal-panelist-result__block h3 {
+    margin: 0;
+    font-size: var(--signal-type-body-lg);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-panelist-result__recorded {
+    justify-items: start;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-panel);
+    padding: var(--signal-rhythm-card-padding);
+    background: var(--color-signal-surface);
+  }
+
+  .signal-panelist-choices {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  .signal-panelist-choices legend {
+    padding: 0;
+    margin-block-end: var(--signal-space-2);
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  /* The three results have equal weight, so none is nudged. */
+  .signal-panelist-choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--signal-space-3);
+    align-items: start;
+    border: var(--signal-border-hairline) solid var(--color-signal-border);
+    border-radius: var(--signal-radius-control);
+    padding: var(--signal-space-3) var(--signal-space-4);
+    background: var(--color-signal-surface);
+    cursor: pointer;
+  }
+
+  .signal-panelist-choice:has(input:checked) {
+    border-color: var(--color-signal-ink);
+    outline: var(--signal-border-emphasis) solid var(--color-signal-brand);
+  }
+
+  .signal-panelist-choice input {
+    grid-row: 1 / span 2;
+    margin-block-start: var(--signal-space-1);
+  }
+
+  .signal-panelist-choice__title {
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-panelist-choice__description {
+    grid-column: 2;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-panelist-locked {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--signal-space-2);
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-label);
+  }
+
+  .signal-panelist-sheets-table th,
+  .signal-panelist-sheets-table td {
+    vertical-align: top;
+  }
+
+  /* Result and sheet tabs sit in a narrow column; nothing in them may push it wider. */
+  .signal-panelist-result,
+  .signal-panelist-result > *,
+  .signal-panelist-result__block {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* One line per rubric: the name, the bar, then its words, stacked. */
+  .signal-panelist-points .signal-vis-pass-bars__row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .signal-panelist-points .signal-vis-track {
+    inline-size: 100%;
+  }
+
+  /* The sheets table wraps its cells first and scrolls inside its own box
+     only when that is not enough. */
+  .signal-panelist-result .signal-points-table__scroll {
+    max-inline-size: 100%;
+    overflow-x: auto;
+  }
+
+  .signal-panelist-sheets-table {
+    min-inline-size: 0;
+  }
+
+  .signal-panelist-sheets-table th,
+  .signal-panelist-sheets-table td {
+    overflow-wrap: anywhere;
+  }
+
+  /* A bar built from fewer sheets than the panel is a plain quiet fill, not
+     an outline; the words beside it say it is partial. */
+  .signal-panelist-result .signal-vis-track--provisional .signal-vis-track__fill,
+  .signal-score-sheet .signal-vis-track--provisional .signal-vis-track__fill {
+    y: 0;
+    height: 100%;
+    fill: color-mix(in srgb, var(--color-signal-foundation) 45%, var(--color-signal-surface));
+    stroke: none;
+    stroke-dasharray: none;
+  }
+}

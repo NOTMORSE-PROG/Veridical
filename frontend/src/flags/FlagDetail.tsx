@@ -4,7 +4,8 @@ import { ReviewDeskReturnLink } from "../routing/ReviewDeskReturnLink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { ApiError } from "../api/client";
-import { FindingModeDisclosure, FlagReviewActions } from "./FlagReviewActions";
+import { FindingModeDisclosure } from "./FindingModeDisclosure";
+import { FindingStateReadout } from "./FindingStateReadout";
 import { OwnedManuscriptSourcePane } from "../document/ManuscriptSourcePane";
 import { useReviewWorkspaceCapacity } from "../document/useReviewWorkspaceCapacity";
 import { claimFocusContinuation, type FocusContinuation } from "../routing/focusContinuation";
@@ -27,7 +28,6 @@ import { ActionLink } from "../ui/ActionLink";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { PValueComparison } from "./PValueComparison";
-import { StatCorrectionSection } from "./StatCorrection";
 import { AgreementComparison, type AgreementStatementRole } from "./AgreementComparison";
 import { CitationComparison } from "./CitationComparison";
 import { CitationSourceLinks } from "./CitationSourceLinks";
@@ -170,7 +170,6 @@ export function FlagDetailPage() {
   const optionalComparison = Boolean(flag && isOptionalComparisonLead(flag));
   const leadIdentity = flag && optionalComparison ? comparisonLeadIdentity(flag, leadContext?.snapshot) : undefined;
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const resolutionRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -255,7 +254,7 @@ export function FlagDetailPage() {
           "Evidence",
         ]}
         purpose={flag?.criterion_text ? <p>Related criterion: {flag.criterion_text}</p> : undefined}
-        meta={flag ? <div className="signal-flag-status"><span className={`signal-severity signal-severity--${optionalComparison ? "low" : flag.severity}`}>{optionalComparison ? COMPARISON_LEAD_COPY.badge : flag.affects_readiness === false && isRecencyNote(flag) ? RECENCY_NOTE_LABEL : SEVERITY_LABEL[flag.severity]}</span>{flag.overridden && <span className="signal-resolution-state">{flag.confirmed_citation_source ? "Source confirmed" : "Overridden"}</span>}</div> : undefined}
+        meta={flag ? <div className="signal-flag-status"><span className={`signal-severity signal-severity--${optionalComparison ? "low" : flag.severity}`}>{optionalComparison ? COMPARISON_LEAD_COPY.badge : flag.affects_readiness === false && isRecencyNote(flag) ? RECENCY_NOTE_LABEL : SEVERITY_LABEL[flag.severity]}</span>{flag.overridden && <span className="signal-resolution-state">{flag.confirmed_citation_source ? "Source confirmed" : "Dismissed"}</span>}</div> : undefined}
       />
 
       {!validId ? (
@@ -297,8 +296,7 @@ export function FlagDetailPage() {
               <section className="signal-flag-summary" aria-label="Reasoning and verification"><FindingReasoning flag={flag} /></section>
               <CitationHistoryWarning flag={flag} />
               {flag.first_upload_context && <Alert title="Limited first-upload comparison context" tone="info">This signal was created while there were few manuscripts to compare against. The severity was not changed by that limitation.</Alert>}
-              <StatCorrectionSection flag={flag} />
-              <div ref={resolutionRef} tabIndex={-1}><FlagReviewActions key={`${flag.check_run_id}:${flag.id}`} flag={flag} /></div>
+              <FindingStateReadout flag={flag} />
             </div>
           </section>
         </>

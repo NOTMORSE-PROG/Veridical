@@ -8,12 +8,12 @@ function stats(counts: Partial<DashboardStats>): DashboardStats {
 
 describe("readiness takeaway in plain words", () => {
   it("speaks of one manuscript as it", () => {
-    expect(readinessFigures(stats({ needs_review_count: 1, manuscripts_checked: 1 })).takeaway).toBe("1 manuscript checked; it needs review.");
+    expect(readinessFigures(stats({ needs_review_count: 1, manuscripts_checked: 1 })).takeaway).toBe("1 manuscript checked; it is in the Needs Review band.");
     expect(readinessFigures(stats({ ready_count: 1, manuscripts_checked: 1 })).takeaway).toBe("1 manuscript checked; it is ready.");
   });
 
   it("says all or most for several", () => {
-    expect(readinessFigures(stats({ needs_review_count: 2, manuscripts_checked: 2 })).takeaway).toBe("2 manuscripts checked; all need review.");
+    expect(readinessFigures(stats({ needs_review_count: 2, manuscripts_checked: 2 })).takeaway).toBe("2 manuscripts checked; all are in the Needs Review band.");
     expect(readinessFigures(stats({ not_ready_count: 2, ready_count: 1, manuscripts_checked: 3 })).takeaway).toBe("3 manuscripts checked; most are not ready.");
   });
 });

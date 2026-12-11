@@ -1,0 +1,42 @@
+// How a finding's shared state and history read to the instructor (D-043).
+// The panel acts on findings; the instructor reads who did what.
+import type { FindingHistoryAction, FindingHistoryItemOut, FlagOut } from "../api/types";
+
+export const FINDING_STATE_COPY = {
+  heading: "Where this finding stands",
+  historyHeading: "History",
+  noHistory: "Nobody has acted on this finding yet.",
+  readOnlyNote: "The panel members review findings. You can read what they did and their notes here.",
+  loading: "Loading the history.",
+  loadFailed: "The history could not be loaded.",
+  noNote: "No note was written.",
+} as const;
+
+export const FINDING_ACTION_WORDS: Record<FindingHistoryAction, string> = {
+  dismissed: "dismissed this finding",
+  confirmed: "confirmed this finding",
+  source_confirmed: "confirmed the cited source",
+  reopened: "reopened this finding after a corrected value",
+  values_corrected: "corrected the values it rests on",
+  annotated: "added a note",
+};
+
+export type FindingStateKey = "open" | "dismissed" | "confirmed";
+
+/** The state the finding is in now, from the finding itself. */
+export function findingState(flag: Pick<FlagOut, "overridden" | "finding_confirmed">): FindingStateKey {
+  if (flag.overridden) return "dismissed";
+  return flag.finding_confirmed ? "confirmed" : "open";
+}
+
+export const FINDING_STATE_LABEL: Record<FindingStateKey, string> = {
+  open: "Open",
+  dismissed: "Dismissed",
+  confirmed: "Confirmed",
+};
+
+/** "Maria Cruz (panel member) dismissed this finding", or the instructor's earlier action. */
+export function historyLine(item: FindingHistoryItemOut): string {
+  const who = item.actor_role === "panelist" ? `${item.actor_name} (panel member)` : `${item.actor_name} (instructor, earlier)`;
+  return `${who} ${FINDING_ACTION_WORDS[item.action]}`;
+}

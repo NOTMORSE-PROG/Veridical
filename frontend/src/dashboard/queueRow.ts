@@ -17,7 +17,8 @@ export function panelFactsForCheck(groups: readonly OverviewGroupOut[] | undefin
   const onPanel = new Set(active.map((member) => member.panelist_id));
   const submitted = (group.latest_check?.sheets ?? [])
     .filter((sheet) => sheet.state === "submitted" && onPanel.has(sheet.panelist_id)).length;
-  return { assigned: active.length, submitted, href: `/panel/checks/${checkRunId}` };
+  const chair = group.panelists.some((member) => (member.is_chair || member.panelist_id === group.chair_id) && !member.deactivated_at);
+  return { assigned: active.length, submitted, href: `/panel/checks/${checkRunId}`, chair };
 }
 
 function manuscriptState(row: ManuscriptListItem): ProcessFacts["manuscript"]["state"] {
@@ -28,20 +29,19 @@ function manuscriptState(row: ManuscriptListItem): ProcessFacts["manuscript"]["s
 
 /**
  * The six steps for one row, or null when the position cannot be told
- * honestly: the check and the review are finished, but whether a panel is
- * scoring this manuscript is not known.
+ * honestly: the check is finished, but whether a panel is scoring this
+ * manuscript is not known.
  */
 export function queueSteps(row: ManuscriptListItem, known: { rubricConfirmed: boolean; panel: ProcessFacts["panel"] }): ProcessStep[] | null {
   const checkDone = row.latest_check_run_status === "done";
-  // A recorded decision closes the review, whatever was still open then.
-  const pending = row.latest_decision ? 0 : row.escalations_awaiting_review;
-  const reviewDone = checkDone && pending === 0;
-  if (reviewDone && known.panel === undefined) return null;
+  // Once the check is done the place depends on the panel; a recorded result
+  // settles it without knowing the panel.
+  if (checkDone && known.panel === undefined && !row.latest_decision) return null;
   return buildProcessSteps({
     rubric: { confirmed: known.rubricConfirmed || row.latest_check_run_status !== null },
     manuscript: { state: manuscriptState(row) },
     check: { status: row.latest_check_run_status },
-    review: checkDone ? { pendingCriteria: pending, openFindings: 0 } : {},
+    review: {},
     panel: checkDone ? known.panel : undefined,
     result: { decision: checkDone ? row.latest_decision : null },
   });

@@ -151,12 +151,11 @@ describe("retained assessment provenance", () => {
   });
 });
 
-it("keeps a criterion still waiting in its place, linked to where it is graded", () => {
+it("keeps a criterion still waiting in its place, marked as left for the panel", () => {
   renderWithProviders(<SignalCriteriaResults checkRunId={3} results={[row(), row({ criterion_id: 2, text: "Bibliography", outcome: "escalated", score: null })]} />);
   expect(screen.getByText("2 records")).toBeInTheDocument();
-  expect(screen.getByText("Waiting for your judgment")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Grade this criterion: Bibliography" }))
-    .toHaveAttribute("href", "/report/3/document?view=decision&step=criteria&pane=review&criterion=2");
+  expect(screen.getAllByText("No system level").length).toBeGreaterThan(0);
+  expect(screen.queryByRole("link", { name: /Grade this criterion/ })).not.toBeInTheDocument();
 });
 
 it("does not present a standalone recorded location as an excerpt", () => {

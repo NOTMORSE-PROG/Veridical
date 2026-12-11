@@ -26,7 +26,7 @@ import {
   readinessFigures,
   scopePhrase,
 } from "./overviewData";
-import { activityFigures, RUBRIC_PASS_COPY, rubricPassFigures, rubricPassLabel } from "./rubricPassData";
+import { activityFigures, RUBRIC_PASS_COPY, rubricPassFigures, rubricPassLabel, waitingForPanel } from "./rubricPassData";
 import { useRubricPass } from "./useOverview";
 
 /** "{Thing} could not be loaded" in place of the failed block only. */
@@ -141,7 +141,7 @@ function RubricPassChart({ overview }: { overview: RubricPassOverview }) {
       table={{
         caption: OVERVIEW_COPY.rubricTitle,
         columns: ["Rubric", "Pass mark", RUBRIC_PASS_COPY.met, RUBRIC_PASS_COPY.below, RUBRIC_PASS_COPY.notStated, "No points scale"],
-        rows: overview.rubrics.map((row) => [row.title, outOf100(row.pass_mark), row.met, row.not_met, row.not_stated, row.no_points_scale] as const),
+        rows: overview.rubrics.map((row) => [row.title, outOf100(row.pass_mark), row.met, row.not_met, waitingForPanel(row), row.no_points_scale] as const),
       }}
     >
       <ul className="signal-overview__programs">
@@ -153,7 +153,7 @@ function RubricPassChart({ overview }: { overview: RubricPassOverview }) {
               segments={[
                 { label: RUBRIC_PASS_COPY.met, value: row.met, series: "a" },
                 { label: RUBRIC_PASS_COPY.below, value: row.not_met, series: "b" },
-                { label: RUBRIC_PASS_COPY.notStated, value: row.not_stated, series: "c" },
+                { label: RUBRIC_PASS_COPY.notStated, value: waitingForPanel(row), series: "c" },
               ]}
             />
           </li>

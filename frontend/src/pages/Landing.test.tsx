@@ -113,7 +113,7 @@ describe("LandingRoute (screen 4v)", () => {
     const { container } = renderWithProviders(<LandingRoute />);
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.getByText(/the instructor records the decision/i)).toBeInTheDocument();
+    expect(screen.getByText(/its chair records the result/i)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/%|percent|accura/i);
   });
 

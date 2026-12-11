@@ -181,7 +181,7 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
   },
   {
     id: "my-sheets",
-    label: "My score sheets",
+    label: "My manuscripts",
     description: "Manuscripts the instructor assigned to you",
     to: "/my-sheets",
     icon: "sheets",
@@ -194,7 +194,7 @@ export const SIGNAL_NAVIGATION: readonly SignalNavigationRoute[] = [
 /** Where the brand link and a fresh sign-in land, per role. */
 export const SIGNAL_NAVIGATION_HOME: Readonly<Record<SignalNavRole, { to: string; label: string }>> = {
   instructor: { to: "/overview", label: "Overview" },
-  panelist: { to: "/my-sheets", label: "My score sheets" },
+  panelist: { to: "/my-sheets", label: "My manuscripts" },
 };
 
 /** Where a signed-in instructor lands when nothing more specific was asked for. */
@@ -207,6 +207,12 @@ export const PANELIST_HOME = "/my-sheets";
  * and every account it knows is an instructor. */
 export function accountRole(account: { role?: SignalNavRole } | null | undefined): SignalNavRole {
   return account?.role === "panelist" ? "panelist" : "instructor";
+}
+
+/** One manuscript's desk. `tab` opens it on that tab (the chair's "result",
+ * for one). */
+export function panelistDeskPath(checkRunId: number, tab?: string): string {
+  return `${PANELIST_HOME}/${checkRunId}${tab ? `?tab=${encodeURIComponent(tab)}` : ""}`;
 }
 
 /** Paths a panelist may open. Everything else signed-in is instructor work. */

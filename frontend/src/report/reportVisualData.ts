@@ -4,7 +4,7 @@
 // Nothing here turns readiness into a number: a rubric's own points are a
 // printed scale (D-038), counts are counts, and every visual also gets the
 // sentence returned beside it.
-import type { CriterionLevel, FlagSummaryOut, PanelSummaryOut, ReportOut, ResultRowCommon, RubricLevel, RubricSection } from "../api/types";
+import type { CriterionLevel, FlagSummaryOut, PanelSummaryOut, RatingBasis, ReportOut, ResultRowCommon, RubricLevel, RubricSection } from "../api/types";
 import { isOptionalComparisonLead } from "../domain/comparisonLeadIdentity";
 import { isUncountedRecencyNote } from "../domain/findingSummary";
 import { isLegacyUndecided } from "../domain/undecidedPairs";
@@ -20,6 +20,12 @@ function share(value: number, whole: number): string {
 }
 
 export type PointsBasis = "recorded" | "suggested";
+
+/** Points the system worked out and nobody stands behind yet: automatic
+ * grades, or a rubric still waiting for the panel's first sheet. */
+export function suggestedBasis(basis: RatingBasis | null | undefined): boolean {
+  return basis === "automatic" || basis === "waiting";
+}
 
 export interface PointsBarModel {
   /** How far the fill runs along the track. */
@@ -50,14 +56,39 @@ export interface RubricPointsModel {
   spoken: string;
 }
 
-/** Null for a rubric with no points scale: there is nothing to draw. */
-export function rubricPoints(section: Pick<RubricSection, "title" | "achieved_points" | "max_points" | "pass_mark" | "rating_basis">): RubricPointsModel | null {
-  if (section.achieved_points === null || section.max_points === null || !(section.max_points > 0)) return null;
-  const basis: PointsBasis = section.rating_basis === "automatic" ? "suggested" : "recorded";
-  const points = pointsText(section.achieved_points, section.max_points, basis);
+/** Null for a rubric with no points scale: there is nothing to draw. With the
+ * panel's reading the bar is the panel's mean points; before any sheet is in
+ * it is empty and the key says so. */
+/** The system's own points for a section: a person's recorded points, else the suggestion. */
+export function systemPoints(section: Pick<RubricSection, "achieved_points" | "suggested_points">): { value: number | null; suggested: boolean } {
+  if (section.achieved_points !== null && section.achieved_points !== undefined) return { value: section.achieved_points, suggested: false };
+  const value = section.suggested_points ?? null;
+  return { value, suggested: value !== null };
+}
+
+export function rubricPoints(section: Pick<RubricSection, "title" | "achieved_points" | "suggested_points" | "max_points" | "pass_mark" | "rating_basis" | "panel_points" | "panel_max_points" | "panel_sheets" | "panel_state">): RubricPointsModel | null {
+  if (section.panel_state !== undefined) {
+    const possible = section.panel_max_points ?? section.max_points;
+    if (possible === null || possible === undefined || !(possible > 0)) return null;
+    const passMark = passMarkText(section.pass_mark, possible);
+    const sheets = section.panel_sheets ?? 0;
+    const from = sheets > 0 ? ` from ${sheets} ${sheets === 1 ? "sheet" : "sheets"}` : "";
+    const have = section.panel_points !== null && section.panel_points !== undefined;
+    const points = have ? `Panel ${pointsText(section.panel_points!, possible, "recorded")}${from}` : "No panel points yet";
+    return {
+      bar: pointsBar(have ? section.panel_points! : 0, possible, section.pass_mark, "recorded"),
+      points,
+      passMark,
+      spoken: `${section.title}: ${points}. ${passMark}.`,
+    };
+  }
+  const own = systemPoints(section);
+  if (own.value === null || section.max_points === null || !(section.max_points > 0)) return null;
+  const basis: PointsBasis = own.suggested || suggestedBasis(section.rating_basis) ? "suggested" : "recorded";
+  const points = pointsText(own.value, section.max_points, basis);
   const passMark = passMarkText(section.pass_mark, section.max_points);
   return {
-    bar: pointsBar(section.achieved_points, section.max_points, section.pass_mark, basis),
+    bar: pointsBar(own.value, section.max_points, section.pass_mark, basis),
     points,
     passMark,
     spoken: `${section.title}: ${points}. ${passMark}.`,
@@ -104,7 +135,7 @@ export function criteriaProgress(report: Pick<ReportOut, "results" | "pending_re
       { id: "proposed", label: "proposed", value: proposed },
       { id: "ungraded", label: "not graded", value: ungraded },
     ],
-    spoken: `${total} ${noun}: ${confirmed} confirmed, ${proposed} proposed, ${ungraded} not graded. ${waiting} waiting for you.`,
+    spoken: `${total} ${noun}: ${confirmed} confirmed, ${proposed} proposed, ${ungraded} not graded. ${waiting} with no system level.`,
   };
 }
 
@@ -121,7 +152,7 @@ export function criterionState(row: Pick<ResultRowCommon, "outcome" | "resolutio
 export const CRITERION_STATE_LABEL: Record<CriterionState, string> = {
   confirmed: "Confirmed",
   proposed: "Proposed",
-  waiting: "Waiting for you",
+  waiting: "No system level",
   not_assessed: "Not assessed",
 };
 

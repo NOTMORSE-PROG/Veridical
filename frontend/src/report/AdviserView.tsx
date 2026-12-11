@@ -4,6 +4,9 @@ import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, us
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import { DECISION_LABEL } from "../domain/decisionTone";
+import { reportResult, resultByline } from "../domain/panelStatus";
+import { RubricPointsPanel } from "./RubricSections";
+import type { RubricSection } from "../api/types";
 import { UNGROUPED_LABEL, manuscriptIdentity } from "../domain/manuscriptLabel";
 import { isUnresolvedSharedCriterion } from "../domain/sharedCriterionReview";
 import { Alert } from "../ui/Alert";
@@ -166,6 +169,7 @@ export function AdviserViewPage() {
   const details = data.detail_snapshot === "current" ? data.finding_details ?? [] : [];
   const identity = manuscriptIdentity(report.manuscript_group_label, report.manuscript_original_filename);
   const pendingCount = report.results.filter(isUnresolvedSharedCriterion).length;
+  const result = reportResult(report);
   const scopeUnconfirmed = unconfirmedAutomaticRuleRows(report.results, true).length > 0;
   const requestedIndex = report.results.findIndex(row => row.criterion_id === requestedCriterion);
   const selectedIndex = requestedIndex < 0 ? 0 : requestedIndex;
@@ -198,8 +202,8 @@ export function AdviserViewPage() {
 
         <SharedAssessmentContext report={report} />
 
-        <section className="signal-shared-verdict" aria-labelledby="shared-band-heading"><div><p className="signal-section-kicker">{scopeUnconfirmed ? "Saved readiness band" : "VERIDICAL readiness band"}</p><h2 id="shared-band-heading">{report.status === "ready" ? "Ready" : report.status === "conditionally_ready" ? "Conditionally Ready" : report.status === "not_ready" ? "Not Ready" : "Needs Review"}</h2><p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity signals. It does not approve or block a defense."}</p><RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} publicView linkToRecords={false} /></div><dl><div><dt>Unresolved criteria</dt><dd>{pendingCount}</dd></div><div><dt>Instructor decision</dt><dd>{report.decision ? DECISION_LABEL[report.decision] : "Not recorded"}</dd></div></dl><div className="signal-control-cluster"><ActionLink to={{ pathname: location.pathname, search: sectionSearch("grades").toString(), hash: "criteria-results-heading" }} onClick={focusSharedSection} variant="secondary">Review criterion records</ActionLink><ActionLink to={{ pathname: location.pathname, search: location.search, hash: "shared-decision-heading" }} onClick={focusSharedSection} variant="quiet">Read final decision</ActionLink></div></section>
-        <section className="signal-shared-decision" aria-labelledby="shared-decision-heading"><div><p className="signal-section-kicker">Instructor authority</p><h2 id="shared-decision-heading" tabIndex={-1}>Final decision</h2></div>{report.decision ? <><span className={`signal-decision signal-decision--${report.decision}`}>{DECISION_LABEL[report.decision]}</span><p>Recorded by the instructor. VERIDICAL did not make this decision.</p>{report.decision_note && <blockquote><strong>Decision note</strong><span>{report.decision_note}</span></blockquote>}</> : <><p>No final instructor decision has been recorded.</p><p>The readiness band above is an aid for review, not an approval or block.</p></>}</section>
+        <section className="signal-shared-verdict" aria-labelledby="shared-band-heading"><div><p className="signal-section-kicker">{scopeUnconfirmed ? "Saved readiness band" : "System's suggested band"}</p><h2 id="shared-band-heading">{report.status === "ready" ? "Ready" : report.status === "conditionally_ready" ? "Conditionally Ready" : report.status === "not_ready" ? "Not Ready" : "Needs Review"}</h2><p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity signals. It does not approve or block a defense."}</p><RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} publicView linkToRecords={false} /></div><dl><div><dt>Without a system level</dt><dd>{pendingCount}</dd></div><div><dt>Recorded result</dt><dd>{result ? DECISION_LABEL[result.decision] : "Not recorded"}</dd></div></dl><div className="signal-control-cluster"><ActionLink to={{ pathname: location.pathname, search: sectionSearch("grades").toString(), hash: "criteria-results-heading" }} onClick={focusSharedSection} variant="secondary">Review criterion records</ActionLink><ActionLink to={{ pathname: location.pathname, search: location.search, hash: "shared-decision-heading" }} onClick={focusSharedSection} variant="quiet">Read final decision</ActionLink></div></section>
+        <section className="signal-shared-decision" aria-labelledby="shared-decision-heading"><div><p className="signal-section-kicker">Panel authority</p><h2 id="shared-decision-heading" tabIndex={-1}>Final decision</h2></div>{result ? <><span className={`signal-decision signal-decision--${result.decision}`}>{DECISION_LABEL[result.decision]}</span><p>{resultByline(result)}. VERIDICAL did not make this decision.</p>{result.recorded_by_role === "panel_chair" && (result.missing_sheets ?? null) !== null || (result.missing_sheet_count ?? null) !== null ? <p><strong>Sheets not in when it was recorded:</strong> {(result.missing_sheets ?? []).length > 0 ? result.missing_sheets!.join(", ") : (result.missing_sheet_count ?? 0) > 0 ? String(result.missing_sheet_count) : "none, every sheet was in"}</p> : null}{result.note && <blockquote><strong>Note</strong><span>{result.note}</span></blockquote>}</> : <><p>No result has been recorded by the panel chair.</p><p>The band above is the system's suggestion for review, not an approval or block.</p></>}{report.system_reading_note && <p className="signal-field-hint">{report.system_reading_note}</p>}</section>
 
         <div role="tablist" aria-label="Shared report sections" className="signal-record-tabs">{(["grades", "findings"] as const).map(section =>
           <button key={section} type="button" role="tab" id={`shared-tab-${section}`} aria-selected={selectedSection === section} tabIndex={selectedSection === section ? 0 : -1}
@@ -211,9 +215,10 @@ export function AdviserViewPage() {
               setParams(sectionSearch(next), { preventScrollReset: true });
               requestAnimationFrame(() => document.getElementById(`shared-tab-${next}`)?.focus({ preventScroll: true }));
             }}>{section === "grades" ? "Grades" : "Findings"}</button>)}</div>
+        {selectedSection === "grades" && (report.rubric_sections?.length ?? 0) > 0 && <RubricPointsPanel sections={report.rubric_sections as RubricSection[]} headingLevel={2} />}
         {selectedSection === "grades" ? <section className="signal-review-section signal-shared-grade-panel" aria-labelledby="shared-grade-navigation-heading">
-          <header className="signal-review-section__heading"><div><p className="signal-section-kicker">Recorded grades</p><h2 id="shared-grade-navigation-heading" tabIndex={-1}>Grades and supporting evidence</h2></div><span>{report.results.length} criteria</span></header>
-          <p className="signal-review-section__intro">Choose a grade to read its explanation and the original manuscript pages that support it.</p>
+          <header className="signal-review-section__heading"><div><p className="signal-section-kicker">System's suggested levels</p><h2 id="shared-grade-navigation-heading" tabIndex={-1}>Criterion records and supporting evidence</h2></div><span>{report.results.length} criteria</span></header>
+          <p className="signal-review-section__intro">These levels are the system's suggestions. The panel's points above decide each rubric's result. Choose a criterion to read its explanation and the manuscript pages that support it.</p>
           {params.has("criterion") && requestedIndex < 0 && <p role="status">Requested criterion is unavailable. Showing the first shared criterion.</p>}
           <nav aria-label="Choose a shared criterion" className="signal-shared-criterion-choices">{report.results.map((row, index) => <Button key={row.criterion_id} variant="secondary" aria-pressed={index === selectedIndex} aria-controls="shared-selected-criterion" onClick={event => selectCriterion(event.currentTarget, index)}><strong>{row.text}</strong><span>{resultDisplay(row).label}</span></Button>)}</nav>
           {selectedCriterion ? <>
@@ -299,7 +304,7 @@ export function AdviserViewPage() {
                   <h3 id="shared-selected-finding-heading" tabIndex={-1} className="signal-item-head__title">{title}</h3>
                   <div className="signal-item-head__chips">
                     <span className={`signal-severity signal-severity--${flag.affects_readiness === false ? "low" : flag.severity}`}>{lead ? "Not scored" : flag.affects_readiness === false ? notCountedLabel(flag) : severityLabel(flag.severity)}</span>
-                    {flag.overridden && <span className="signal-resolution-state">Resolved by instructor</span>}
+                    {flag.overridden && <span className="signal-resolution-state">Dismissed</span>}
                   </div>
                   {lead ? <p className="signal-field-hint">{COMPARISON_LEAD_COPY.qualification}</p>
                     : readinessExclusionLine(flag) && <p className="signal-field-hint">{readinessExclusionLine(flag)}</p>}

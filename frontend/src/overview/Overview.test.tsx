@@ -141,19 +141,19 @@ describe("Overview blocks", () => {
   it("shows the five queue counts as links named with label, number and unit", async () => {
     stub();
     renderOverview();
-    const needsYou = await screen.findByRole("link", { name: "Needs you, 3 manuscripts" });
+    const needsYou = await screen.findByRole("link", { name: "Needs attention, 3 manuscripts" });
     expect(needsYou).toHaveAttribute("href", "/dashboard?queue=needs_review");
     expect(needsYou).toHaveClass("signal-stat-tile--emphasis");
     expect(screen.getByRole("link", { name: "Not checked, 1 manuscript" })).toHaveAttribute("href", "/dashboard?queue=not_checked");
     expect(screen.getByRole("link", { name: "In progress, 0 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=checking");
-    expect(screen.getByRole("link", { name: "Ready to decide, 2 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=ready_to_decide");
-    expect(screen.getByRole("link", { name: "Complete, 14 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=complete");
+    expect(screen.getByRole("link", { name: "With the panel, 2 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=ready_to_decide");
+    expect(screen.getByRole("link", { name: "Result recorded, 14 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=complete");
   });
 
-  it("does not emphasise Needs you when nothing needs the instructor", async () => {
+  it("does not emphasise Needs attention when nothing needs the instructor", async () => {
     stub({ "/stats": { ...STATS, needs_attention_count: 0 } });
     renderOverview();
-    expect(await screen.findByRole("link", { name: "Needs you, 0 manuscripts" })).not.toHaveClass("signal-stat-tile--emphasis");
+    expect(await screen.findByRole("link", { name: "Needs attention, 0 manuscripts" })).not.toHaveClass("signal-stat-tile--emphasis");
   });
 
   it("draws the readiness donut with a takeaway, band counts and a table", async () => {
@@ -257,7 +257,7 @@ describe("Overview blocks", () => {
   it("says no result is stated while every count waits for confirmed points", async () => {
     stub({ "/stats/rubrics": { program: null, rubrics: [{ ...RUBRIC_PASS.rubrics[0], met: 0, not_met: 0, not_stated: 15 }] } });
     renderOverview();
-    expect(await screen.findByText("No result stated yet: points still wait for confirmation.")).toBeInTheDocument();
+    expect(await screen.findByText("No result stated yet: the panel's sheets are still to come.")).toBeInTheDocument();
   });
 
   it("shows checks finished per week as a line with a one-sentence summary and a table", async () => {
@@ -283,7 +283,7 @@ describe("Overview blocks", () => {
     expect(sent("/stats").every((url) => url.searchParams.get("program") === "BSCS")).toBe(true);
     expect(sent("/stats/originality").every((url) => url.searchParams.get("scope_program") === "BSCS")).toBe(true);
     expect(sent("/panel-overview").every((url) => url.searchParams.get("program") === "BSCS")).toBe(true);
-    expect(screen.getByRole("link", { name: "Needs you, 3 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=needs_review&program=BSCS");
+    expect(screen.getByRole("link", { name: "Needs attention, 3 manuscripts" })).toHaveAttribute("href", "/dashboard?queue=needs_review&program=BSCS");
   });
 
   it("counts panel score sheets on each group's latest finished check", async () => {
@@ -340,7 +340,7 @@ describe("Overview first use", () => {
     expect(await screen.findByRole("heading", { name: "Start with a rubric" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload a rubric" })).toHaveClass("signal-button--brand");
     expect(screen.getByRole("navigation", { name: "Process for this manuscript" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Needs you/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Needs attention/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Readiness of checked manuscripts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start a check" })).not.toBeInTheDocument();
   });
@@ -364,14 +364,14 @@ describe("Overview errors", () => {
     // The rest of the page stays usable.
     expect(await screen.findByText("11 of 17 have no matched passage.")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]);
-    expect(await screen.findByRole("link", { name: "Needs you, 3 manuscripts" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Needs attention, 3 manuscripts" })).toBeInTheDocument();
   });
 
   it("names the failed originality block and keeps the others", async () => {
     stub({ "/stats/originality": failing() });
     renderOverview();
     expect(await screen.findByText("Originality and reuse could not be loaded")).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Needs you, 3 manuscripts" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Needs attention, 3 manuscripts" })).toBeInTheDocument();
   });
 
   it("names the failed AI request block", async () => {

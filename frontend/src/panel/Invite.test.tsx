@@ -304,12 +304,13 @@ describe("one-time link dialog (V-109, 4.11)", () => {
     expect(earlier.closest("li")).toHaveTextContent("1 of 1 sheet submitted");
     expect(screen.getByRole("link", { name: "Open panel comparison for check 3" }).closest("li")).toHaveTextContent("Check 3 (latest)");
     expect(screen.queryByRole("link", { name: "Open panel comparison for check 1" })).not.toBeInTheDocument();
-    // The group's card: who is on the panel, the latest check's sheets as a
-    // split with its counts in words, and that earlier checks have sheets.
-    const card = screen.getByText("1 earlier check also has score sheets").closest("button") as HTMLElement;
+    // The group's card keeps to three things: who is on the panel (and who
+    // chairs it), and the latest check's sheets as a split with its counts in
+    // words. The earlier checks are listed in the detail beside it.
+    const card = screen.getByText("1 panelist").closest("button") as HTMLElement;
     expect(card).toHaveAttribute("aria-current", "true");
-    expect(within(card).getByText("1 earlier check also has score sheets")).toBeInTheDocument();
-    expect(within(card).getByText("1 panelist")).toBeInTheDocument();
+    expect(within(card).getByText("No chair yet")).toBeInTheDocument();
+    expect(within(card).queryByText(/earlier check/)).not.toBeInTheDocument();
     expect(card).toHaveTextContent(/0 submitted.*0 started.*1 not started/);
   });
 

@@ -46,15 +46,15 @@ const QUEUES: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { id: "needs_review", label: "Needs you", description: "Unresolved or recovery work" },
+  { id: "needs_review", label: "Needs attention", description: "Failed checks and work to recover" },
   { id: "not_checked", label: "Not checked", description: "Uploaded manuscripts awaiting a check" },
   { id: "checking", label: "In progress", description: "Checks currently running" },
   {
     id: "ready_to_decide",
-    label: "Ready to decide",
-    description: "Checks finished. Review assessment limits before recording your decision.",
+    label: "With the panel",
+    description: "Checks finished. Assign a panel or chair, or wait for the score sheets.",
   },
-  { id: "complete", label: "Complete", description: "Latest check finished. Instructor decision recorded." },
+  { id: "complete", label: "Result recorded", description: "Latest check finished and the panel chair recorded a result." },
 ] as const;
 
 const FAILURE_COPY = {
@@ -154,6 +154,14 @@ function QueueCount({
   return <span>{count} manuscript{count === 1 ? "" : "s"}</span>;
 }
 
+/** Where a finished check stands with its panel, in the words the Panel page uses. */
+function panelStateWords(panel: ProcessFacts["panel"]): string {
+  if (!panel) return "Needs a panel";
+  if (panel.chair === false) return "Needs a chair";
+  if (panel.submitted >= panel.assigned) return "All sheets in";
+  return `With the panel: ${panel.submitted} of ${panel.assigned} sheets`;
+}
+
 function FirstUse({ onUpload }: { onUpload: () => void }) {
   return (
     <section className="signal-first-use" aria-labelledby="first-use-heading">
@@ -193,14 +201,12 @@ function RecordPrimaryAction({
   }
   if (row.latest_check_run_status === "done" && row.latest_check_run_id) {
     const label = row.latest_decision
-      ? "Open recorded review"
-      : row.escalations_awaiting_review > 0
-      ? `Review ${row.escalations_awaiting_review} unresolved ${row.escalations_awaiting_review === 1 ? "criterion" : "criteria"}`
-      : "Review manuscript and decide";
+      ? "Open recorded result"
+      : "Open report";
     const description = row.latest_decision
-      ? `${label}. Opens the manuscript and recorded analysis. Reopen the decision before making changes.`
-      : `${label}. Opens the manuscript and analysis.`;
-    const destination = `/report/${row.latest_check_run_id}/document${!row.latest_decision && row.escalations_awaiting_review > 0 ? "?view=decision&pane=review" : ""}`;
+      ? `${label}. Opens the manuscript and the result the panel chair recorded.`
+      : `${label}. Opens the manuscript and the system's analysis.`;
+    const destination = `/report/${row.latest_check_run_id}/document`;
     return <ActionLink id={`review-desk-primary-${row.id}`} to={destination} aria-label={description}>{label}</ActionLink>;
   }
   if (row.latest_check_run_status && row.latest_check_run_id) {
@@ -254,7 +260,6 @@ function WorkQueueRecord({
 
   const steps = queueSteps(row, { rubricConfirmed, panel });
   const rubricNames = appliedRubricNames(row, families);
-  const waiting = row.escalations_awaiting_review;
 
   return (
     <li className="signal-record signal-vis-record">
@@ -291,18 +296,13 @@ function WorkQueueRecord({
         {row.latest_readiness
           ? <ReadinessBand status={row.latest_readiness} />
           : <span className="signal-record__not-available">Not available yet</span>}
-        {waiting > 0 && (row.latest_decision ? (
-          <IconChip icon="clock" label={`${waiting} ${waiting === 1 ? "criterion was" : "criteria were"} unresolved when this decision was recorded`}>
-            {waiting} unresolved at decision
+        {row.latest_decision ? (
+          <p>Result recorded: <strong>{DECISION_LABEL[row.latest_decision]}</strong></p>
+        ) : row.latest_check_run_status === "done" && panel !== undefined ? (
+          <IconChip icon={panel === null || panel.chair === false ? "eye" : "clock"} tone={panel === null || panel.chair === false ? "info" : "neutral"}>
+            {panelStateWords(panel)}
           </IconChip>
-        ) : (
-          <IconChip icon="eye" tone="info" label={`${waiting} ${waiting === 1 ? "criterion task needs" : "criterion tasks need"} you`}>
-            {waiting} {waiting === 1 ? "needs" : "need"} you
-          </IconChip>
-        ))}
-        {row.latest_decision && (
-          <p>Instructor decision: <strong>{DECISION_LABEL[row.latest_decision]}</strong></p>
-        )}
+        ) : null}
       </div>
       <div className="signal-record__actions">
         <RecordPrimaryAction
@@ -482,7 +482,7 @@ function ReviewDesk({
   }
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
-  const queueTitle = QUEUES.find((item) => item.id === queue)?.label ?? "Needs you";
+  const queueTitle = QUEUES.find((item) => item.id === queue)?.label ?? "Needs attention";
   const matching = Boolean(q?.trim() || program?.trim());
   const ownedRequest = queueAction?.path === currentPath
     && (queueAction.adoptedLocationKey === undefined || queueAction.adoptedLocationKey === location.key)

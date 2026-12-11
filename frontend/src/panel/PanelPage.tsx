@@ -6,7 +6,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "rea
 import { useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import { GroupEditButton, GroupEditDialog } from "../check/GroupDetailsEdit";
-import type { OverviewGroupOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
+import type { OverviewGroupOut, OverviewPanelistOut, PanelistInviteOut, PanelistOut, SheetState } from "../api/types";
 import { formatDate } from "../domain/localDate";
 import { groupDisplayName, isNoGroupName } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -23,6 +23,7 @@ import { CountBadge } from "../ui/StatusChip";
 import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
 import { InviteLinkDialog, type IssuedLink } from "./InviteLinkDialog";
+import { useSetGroupChair } from "./useChair";
 import { EmailText } from "./EmailText";
 import { InviteChip } from "./InviteChip";
 import { inviteLinkForThisSite, inviteLook, PANEL_NO_GROUP_MEMBER, plural, SHEET_STATE_WORD, sheetStateLine, uniqueInitials } from "./panelWords";
@@ -43,6 +44,7 @@ type Task =
   | { kind: "revoke"; panelist: PanelistOut }
   | { kind: "active"; panelist: PanelistOut; active: boolean }
   | { kind: "assign"; group: OverviewGroupOut }
+  | { kind: "chair"; group: OverviewGroupOut; panelistId: number | null }
   | { kind: "remove"; group: OverviewGroupOut; panelistId: number; name: string; state: SheetState };
 
 /** The bucket for manuscripts whose group was never confirmed. It is listed
@@ -179,6 +181,9 @@ export function PanelPage() {
           onInvite={() => setTask({ kind: "invite", groupId: task.group.group_id })}
           onDone={(message) => { setTask(null); setStatus(message); }} />
       )}
+      {task?.kind === "chair" && (
+        <ChairDialog group={task.group} panelistId={task.panelistId} onClose={() => setTask(null)} onDone={(message) => { setTask(null); setStatus(message); }} />
+      )}
       {task?.kind === "remove" && (
         <RemoveDialog group={task.group} panelistId={task.panelistId} name={task.name} state={task.state}
           onClose={() => setTask(null)} onDone={(message) => { setTask(null); setStatus(message); }} />
@@ -250,7 +255,7 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
           <ul className="signal-panel-groups__items">
             {filtered.map((group) => {
               const counts = groupSheetCounts(group);
-              const earlier = earlierWithSheets(group);
+              const chair = chairOf(group);
               const current = group.group_id === selected.group_id;
               const initials = uniqueInitials(group.panelists.map((member) => member.display_name));
               return (
@@ -261,10 +266,12 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
                       ? <IconChip icon="person-off">No panelists yet</IconChip>
                       : <AvatarRow people={group.panelists.map((member, index) => ({ key: member.panelist_id, initials: initials[index] }))}
                         label={plural(group.panelists.length, "panelist", "panelists")} />}
+                    {group.panelists.length > 0 && (chair
+                      ? <IconChip icon="check" tone="success">Chair: {chair.display_name}</IconChip>
+                      : <IconChip icon="clock">No chair yet</IconChip>)}
                     {group.latest_check && group.panelists.length > 0 && (
                       <SplitBar parts={sheetCountParts(counts)} label={`Latest check: ${counts.submitted} of ${group.panelists.length} sheets submitted`} />
                     )}
-                    {earlier > 0 && <span className="signal-vis-plain">{plural(earlier, "earlier check", "earlier checks")} also {earlier === 1 ? "has" : "have"} score sheets</span>}
                   </button>
                 </li>
               );
@@ -274,6 +281,70 @@ function GroupsTab({ overview, accounts, byId, checks, onTask }: {
       </Panel>
       <GroupDetail group={selected} accounts={accounts} byId={byId} checks={checks.byGroup.get(selected.group_id) ?? []} checksPending={checks.isPending} onTask={onTask} />
     </div>
+  );
+}
+
+/** The group's chair as the overview reports it, by the mark on the member
+ * or by the group's chair id. A switched-off chair is still named, so the
+ * page says who needs replacing. */
+function chairOf(group: OverviewGroupOut): OverviewPanelistOut | undefined {
+  return group.panelists.find((member) => member.is_chair) ?? group.panelists.find((member) => member.panelist_id === group.chair_id);
+}
+
+function ChairChoice({ group, member, locked, onChoose }: { group: OverviewGroupOut; member: OverviewPanelistOut; locked?: boolean; onChoose: (panelistId: number) => void }) {
+  const isChair = chairOf(group)?.panelist_id === member.panelist_id;
+  const off = Boolean(member.deactivated_at);
+  return (
+    <label className="signal-panel-members__chair">
+      <input type="radio" name={`chair-${group.group_id}`} checked={isChair} disabled={locked || (off && !isChair)}
+        aria-label={`Chair: ${member.display_name}`} onChange={() => onChoose(member.panelist_id)} />
+      {" "}Chair{off ? " (account switched off)" : ""}
+    </label>
+  );
+}
+
+const CHAIR_LOCK_REASON = "A result is recorded for the latest check, so the chair and the panel are fixed. The chair reopens the result first.";
+
+/** One panelist: the name, the chair mark and the sheet state. Everything
+ * else about them sits behind Manage, so a row never has more than three things. */
+function MemberRow({ group, member, initials, account, state, hasCheck, locked, onTask }: {
+  group: OverviewGroupOut;
+  member: OverviewPanelistOut;
+  initials: string;
+  account: PanelistOut | undefined;
+  state: SheetState;
+  hasCheck: boolean;
+  locked: boolean;
+  onTask: (task: Task) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const look = SHEET_STATE_LOOK[state];
+  const isChair = chairOf(group)?.panelist_id === member.panelist_id;
+  const groupName = groupDisplayName(group.group_name);
+  return (
+    <li className="signal-panel-members__row">
+      <span className="signal-panel-members__name signal-vis-person">
+        <Avatar initials={initials} />
+        <span className="signal-panel-members__label">{member.display_name}</span>
+        {isChair && <IconChip icon="check" tone="success">Chair</IconChip>}
+      </span>
+      {hasCheck
+        ? <IconChip icon={look.icon} tone={look.tone}>{sheetStateLine(state)}</IconChip>
+        : <IconChip icon="clock">Sheet opens after the check</IconChip>}
+      <Button variant="quiet" aria-expanded={open} aria-controls={panelId} aria-label={`Manage ${member.display_name}`} onClick={() => setOpen(!open)}>Manage</Button>
+      {open && (
+        <div id={panelId} className="signal-panel-members__more">
+          {account && <InviteChip panelist={account} />}
+          <ChairChoice group={group} member={member} locked={locked} onChoose={(panelistId) => onTask({ kind: "chair", group, panelistId })} />
+          <Button variant="quiet" disabled={locked} aria-label={`Remove ${member.display_name} from ${groupName}`}
+            onClick={() => onTask({ kind: "remove", group, panelistId: member.panelist_id, name: member.display_name, state })}>
+            <SetupIcon name="person-off" />Remove
+          </Button>
+          {locked && <p className="signal-field-hint">{CHAIR_LOCK_REASON}</p>}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -291,6 +362,7 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
   const initials = uniqueInitials(group.panelists.map((member) => member.display_name));
   const allIn = group.panelists.length > 0 && counts.submitted === group.panelists.length;
   const [editing, setEditing] = useState(false);
+  const recorded = Boolean(latest?.result);
   return (
     <section className="signal-panel-groups__detail signal-section-flow" aria-labelledby={`group-${group.group_id}-title`}>
       <Panel
@@ -313,31 +385,26 @@ function GroupDetail({ group, byId, checks, checksPending, onTask }: {
           {latest
             ? <IconChip icon="check" tone="success">Latest finished check: Check {latest.check_run_id}{latest.finished_at ? `, ${formatDate(latest.finished_at)}` : ""}</IconChip>
             : <IconChip icon="clock">No finished check yet</IconChip>}
+          {recorded && <IconChip icon="check" tone="success">Result recorded</IconChip>}
         </p>
+        {recorded && <p className="signal-field-hint">{CHAIR_LOCK_REASON}</p>}
         <h3 className="signal-panel-subhead">Panelists</h3>
+        {group.panelists.length > 0 && <p className="signal-field-hint">One panelist is the chair. The chair records the group's result after the sheets are in.</p>}
         {group.panelists.length === 0 ? (
           <p>No panelists are assigned to this group yet.</p>
         ) : (
-          <ul className="signal-panel-members">
-            {group.panelists.map((member, index) => {
-              const account = byId.get(member.panelist_id);
-              const state = states.get(member.panelist_id) ?? "not_started";
-              const look = SHEET_STATE_LOOK[state];
-              return (
-                <li key={member.panelist_id} className="signal-panel-members__row">
-                  <span className="signal-panel-members__name signal-vis-person"><Avatar initials={initials[index]} />{member.display_name}</span>
-                  {account ? <InviteChip panelist={account} /> : <span />}
-                  {latest
-                    ? <IconChip icon={look.icon} tone={look.tone}>{sheetStateLine(state)}</IconChip>
-                    : <IconChip icon="clock">Sheet: opens after the check finishes</IconChip>}
-                  <Button variant="quiet" aria-label={`Remove ${member.display_name} from ${groupDisplayName(group.group_name)}`}
-                    onClick={() => onTask({ kind: "remove", group, panelistId: member.panelist_id, name: member.display_name, state })}>
-                    <SetupIcon name="person-off" />Remove
-                  </Button>
-                </li>
-              );
-            })}
+          <ul className="signal-panel-members" role="radiogroup" aria-label={`Chair of ${groupDisplayName(group.group_name)}`}>
+            {group.panelists.map((member, index) => (
+              <MemberRow key={member.panelist_id} group={group} member={member} initials={initials[index]} account={byId.get(member.panelist_id)}
+                state={states.get(member.panelist_id) ?? "not_started"} hasCheck={Boolean(latest)} locked={recorded} onTask={onTask} />
+            ))}
           </ul>
+        )}
+        {group.panelists.length > 0 && !isNoGroup(group) && (
+          <label className="signal-panel-members__none">
+            <input type="radio" name={`chair-${group.group_id}`} checked={!chairOf(group)} disabled={recorded} onChange={() => onTask({ kind: "chair", group, panelistId: null })} />
+            {" "}No chair
+          </label>
         )}
       </Panel>
       <Panel title="Score sheets" headingLevel={3}>
@@ -755,6 +822,42 @@ function RemoveDialog({ group, panelistId, name, state, onClose, onDone }: {
       {assign.error && <Alert title={errorMessage(assign.error) ?? ""} tone="error" role="alert" />}
       <p>Remove {name} from {groupDisplayName(group.group_name)}?{state !== "not_started" ? " Their score sheet is kept in the record." : ""}</p>
       <p>They can no longer open this group's score sheets. Assigning them again lets them carry on.</p>
+    </Dialog>
+  );
+}
+
+/** Confirms naming, replacing or clearing a group's chair, saying who the old
+ * chair is so a replacement is never a surprise. */
+function ChairDialog({ group, panelistId, onClose, onDone }: {
+  group: OverviewGroupOut;
+  panelistId: number | null;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const setChair = useSetGroupChair(group.group_id);
+  const groupName = groupDisplayName(group.group_name);
+  const previous = chairOf(group);
+  const next = group.panelists.find((member) => member.panelist_id === panelistId);
+  const title = next ? `Name ${next.display_name} chair of ${groupName}?` : `Leave ${groupName} without a chair?`;
+  const message = next ? `${next.display_name} is now the chair of ${groupName}.` : `${groupName} has no chair now.`;
+  return (
+    <Dialog
+      title={title}
+      onClose={setChair.isPending ? undefined : onClose}
+      initialFocus="safe-action"
+      actions={<>
+        <Button variant="secondary" onClick={onClose} disabled={setChair.isPending}>Keep as it is</Button>
+        <Button variant="primary" busy={setChair.isPending}
+          onClick={() => setChair.mutate(panelistId, { onSuccess: () => onDone(message) })}>
+          {next ? "Name chair" : "Clear chair"}
+        </Button>
+      </>}
+    >
+      {setChair.error && <Alert title={errorMessage(setChair.error) ?? ""} tone="error" role="alert" />}
+      {next && previous && previous.panelist_id !== next.panelist_id && <p>{previous.display_name} will no longer be the chair. A group has one chair at a time.</p>}
+      {next && !previous && <p>The group has no chair now.</p>}
+      {!next && previous && <p>{previous.display_name} will no longer be the chair, and nobody can record this group's result until you name another.</p>}
+      <p>The chair records the group's result. The other panelists still fill in their own score sheets.</p>
     </Dialog>
   );
 }

@@ -15,23 +15,6 @@ function ReviewRouteFamily() {
   return location.pathname.endsWith("/document") ? <SignalDocumentViewerPage /> : <SignalReportPage />;
 }
 
-async function enterSelectedCriterion(fromList = false) {
-  if (!fromList) {
-    await screen.findByRole("heading", { name: ESCALATED.criterion_text, level: 3 });
-    return;
-  }
-  const link = await screen.findByRole("link", { name: `Review criterion: ${ESCALATED.criterion_text}` });
-  link.focus(); fireEvent.click(link);
-  await screen.findByRole("heading", { name: ESCALATED.criterion_text, level: 3 });
-}
-
-// Criteria are graded only in manuscript review; the readiness report is
-// the read-only record.
-async function renderCriterionFromReport() {
-  renderWithProviders(<ReviewRouteFamily />, { route: "/report/5/document?view=decision&step=criteria&pane=review", path: "/report/:checkRunId/*" });
-  await enterSelectedCriterion(true);
-}
-
 const BASE_REPORT: ReportOut = {
   assessment_revision: 0,
   check_run_id: 5,
@@ -131,7 +114,7 @@ describe("SignalReportPage", () => {
       return answer(...args);
     }));
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    await screen.findByRole("heading", { name: "Decision" });
+    await screen.findByRole("heading", { name: "Panel and result" });
     // Let every panel that mounts after the first answer settle.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
     expect(reads["/check-runs/5/report"]).toBe(1);
@@ -174,10 +157,10 @@ describe("SignalReportPage", () => {
     stubReport({ ...BASE_REPORT, results: [{ ...BASE_REPORT.results[0],
       resolution: { type: "mark_pass", reason: "Checked against the manuscript.", ai_majority_verdict: null } }] });
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    expect(await screen.findByRole("heading", { name: "Decision" })).toBeInTheDocument();
-    expect(screen.getByText(/No decision recorded yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Record decision in review" })).toHaveAttribute("href", "/report/5/document?view=decision&step=decision&pane=review");
-    for (const name of ["Approve for defense", "Return for revision", "Reject", "Reopen this decision"]) {
+    expect(await screen.findByRole("heading", { name: "Panel and result" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Assign a panel|Open the Panel page/ })).toHaveAttribute("href", "/panel");
+    // The instructor reads and facilitates here: nothing on the page judges.
+    for (const name of [/approve/i, /return for revision/i, /reject/i, /reopen/i, /record decision/i, /meets criterion/i, /does not meet/i, /dismiss/i, /override/i, /save grade/i]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
     const records = screen.getByRole("region", { name: "Criterion records" });
@@ -202,7 +185,7 @@ describe("SignalReportPage", () => {
     fireEvent.click(screen.getByRole("tab", { name: /^Assessment limits/ }));
     expect(screen.getAllByText("Saved native Word coverage is unverified")[0]).toBeVisible();
   });
-  it.each(["review-criteria", "criteria-results-heading", "coverage-statement-heading"])("preserves a workspace section intent while its destination report is slow: %s", async target => {
+  it.each(["criteria-results-heading", "coverage-statement-heading"])("preserves a workspace section intent while its destination report is slow: %s", async target => {
     const path = "/report/5?criterion_record=all";
     let release!: (value: Response) => void;
     const report = { ...BASE_REPORT, rubric_needs_review: true, rubric_parse_issues: ["Check the retained rubric."] };
@@ -251,9 +234,9 @@ describe("SignalReportPage", () => {
   it.each([false, true])("offers one forward way into manuscript review and no progress link for a finished check (decided=%s)", async (decided) => {
     stubReport({ ...BASE_REPORT, ...(decided ? { decision: "approved" as const, decided_at: "2026-10-29T08:00:00Z" } : {}) });
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    const forward = await screen.findByRole("link", { name: decided ? "Open review" : "Continue review" });
+    const forward = await screen.findByRole("link", { name: "Open review" });
     expect(forward).toHaveAttribute("href", "/report/5/document");
-    expect(screen.queryByRole("link", { name: decided ? "Continue review" : "Open review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue review" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View check progress" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /manual review/i })).not.toBeInTheDocument();
   });
@@ -261,7 +244,7 @@ describe("SignalReportPage", () => {
   it.each(["fake", "real", "unknown"] as const)("BUG-435: report AI disclosure is scoped to responses for mode %s", async (mode) => {
     stubReport({ ...BASE_REPORT, llm_mode: mode });
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    await screen.findByRole("link", { name: "Continue review" });
+    await screen.findByRole("link", { name: "Open review" });
     if (mode === "fake") {
       expect(screen.getByText("Test-mode AI responses")).toBeVisible();
       expect(screen.getByText("These fixture responses are not a real manuscript assessment.")).toBeVisible();
@@ -293,14 +276,6 @@ describe("SignalReportPage", () => {
     expect(screen.getByText("High importance")).toBeInTheDocument();
   });
 
-  it("keeps the completed criteria state when the criteria step has no unresolved items", async () => {
-    stubReport({ ...BASE_REPORT, pending_review_count: 0 }, []);
-    renderWithProviders(<ReviewRouteFamily />, { route: "/report/5/document?view=decision&step=criteria&pane=review", path: "/report/:checkRunId/*" });
-    expect(await screen.findByText("No unresolved criteria")).toBeVisible();
-    expect(screen.queryByText("Criterion not available")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Next criterion" })).not.toBeInTheDocument();
-  });
-
   it.each([
     ["not_applicable", "Not applicable to this manuscript"],
     ["completed", "No findings to review"],
@@ -327,173 +302,6 @@ describe("SignalReportPage", () => {
     renderWithProviders(<SignalReportPage />, { route: "/report/5?review_step=findings", path: "/report/:checkRunId" });
     expect(await screen.findByText("Other findings could not be loaded.")).toBeVisible();
     expect(document.querySelector(".signal-integrity-empty")).toBeNull();
-  });
-
-  it("puts unresolved judgment first, permits reasoned return and blocks approval/rejection", async () => {
-    const report: ReportOut = {
-      ...BASE_REPORT,
-      status: "needs_review",
-      pending_review_count: 1,
-      results: [...BASE_REPORT.results, {
-        criterion_id: 2,
-        text: ESCALATED.criterion_text,
-        type: "semantic",
-        weight: 25,
-        weight_importance: "med",
-        kind: "semantic",
-        outcome: "escalated",
-        score: null,
-        basis: "llm",
-        anchor: null,
-        reasoning: null,
-        reason: ESCALATED.reason,
-        evidence: [],
-        resolution: null,
-      }],
-    };
-    stubReport(report, [ESCALATED]);
-    renderWithProviders(<ReviewRouteFamily />, { route: "/report/5/document", path: "/report/:checkRunId/*" });
-
-    // With no step in the address, manuscript review opens on the first step
-    // that still needs the instructor.
-    const firstTask = await screen.findByRole("heading", { name: "Criteria needing your judgment" });
-    expect(firstTask).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Criteria/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText(ESCALATED.criterion_text)).toBeInTheDocument();
-    expect(screen.getByText("1 unresolved")).toBeInTheDocument();
-    // The decision is taken in the Decision tab, without leaving the review.
-    fireEvent.click(screen.getByRole("tab", { name: /^Decision/ }));
-    expect(await screen.findByRole("button", { name: "Approve for defense" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Return for revision" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
-    expect(screen.getByText(/1 criterion still needs your judgment/)).toBeInTheDocument();
-  });
-
-  it("makes a chosen-but-unconfirmed resolution legible as a pending step, not a done one (BUG-145)", async () => {
-    stubReport(BASE_REPORT, [ESCALATED]);
-    await renderCriterionFromReport();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Meets criterion" }));
-
-    // The chosen resolution is a real heading, not inline text -- and the
-    // page states plainly that nothing is saved yet, so the two-step
-    // choose-then-confirm flow can't be mistaken for a completed action
-    // (the original bug: the options vanishing read exactly like success).
-    expect(screen.getByRole("heading", { name: "Mark as meets criterion", level: 4 })).toBeInTheDocument();
-    expect(screen.getByText("Unsaved grade. Your choice and comment are kept while you review this report.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save grade" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    // Nothing was submitted by choosing -- the resolve mutation only fires on Confirm.
-    expect(screen.getByText("1 unresolved")).toBeInTheDocument();
-
-    // The pending state must be announced to assistive tech even though
-    // autoFocus moves keyboard/AT focus straight into the reason textarea
-    // on the same render (UX review finding: without this, a screen-reader
-    // user never hears "nothing is saved yet" at all). A live region is
-    // announced from its CONTENT, not its accessible name (which stays
-    // empty with no aria-label), so this checks the role exists and wraps
-    // the pending copy, not a computed name.
-    const status = screen.getByText("Unsaved grade. Your choice and comment are kept while you review this report.").closest<HTMLElement>('[role="status"]')!;
-    expect(within(status).getByText("Unsaved grade. Your choice and comment are kept while you review this report.")).toBeInTheDocument();
-    expect(within(status).getByText("Mark as meets criterion")).toBeInTheDocument();
-  });
-
-  it("returns focus to the criterion heading on Cancel, not to <body> (BUG-145)", async () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    stubReport(BASE_REPORT, [ESCALATED]);
-    await renderCriterionFromReport();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Meets criterion" }));
-    const cancel = screen.getByRole("button", { name: "Cancel" });
-    const heading = screen.getByRole("heading", { name: ESCALATED.criterion_text });
-    const focusedBeforeRemoval: boolean[] = [];
-    const originalFocus = heading.focus;
-    vi.spyOn(heading, "focus").mockImplementation((options) => {
-      focusedBeforeRemoval.push(cancel.isConnected);
-      originalFocus.call(heading, options);
-    });
-    cancel.focus();
-    fireEvent.click(cancel);
-
-    expect(heading).toHaveFocus();
-    expect(focusedBeforeRemoval).toEqual([false]);
-    expect(screen.getByRole("button", { name: "Meets criterion" })).toBeInTheDocument();
-  });
-
-  it("BUG-132: every resolution button is described by the unresolved state and essential reason", async () => {
-    // A screen-reader user can tab directly to a button (not just read
-    // top-to-bottom); before this fix they heard only "Meets criterion,
-    // button" -- none of the context explaining WHY this criterion needs
-    // review. The unresolved state and recorded reason are in the described-by set,
-    // resolving to real elements containing the real context text.
-    stubReport(BASE_REPORT, [ESCALATED]);
-    await renderCriterionFromReport();
-
-    const button = await screen.findByRole("button", { name: "Meets criterion" });
-    const describedByIds = button.getAttribute("aria-describedby")?.split(" ") ?? [];
-    expect(describedByIds.length).toBeGreaterThan(0);
-    const describedText = describedByIds
-      .map((id) => document.getElementById(id)?.textContent ?? "")
-      .join(" ");
-    expect(describedByIds.every((id) => document.getElementById(id))).toBe(true);
-    expect(describedText).toContain("Needs your judgment");
-    expect(describedText).not.toContain("Split vote:");
-    expect(describedText).toContain(ESCALATED.reason);
-
-    // Every action retains the essential review descriptions. Exclusion
-    // also describes its own consequence before the instructor selects it.
-    for (const name of ["Does not meet", "Exclude: needs another document"]) {
-      const ids = screen.getByRole("button", { name }).getAttribute("aria-describedby")!.split(/\s+/);
-      expect(ids).toEqual(expect.arrayContaining(describedByIds));
-      expect(ids.every((id) => document.getElementById(id))).toBe(true);
-    }
-  });
-
-  it("BUG-170: never offers to accept a majority verdict the server has already declared unrecognized for this criterion's scale", async () => {
-    // Both passes genuinely agreed (a real ai_majority_verdict, unlike
-    // ESCALATED's own tied/no-majority fixture above) on a verdict this
-    // criterion's own scale doesn't define -- accepting it is guaranteed
-    // to 409 server-side (see the backend's own resolve_escalation guard),
-    // so offering the button at all is the exact "offers to accept a
-    // verdict it just told you it cannot recognise" incoherence BUG-170
-    // named. `reason` already explains why; the fix is to not ALSO offer
-    // a button that can only fail.
-    const unrecognized: EscalatedItemOut = {
-      ...ESCALATED,
-      check_result_id: 45,
-      agreement: 1.0,
-      votes: ["Good", "Good"],
-      ai_majority_verdict: "Good",
-      verdict_unrecognized: true,
-      reason: "The grading response used an unrecognized verdict ('Good') for this criterion's own scale.",
-    };
-    stubReport(BASE_REPORT, [unrecognized]);
-    await renderCriterionFromReport();
-
-    await screen.findByRole("heading", { name: "Criteria needing your judgment" });
-    expect(screen.getByText(unrecognized.reason!)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Accept the suggest/ })).not.toBeInTheDocument();
-    // The rest of the resolution vocabulary is unaffected -- the guard
-    // removes only the one guaranteed-to-fail button.
-    expect(screen.getByRole("button", { name: "Meets criterion" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Does not meet" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Exclude: needs another document" })).toBeInTheDocument();
-  });
-
-  it("still offers to accept a real, matchable majority verdict (BUG-170 guard is scoped to verdict_unrecognized, not every majority)", async () => {
-    const recognized: EscalatedItemOut = {
-      ...ESCALATED,
-      check_result_id: 46,
-      agreement: 0.667,
-      votes: ["pass", "fail", "pass"],
-      ai_majority_verdict: "pass",
-      reason: "Two of three grading passes agreed.",
-    };
-    stubReport(BASE_REPORT, [recognized]);
-    await renderCriterionFromReport();
-
-    await screen.findByRole("heading", { name: "Criteria needing your judgment" });
-    expect(screen.getByRole("button", { name: "Accept the suggestion: Meets criterion" })).toBeInTheDocument();
   });
 
   it("BUG-170: never renders a whole-document reuse flag's system-authored summary sentence as a manuscript quote on the report's own flag card", async () => {
@@ -1088,17 +896,6 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
     expect(screen.getByText(/completed 100% of the planned cases/)).toBeInTheDocument();
   });
 
-  it("requires a reason before an instructor can reject a Ready manuscript", async () => {
-    stubReport();
-    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
-    const dialog = screen.getByRole("dialog", { name: "Reject this manuscript?" });
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Reject manuscript" })).toBeEnabled());
-    fireEvent.click(within(dialog).getByRole("button", { name: "Reject manuscript" }));
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter a reason before confirming.");
-  });
-
   it("opens a transparent, read-only sharing flow without exposing a score", async () => {
     stubReport();
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
@@ -1118,7 +915,7 @@ expect(screen.getByText("Not scored. It does not affect readiness or the final d
     stubReport(staleReport as ReportOut);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
 
-    expect(await screen.findByRole("heading", { name: "Decision" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Panel and result" })).toBeInTheDocument();
   });
 });
 
@@ -1163,68 +960,9 @@ function readFailurePage(initial: ReportOut = BASE_REPORT, escalated: EscalatedI
 
 describe("full report background-read continuity", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("keeps a validated save receipt and exact retrieval available after its report GET fails", async () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    const pending = { ...BASE_REPORT, pending_review_count: 1, results: [...BASE_REPORT.results,
-      { ...BASE_REPORT.results[0], criterion_id: 2, text: ESCALATED.criterion_text, outcome: "escalated" as const, score: null }] };
-    const c = readFailurePage(pending, [ESCALATED], "criteria");
-    await enterSelectedCriterion(true);
-    const card = (await screen.findByRole("heading", { name: ESCALATED.criterion_text })).closest("article")!;
-    fireEvent.click(within(card).getByRole("button", { name: "Meets criterion" }));
-    fireEvent.change(within(card).getByRole("textbox"), { target: { value: "A checkable instructor reason for this criterion." } });
-    c.fail(); fireEvent.click(within(card).getByRole("button", { name: "Save grade" }));
-    expect(await screen.findByRole("heading", { name: "Judgment saved" })).toBeVisible();
-    fireEvent.click(screen.getByRole("link", { name: "Open report" }));
-    await screen.findByText("Could not update this report");
-    expect(screen.getByText("Last loaded readiness band")).toBeVisible();
-    const other = screen.getByRole("link", { name: "View history" }); other.focus();
-    c.fresh();
-    const retry = screen.getAllByRole("button", { name: "Retry report" })[0];
-    await waitFor(() => expect(retry).not.toHaveAttribute("aria-disabled"));
-    fireEvent.click(retry);
-    await waitFor(() => expect(document.getElementById("criterion-record-5-2")).not.toBeNull());
-    await waitFor(() => expect(screen.queryByText("Could not update this report")).not.toBeInTheDocument());
-    expect(other).toHaveFocus(); expect(c.posts()).toBe(1);
-    vi.restoreAllMocks();
-  });
-
-  it.each([false, true])("keeps the open dialog, note and focus while read failure blocks confirmation (reopen=%s)", async (reopen) => {
-    const initial = reopen ? { ...BASE_REPORT, decision: "approved" as const, decided_at: "2026-10-22T12:00:00Z" } : BASE_REPORT;
-    const c = readFailurePage(initial);
-    fireEvent.click(await screen.findByRole("button", { name: reopen ? "Reopen this decision" : "Approve for defense" }));
-    const dialog = await screen.findByRole("dialog");
-    const note = within(dialog).getByRole("textbox");
-    fireEvent.change(note, { target: { value: "Preserve this instructor note through the refresh." } }); note.focus();
-    c.fail(); await act(async () => { await c.refresh(); });
-    await within(dialog).findByText("Reload the report before making or reopening a final decision.");
-    expect(note).toHaveFocus(); expect(note).toHaveValue("Preserve this instructor note through the refresh.");
-    const confirm = within(dialog).getByRole("button", { name: reopen ? "Reopen decision" : "Approve for defense" });
-    expect(confirm).toBeDisabled(); fireEvent.click(confirm); expect(c.posts()).toBe(0);
-    c.hold(); c.fresh(); fireEvent.click(within(dialog).getByRole("button", { name: "Retry report" }));
-    expect(confirm).toBeDisabled(); fireEvent.click(confirm); expect(c.posts()).toBe(0);
-    await act(async () => { c.release(); });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    expect(note).toHaveValue("Preserve this instructor note through the refresh.");
-    fireEvent.click(within(dialog).getByRole("button", { name: reopen ? "Keep decision" : "Cancel" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(c.posts()).toBe(0);
-  });
-
-  it("preserves an open note but refuses an obsolete choice after retry reveals another decision", async () => {
-    const c = readFailurePage();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve for defense" }));
-    const dialog = await screen.findByRole("dialog"); const note = within(dialog).getByRole("textbox");
-    fireEvent.change(note, { target: { value: "Original note stays available." } }); note.focus();
-    c.fail(); await act(async () => { await c.refresh(); });
-    await within(dialog).findByText("Reload the report before making or reopening a final decision.");
-    c.fresh({ ...BASE_REPORT, assessment_revision: 1, decision: "returned", decided_at: "2026-10-23T00:00:00Z" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Retry report" }));
-    await within(dialog).findByRole("button", { name: "Review current assessment" });
-    expect(note).toHaveFocus(); expect(note).toHaveValue("Original note stays available.");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Approve for defense" })); expect(c.posts()).toBe(0);
-  });
 
   it.each([401, 403, 404])("does not retain private report content after access failure %s", async (status) => {
-    const c = readFailurePage(BASE_REPORT, [], "report"); await screen.findByRole("link", { name: "Continue review" });
+    const c = readFailurePage(BASE_REPORT, [], "report"); await screen.findByRole("link", { name: "Open review" });
     c.fail(status); await act(async () => { await c.refresh(); });
     // A report that is not there is said to be missing, with a way back; a
     // retry is offered only where it can help.
@@ -1239,57 +977,17 @@ describe("full report background-read continuity", () => {
   });
 });
 
-it("keeps an open reopen reason but refuses a decision that changed during report retry", async () => {
-  const c = readFailurePage({ ...BASE_REPORT, decision: "approved", decided_at: "2026-10-22T12:00:00Z" });
-  fireEvent.click(await screen.findByRole("button", { name: "Reopen this decision" }));
-  const dialog = await screen.findByRole("dialog"); const note = within(dialog).getByRole("textbox");
-  fireEvent.change(note, { target: { value: "Reopen reason survives a changed record." } }); note.focus();
-  c.fail(); await act(async () => { await c.refresh(); });
-  await within(dialog).findByText("Reload the report before making or reopening a final decision.");
-  c.fresh({ ...BASE_REPORT, assessment_revision: 1, decision: "returned", decided_at: "2026-10-23T00:00:00Z" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Retry report" }));
-  await within(dialog).findByRole("button", { name: "Review current assessment" });
-  expect(note).toHaveFocus(); expect(note).toHaveValue("Reopen reason survives a changed record.");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Reopen decision" })); expect(c.posts()).toBe(0);
-  vi.unstubAllGlobals();
-});
-
-
-describe("assessment context before instructor judgment", () => {
-  afterEach(() => vi.unstubAllGlobals());
-  it.each([true, false])("keeps test provenance and conditioned support context before actions (support=%s)", async flagged => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    stubReport({ ...BASE_REPORT, llm_mode: "fake", historical_semantic_support_unverified: flagged }, [ESCALATED]);
-    await renderCriterionFromReport();
-    const action = await screen.findByRole("button", { name: "Meets criterion" });
-    const context = action.closest("article")!.querySelector(".signal-action-assessment-context")!;
-    expect(context.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(action).toHaveAccessibleDescription(/Test AI responses. Not a real AI assessment/);
-    if (flagged) expect(action).toHaveAccessibleDescription(/AI evidence checks are not all confirmed/);
-    else expect(action).not.toHaveAccessibleDescription(/Evidence checks/);
-    expect(screen.queryByRole("complementary", { name: "Assessment context" })).not.toBeInTheDocument();
-    expect(action.closest("article")!.querySelector(".signal-action-assessment-context")).toBeVisible();
-    const ids = action.getAttribute("aria-describedby")!.split(/\s+/);
-    expect(ids.every(id => document.getElementById(id))).toBe(true);
-    fireEvent.click(action);
-    expect(screen.getByRole("button", { name: "Save grade" })).toHaveAccessibleDescription(/Test AI responses. Not a real AI assessment/);
-    const cancel = screen.getByRole("button", { name: "Cancel" });
-    cancel.focus(); fireEvent.click(cancel);
-    expect(screen.getByRole("heading", { name: ESCALATED.criterion_text })).toHaveFocus();
-  });
-});
 
 describe("readiness report as the record", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows the manuscript's place in the process and sends the decision to the review", async () => {
+  it("shows the manuscript's place in the process, with the panel as the next step", async () => {
     stubReport();
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
     const process = await screen.findByRole("navigation", { name: "Process for this manuscript" });
     await waitFor(() => expect(within(process).getAllByRole("listitem").map((step) => step.getAttribute("data-state")))
-      .toEqual(["done", "done", "done", "done", "not_needed", "current"]));
-    expect(within(process).getByRole("link", { name: "Step 6 of 6, Result, Record your decision" }))
-      .toHaveAttribute("href", "/report/5/document?view=decision&step=decision&pane=review");
+      .toEqual(["done", "done", "done", "done", "current", "waiting"]));
+    expect(within(process).getByText("Assign a panel")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Manuscripts" })).toBeInTheDocument();
   });
@@ -1322,29 +1020,23 @@ describe("readiness report review fixes", () => {
     expect(document.getElementById(limits.getAttribute("aria-controls")!)).not.toHaveAttribute("hidden");
   });
 
-  it("is a record: a grade is changed in the review's Grades tab, not in a form on the report", async () => {
+  it("is a record: it has no link or form for changing a grade", async () => {
     stubReport();
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    const row = BASE_REPORT.results[0];
-    const link = await screen.findByRole("link", { name: `Change grade in review: ${row.text}` });
-    const target = new URL(link.getAttribute("href")!, "https://example.test");
-    expect(target.pathname).toBe("/report/5/document");
-    expect(target.searchParams.get("step")).toBe("grades");
-    expect(target.searchParams.get("criterion_record")).toBe(String(row.criterion_id));
-    expect(target.hash).toBe(`#criterion-record-5-${row.criterion_id}`);
+    await screen.findByRole("region", { name: "Criterion records" });
+    expect(screen.queryByRole("link", { name: /^Change grade/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Change grade/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("names the tab where a waiting criterion is graded, not a numbered step", async () => {
+  it("marks a waiting criterion as left for the panel, with nothing for the instructor to grade", async () => {
     stubReport({ ...BASE_REPORT, pending_review_count: 1, results: [...BASE_REPORT.results,
       { ...BASE_REPORT.results[0], criterion_id: 2, text: "Waiting criterion", outcome: "escalated" as const, score: null }] }, [ESCALATED]);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
-    // The card says it is waiting and its one action opens that criterion in the Criteria tab.
-    const grade = await screen.findByRole("link", { name: "Grade this criterion: Waiting criterion" });
-    expect(grade).toHaveAttribute("href", "/report/5/document?view=decision&step=criteria&pane=review&criterion=2");
-    expect(within(grade.closest("li")!).getByText("Waiting for your judgment")).toBeVisible();
-    expect(screen.queryByText(/in step 1/i)).not.toBeInTheDocument();
+    const card = (await screen.findByRole("heading", { name: "Waiting criterion" })).closest("li")!;
+    expect(within(card).getByText("No system level")).toBeVisible();
+    expect(within(card).queryByRole("link", { name: /grade this criterion/i })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button")).not.toBeInTheDocument();
   });
 });
 
@@ -1404,7 +1096,6 @@ describe("rubric sections on the report (V-108)", () => {
     stubReport(report, [{ ...ESCALATED, criterion_id: 8, criterion_text: "Manuscript contains an abstract" }]);
     renderWithProviders(<SignalReportPage />, { route: "/report/5", path: "/report/:checkRunId" });
     expect(await screen.findByText(/checked against 2 rubrics: T\.I\.P\. Capstone Rubric; SO Research/)).toBeVisible();
-    expect(await screen.findByText("SO Research: Manuscript contains an abstract")).toBeVisible();
     const records = screen.getAllByRole("heading", { name: "Manuscript contains an abstract", level: 3 });
     expect(records.map((heading) => heading.previousElementSibling?.textContent)).toEqual(["T.I.P. Capstone Rubric", "SO Research"]);
   });
@@ -1416,18 +1107,15 @@ describe("rubric sections on the report (V-108)", () => {
     const summary = (await screen.findByRole("heading", { name: "Needs Review" })).closest("section")!;
     // The band is a named band with its icon; no figure stands in for it.
     expect(summary.querySelector(".signal-rv-band svg")).not.toBeNull();
-    const criteria = within(summary).getByText("Criteria").closest("div")!;
-    expect(within(criteria).getByText("1 criterion: 0 confirmed, 1 proposed, 0 not graded. 1 waiting for you.")).toBeInTheDocument();
-    expect(criteria.querySelectorAll(".signal-chart-segment")).toHaveLength(1);
-    expect(criteria.querySelector(".signal-chart-segment--c")).not.toBeNull();
-    expect(criteria).toHaveTextContent("1 waiting for you");
+    // The summary keeps to three things: the band, the findings and the sheets.
+    expect(within(summary).queryByText("Criteria")).not.toBeInTheDocument();
+    expect(within(summary).queryByText("Recorded result")).not.toBeInTheDocument();
     const findings = within(summary).getByText("Open findings").closest("div")!;
     await waitFor(() => expect(within(findings).getByText("High severity").closest(".signal-severity-band")).toHaveTextContent("High severity1"));
     expect(within(findings).getByText("Medium severity").closest(".signal-severity-band")).toHaveTextContent("Medium severity0");
     expect(within(findings).getByText("Low severity").closest(".signal-severity-band")).toHaveTextContent("Low severity1");
     const sheets = within(summary).getByText("Panel score sheets").closest("div")!;
     expect(sheets.querySelector(".signal-chart-legend")).toHaveTextContent(/submitted.*started.*not started/);
-    expect(within(within(summary).getByText("Instructor decision").closest("div")!).getByText("Not recorded")).toBeVisible();
     expect(summary).not.toHaveTextContent("%");
   });
 

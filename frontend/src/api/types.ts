@@ -451,6 +451,8 @@ export type CriterionRuleFacts =
   | { rule_id: "citation_style_sniff"; threshold_relation: "met" | "below" };
 
 export interface ResultRowCommon {
+  /** Whose level this is: the system's suggestion, or one recorded before panels. Never a panel score. */
+  level_label?: string | null;
   criterion_id: number;
   text: string;
   type: CriterionType;
@@ -816,6 +818,13 @@ export interface PublicCoverageOut {
 }
 
 export interface PublicReportOut extends ReportCommon {
+  /** Who recorded the result and when; absent on links made before the panel took over. */
+  result_record?: ResultRecordOut | null;
+  /** Each applied rubric's points; the panel's mean is what states the pass mark. */
+  rubric_sections?: Omit<RubricSection, "rubric_id" | "criteria">[];
+  panel_assigned?: number;
+  panel_submitted?: number;
+  system_reading_note?: string | null;
   integrity_coverage?: PublicCoverageOut[];
   assessment_revision?: number | null;
   subject?: ReportOut["subject"];
@@ -858,6 +867,9 @@ export interface ReopenIn {
 
 export interface AuditLogSummary {
   id: number;
+  /** Who did it, by display name, and in which role; null for events with no person behind them. */
+  actor_name?: string | null;
+  actor_role?: string | null;
   event_type: string;
   check_run_id: number | null;
   /** Direct manuscript attribution, when recorded independently of a check run. */
@@ -1771,11 +1783,58 @@ export interface CriterionResultOut {
   ai_suggestion?: AiSuggestion | null;
 }
 
-export type RatingBasis = "recorded" | "automatic";
+/** "panel" and "waiting" are what the server sends now (the panel's score
+ * sheets decide the points); "recorded" and "automatic" stay readable for
+ * results saved before the panel took over. */
+export type RatingBasis = "recorded" | "automatic" | "panel" | "waiting";
+
+/** Where a rubric's panel points stand against its pass mark. */
+export type PanelState = "met" | "below" | "waiting";
+
+/** What the panel's score sheets say about one rubric. */
+export interface PanelSectionReading {
+  panel_points?: number | null;
+  panel_max_points?: number | null;
+  panel_sheets?: number;
+  panel_assigned?: number;
+  panel_state?: PanelState;
+}
+
+/** The result recorded for a check and by whom; the group's chair records it. */
+export interface ResultRecordOut {
+  decision: Decision;
+  note: string | null;
+  recorded_by_name: string | null;
+  recorded_by_role: "panel_chair" | "instructor" | null;
+  recorded_at: string | null;
+  /** Panel members whose sheet was not submitted when it was recorded; null before that was kept. */
+  missing_sheets: string[] | null;
+  /** How many sheets were missing; all a public share link carries of them. */
+  missing_sheet_count?: number | null;
+}
+
+export type FindingHistoryAction = "dismissed" | "confirmed" | "source_confirmed" | "reopened" | "values_corrected" | "annotated";
+
+/** One step in a finding's history (GET /flags/{id}/history). */
+export interface FindingHistoryItemOut {
+  action: FindingHistoryAction;
+  actor_name: string;
+  actor_role: "panelist" | "instructor";
+  at: string;
+  note: string | null;
+}
+
+export interface FindingHistoryOut {
+  flag_id: number;
+  items: FindingHistoryItemOut[];
+}
 
 /** One applied rubric's own points and pass mark. Never the readiness band. */
-export interface RubricSection {
+export interface RubricSection extends PanelSectionReading {
   rubric_id: number;
+  /** The system's own reading of the points, always a suggestion. `achieved_points` is only a person's recorded points. */
+  suggested_points?: number | null;
+  suggestion_label?: string | null;
   title: string;
   kind: RubricKind;
   position: number;
@@ -1832,6 +1891,13 @@ export interface OutcomeRollupRow {
 
 export interface ReportOut {
   rubric_sections?: RubricSection[];
+  /** The result as recorded, with who recorded it. Null until one is. */
+  result_record?: ResultRecordOut | null;
+  /** Panel members on the panel now, and how many of them submitted a sheet. */
+  panel_assigned?: number;
+  panel_submitted?: number;
+  /** The readiness band is the system's suggestion; this sentence says so. */
+  system_reading_note?: string | null;
   /** Which rubrics the band rests on, as one sentence. Null for one rubric. */
   readiness_basis?: string | null;
   so_rollup?: OutcomeRollupRow[];
@@ -1878,6 +1944,18 @@ export interface DashboardStats {
   program?: string | null;
   /** Finished checks per week, oldest first. */
   weekly_finished_checks?: WeeklyFinishedChecks[];
+  /** Where each latest finished check stands with its panel. */
+  panel_progress?: PanelProgress;
+}
+
+/** The three counts add up to `manuscripts_checked`. */
+export interface PanelProgress {
+  /** Checked manuscripts whose group has a panel but no chair; with `no_panel` they make up `no_panel_or_chair`. */
+  panel_without_chair?: number;
+  no_panel?: number;
+  with_panel: number;
+  result_recorded: number;
+  no_panel_or_chair: number;
 }
 
 export interface WeeklyFinishedChecks {
@@ -1897,6 +1975,8 @@ export interface RubricPassCounts {
   met: number;
   not_met: number;
   not_stated: number;
+  /** Checks with no submitted panel sheet yet; the same number as `not_stated`. */
+  waiting_for_panel?: number;
   no_points_scale: number;
 }
 
@@ -2120,12 +2200,15 @@ export interface PanelMemberOut {
   email: string;
   deactivated_at: string | null;
   assigned_at: string;
+  is_chair?: boolean;
 }
 
 export interface GroupPanelOut {
   group_id: number;
   group_name: string;
   panelists: PanelMemberOut[];
+  /** Null when no chair is named. */
+  chair_id?: number | null;
 }
 
 export interface GroupPanelIn {
@@ -2141,18 +2224,22 @@ export interface OverviewCheckOut {
   check_run_id: number;
   finished_at: string | null;
   sheets: OverviewSheetOut[];
+  /** The chair's recorded result for this check, or null while none is. */
+  result?: ResultRecordOut | null;
 }
 
 export interface OverviewPanelistOut {
   panelist_id: number;
   display_name: string;
   deactivated_at: string | null;
+  is_chair?: boolean;
 }
 
 export interface OverviewGroupOut {
   group_id: number;
   group_name: string;
   panelists: OverviewPanelistOut[];
+  chair_id?: number | null;
   latest_check: OverviewCheckOut | null;
 }
 
@@ -2272,6 +2359,15 @@ export interface ComparisonPanelistOut {
   state: SheetState;
   revision: number | null;
   submitted_at: string | null;
+  is_chair?: boolean;
+}
+
+/** The panelist who records a group's result. */
+export interface PanelChairOut {
+  panelist_id: number;
+  display_name: string;
+  /** The chair's account is switched off, so nobody can record the result. */
+  deactivated: boolean;
 }
 
 export interface LevelPointsOut {
@@ -2338,6 +2434,9 @@ export interface PanelComparisonOut {
   disagreement_spread_fraction: number;
   panelists: ComparisonPanelistOut[];
   sections: ComparisonSectionOut[];
+  chair?: PanelChairOut | null;
+  /** The recorded result for this check, or null while none is. */
+  result?: ResultRecordOut | null;
 }
 
 export interface PanelistLevelOut {
@@ -2494,4 +2593,140 @@ export interface CriterionResultOut {
   /** Why no level explanation exists for this row, when the explanation
    * step skipped it: to save AI calls ("quota") or after no usable answer. */
   ai_suggestion_skipped_reason?: "quota" | "failed" | null;
+}
+
+// ---- Panelist desk: shared findings, the chair and the recorded result ------
+// Appended after the panel's own types. The first block widens payloads that
+// already exist above; the rest are new.
+
+export type PanelPassState = "met" | "below" | "waiting";
+
+export interface PanelistChair {
+  panelist_id: number;
+  display_name: string;
+  /** True when the person reading is the chair. */
+  is_you: boolean;
+  /** The chair's account is switched off, so nobody can record the result. */
+  deactivated: boolean;
+}
+
+export interface PanelistResultRecord {
+  decision: Decision;
+  note: string | null;
+  recorded_by_name: string | null;
+  recorded_by_role: "panel_chair" | "instructor" | null;
+  recorded_at: string | null;
+  /** Panel members whose sheets were not in when the result was recorded. */
+  missing_sheets: string[] | null;
+}
+
+export interface HomeCheckOut {
+  result_recorded?: boolean;
+}
+
+export interface HomeGroupOut {
+  chair?: PanelistChair | null;
+  is_chair?: boolean;
+}
+
+export interface PanelSheetOut {
+  chair?: PanelistChair | null;
+  is_chair?: boolean;
+  /** The chair's result stands: the sheet is frozen until it is reopened. */
+  result_recorded?: boolean;
+}
+
+export interface PanelistSectionOut {
+  /** The panel's mean on this rubric and how it stands against the pass mark. */
+  panel_points?: number | null;
+  panel_max_points?: number | null;
+  panel_sheets?: number | null;
+  panel_assigned?: number | null;
+  panel_state?: PanelPassState | null;
+}
+
+export interface PanelistReportViewOut {
+  assessment_revision?: number | null;
+  /** The system's reading of the check: a suggestion, never the result. */
+  status?: ReadinessStatus | null;
+  reason?: string | null;
+  result?: PanelistResultRecord | null;
+  panel_assigned?: number | null;
+  panel_submitted?: number | null;
+  system_reading_note?: string | null;
+}
+
+export type FindingAction = "dismissed" | "confirmed" | "source_confirmed" | "reopened" | "values_corrected" | "annotated";
+
+/** A finding as the panel sees it: one shared state, with who last acted. */
+export interface PanelistFlagOut {
+  id: number;
+  check_kind: string;
+  severity: "high" | "med" | "low";
+  criterion_text: string | null;
+  evidence_excerpt: string;
+  page_anchor: string;
+  is_passage_level: boolean;
+  problem_kind: string | null;
+  cited_text: string | null;
+  matched_ref: number | null;
+  overridden?: boolean;
+  finding_confirmed?: boolean;
+  confirmed_citation_source?: boolean;
+  last_action?: FindingAction | null;
+  last_actor_name?: string | null;
+  last_actor_role?: "panelist" | "instructor" | null;
+  last_action_at?: string | null;
+  state_note?: string | null;
+  annotation?: string | null;
+  annotation_by_name?: string | null;
+}
+
+export interface PanelistReportOut {
+  flags?: PanelistFlagOut[];
+  chair?: PanelistChair | null;
+  is_chair?: boolean;
+  result_recorded?: boolean;
+}
+
+export interface PanelistFindingHistoryItem {
+  action: FindingAction;
+  actor_name: string;
+  actor_role: "panelist" | "instructor";
+  at: string;
+  note: string | null;
+}
+
+export interface PanelistFindingHistory {
+  flag_id: number;
+  items: PanelistFindingHistoryItem[];
+}
+
+export interface PanelistFindingActionOut {
+  flags: PanelistFlagOut[];
+  unchanged_ids: number[];
+  batch_id: string | null;
+  report: PanelistReportOut;
+}
+
+export interface PanelistChairSeat extends ComparisonPanelistOut {
+  is_chair?: boolean;
+}
+
+/** The chair's side-by-side of the sheets submitted so far. */
+export interface PanelistChairComparisonOut extends Omit<PanelComparisonOut, "panelists" | "chair" | "result"> {
+  panelists: PanelistChairSeat[];
+  chair?: PanelistChair | null;
+  result?: PanelistResultRecord | null;
+}
+
+export interface PanelistDecisionIn {
+  decision: Decision;
+  note?: string | null;
+  expected_revision: number;
+}
+
+export interface PanelistReopenIn {
+  reason: string;
+  expected_revision: number;
 }

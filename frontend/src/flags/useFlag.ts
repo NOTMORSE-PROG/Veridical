@@ -1,7 +1,7 @@
 // Flag evidence/annotation/override data layer (F8.2/F8.4, screen 4i).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { ConfirmCitationSourceOut, CorrectStatValuesIn, CorrectStatValuesOut, FlagOut, OverrideFlagOut, ReportOut } from "../api/types";
+import type { ConfirmCitationSourceOut, CorrectStatValuesIn, CorrectStatValuesOut, FindingHistoryOut, FlagOut, OverrideFlagOut, ReportOut } from "../api/types";
 import { ME_QUERY_KEY } from "../auth/useAuth";
 import { isAssessmentRevision, keepNewerAssessment } from "../report/assessmentRevision";
 
@@ -156,5 +156,14 @@ export function useCorrectStatValues(flagId: number) {
       queryClient.invalidateQueries({ queryKey: ["report", out.report.check_run_id, "escalated"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
+  });
+}
+
+/** Who did what to a finding, oldest first. Read only. */
+export function useFindingHistory(flagId: number) {
+  return useQuery({
+    queryKey: ["flag", flagId, "history"],
+    queryFn: () => api.get<FindingHistoryOut>(`/flags/${flagId}/history`),
+    enabled: Number.isInteger(flagId) && flagId > 0,
   });
 }

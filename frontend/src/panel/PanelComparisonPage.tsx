@@ -6,9 +6,11 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
-import type { ComparisonCriterionOut, ComparisonPanelistOut, ComparisonSectionOut } from "../api/types";
+import type { ComparisonCriterionOut, ComparisonPanelistOut, ComparisonSectionOut, PanelChairOut, ResultRecordOut } from "../api/types";
 import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { formatDateTime } from "../domain/localDate";
+import { DECISION_LABEL } from "../domain/decisionTone";
+import { PANEL_STATUS_COPY, resultByline } from "../domain/panelStatus";
 import { groupDisplayName } from "../domain/manuscriptLabel";
 import { useReport } from "../report/useReport";
 import { workspaceStepPath } from "../report/reviewStep";
@@ -30,7 +32,7 @@ import { cx } from "../ui/cx";
 import { Avatar, IconChip, PassMarkTrack, SetupIcon } from "../ui/SetupVisuals";
 import { ratingOutOf100, SHEET_STATE_LOOK } from "./panelVisuals";
 import {
-  type AgreementLook, agreementLook, commentCounts, comparisonCsv, dotStripLevels, entryFor, INSTRUCTOR_NOT_RECORDED, isChanged, isIn, isUnsureProposal, passBars, submittedCount, totalFor,
+  type AgreementLook, agreementLook, commentCounts, comparisonCsv, dotStripLevels, entryFor, isChanged, isIn, isUnsureProposal, passBars, submittedCount, totalFor,
   UNSURE_COLUMN_NOTE, UNSURE_COLUMN_SHORT,
 } from "./comparisonView";
 import { passMarkText } from "../rubric/rubricFacts";
@@ -94,9 +96,9 @@ export function PanelComparisonPage() {
         rubric: { confirmed: true, href: "/rubric" },
         manuscript: { state: "ready", href: "/dashboard" },
         check: { status: "done", href: `/checks/${id}` },
-        review: { pendingCriteria: report.data.pending_review_count, href: `/report/${id}/document` },
+        review: { href: `/report/${id}/document` },
         panel: panelProcessFacts(report.data.panel_summary, id),
-        result: { decision: report.data.decision, href: report.data.decision ? `/report/${id}` : workspaceStepPath(id, "decision") },
+        result: { decision: data?.result?.decision ?? report.data.decision, href: (data?.result?.decision ?? report.data.decision) ? `/report/${id}` : workspaceStepPath(id, "decision") },
       })} />
     </Panel>
   );
@@ -139,6 +141,7 @@ export function PanelComparisonPage() {
       {header}
       {stepper}
       <p role="status" aria-live="polite" className={status ? "signal-field-hint" : "signal-visually-hidden"}>{status}</p>
+      <ChairAndResult chair={data.chair} result={data.result ?? null} />
       {counts && counts.submitted === 0 && <Alert title="No score sheet has been submitted yet" tone="info"><p>Every panelist column reads "Not in yet" until that panelist submits.</p></Alert>}
       <div className="signal-panel-comparison__controls">
         {data.sections.length > 1 && (
@@ -156,7 +159,8 @@ export function PanelComparisonPage() {
       </div>
       {section && <PassMarkBars section={section} columns={columns} counts={counts} />}
       {section && <ComparisonTable section={section} criteria={criteria} columns={columns} fraction={data.disagreement_spread_fraction}
-        comments={comments.data ? commentCounts(comments.data.items) : null} commentsPath={commentsPath} onReopen={setReopening} />}
+        comments={comments.data ? commentCounts(comments.data.items) : null} commentsPath={commentsPath} onReopen={setReopening}
+        reopenBlocked={data.result ? RESULT_LOCK_REASON : undefined} />}
       <Disclosure summary="How to read this table">
         <div className="signal-copy-flow signal-field-hint">
           {criteria.some(isUnsureProposal) && <p>{UNSURE_COLUMN_NOTE}</p>}
@@ -173,7 +177,7 @@ export function PanelComparisonPage() {
   );
 }
 
-function ComparisonTable({ section, criteria, columns, fraction, comments, commentsPath, onReopen }: {
+function ComparisonTable({ section, criteria, columns, fraction, comments, commentsPath, onReopen, reopenBlocked }: {
   section: ComparisonSectionOut;
   criteria: ComparisonCriterionOut[];
   columns: ComparisonPanelistOut[];
@@ -182,6 +186,8 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
   comments: ReadonlyMap<number, number> | null;
   commentsPath: string;
   onReopen: (panelist: ComparisonPanelistOut) => void;
+  // Why no sheet can be reopened now; the sheets are locked while a result stands.
+  reopenBlocked?: string;
 }) {
   const [openCell, setOpenCell] = useState<string | null>(null);
   const initials = uniqueInitials(columns.map((panelist) => panelist.display_name));
@@ -210,10 +216,6 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
             <tr>
               <th scope="col" className="signal-comparison-table__sticky">Criterion and agreement</th>
               <th scope="col"><SignalIcon name="info" size={16} /> AI suggestion</th>
-              <th scope="col">
-                <span className="signal-comparison-table__name">Your level</span>
-                <span className="signal-panel-table__detail">Instructor, on the report</span>
-              </th>
               {columns.map((panelist, column) => {
                 const count = panelist.panelist_id === null || comments === null ? null : comments.get(panelist.panelist_id) ?? 0;
                 return (
@@ -242,7 +244,7 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
           </thead>
           <tbody>
             {criteria.length === 0 && (
-              <tr><td colSpan={columns.length + 4}>No criterion in this rubric has panelists disagreeing.</td></tr>
+              <tr><td colSpan={columns.length + 3}>No criterion in this rubric has panelists disagreeing.</td></tr>
             )}
             {criteria.map((criterion, index) => {
               const levels = dotStripLevels(criterion, columns);
@@ -264,7 +266,6 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
                       <span>{criterion.ai_proposal.level_name}, {points(criterion.ai_proposal.points)}</span>
                       {isUnsureProposal(criterion) && <StatusChip tone="warning">Not sure</StatusChip>}
                     </> : "None"}</td>
-                    <td rowSpan={2}>{criterion.instructor_level ? `${criterion.instructor_level.level_name}, ${points(criterion.instructor_level.points)}` : INSTRUCTOR_NOT_RECORDED}</td>
                     {columns.map((panelist, column) => {
                       const key = `${criterion.criterion_id}-${keys[column]}`;
                       if (!isIn(panelist)) return <td key={key} rowSpan={2} className="signal-comparison-table__out">{notInWords(panelist)}</td>;
@@ -321,7 +322,6 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
             <tr>
               <th scope="row" className="signal-comparison-table__sticky">Points</th>
               <td />
-              <td />
               {columns.map((panelist, column) => {
                 const total = totalFor(section, panelist);
                 // Only the number keeps to one line; the reopen action under it may wrap.
@@ -329,7 +329,12 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
                   {isIn(panelist) && total ? <span className="signal-comparison-table__number">{points(total.total_points)} of {points(total.max_points)}</span> : notInWords(panelist)}
                   {/* The sheet's own action sits with its totals, not in the column head. */}
                   {isIn(panelist) && panelist.on_panel && panelist.panelist_id !== null && panelist.sheet_id !== null && (
-                    <div><Button variant="quiet" onClick={() => onReopen(panelist)} aria-label={`Reopen ${panelist.display_name}'s sheet`}>Reopen this sheet</Button></div>
+                    <div>
+                      <Button variant="quiet" onClick={() => onReopen(panelist)} disabled={Boolean(reopenBlocked)}
+                        aria-label={`Let ${panelist.display_name} revise their sheet`}
+                        aria-describedby={reopenBlocked ? `reopen-blocked-${section.rubric_id}` : undefined}>Let them revise</Button>
+                      {reopenBlocked && column === 0 && <p id={`reopen-blocked-${section.rubric_id}`} className="signal-field-hint">{reopenBlocked}</p>}
+                    </div>
                   )}
                 </td>;
               })}
@@ -337,7 +342,6 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
             </tr>
             <tr>
               <th scope="row" className="signal-comparison-table__sticky">{passMarkText(section.pass_mark, section.max_points)}</th>
-              <td />
               <td />
               {columns.map((panelist, column) => {
                 const met = totalFor(section, panelist)?.meets_pass_mark;
@@ -358,6 +362,25 @@ function ComparisonTable({ section, criteria, columns, fraction, comments, comme
  * submitted once and its panelist is changing it. */
 function notInWords(panelist: ComparisonPanelistOut): string {
   return panelist.state === "reopened" ? "Reopened, not in yet" : "Not in yet";
+}
+
+const RESULT_LOCK_REASON = "A result is recorded, so a sheet cannot be reopened for revision. The chair reopens the result first.";
+
+/** Who the group's chair is and what they recorded, read only. */
+function ChairAndResult({ chair, result }: { chair?: PanelChairOut | null; result: ResultRecordOut | null }) {
+  return (
+    <Panel title="Chair and result" headingLevel={2} className="signal-panel-comparison__chair">
+      <p className="signal-vis-chips">
+        {chair
+          ? <IconChip icon={chair.deactivated ? "warning" : "check"} tone={chair.deactivated ? "warning" : "success"}>Chair: {chair.display_name}{chair.deactivated ? " (account switched off)" : ""}</IconChip>
+          : <IconChip icon="clock">{PANEL_STATUS_COPY.noChair}</IconChip>}
+        {result
+          ? <IconChip icon="check" tone="success">Result: {DECISION_LABEL[result.decision]}</IconChip>
+          : <IconChip icon="clock">{PANEL_STATUS_COPY.noResult}</IconChip>}
+      </p>
+      {result && <p className="signal-field-hint">{resultByline(result)}{result.recorded_at ? `, ${formatDateTime(result.recorded_at)}` : ""}</p>}
+    </Panel>
+  );
 }
 
 function ReopenedChip() {

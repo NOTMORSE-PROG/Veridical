@@ -31,7 +31,7 @@ const GROUPS: OverviewGroupOut[] = [{
 
 describe("panelFactsForCheck", () => {
   it("counts only panelists still on the panel and their submitted sheets", () => {
-    expect(panelFactsForCheck(GROUPS, 7)).toEqual({ assigned: 2, submitted: 1, href: "/panel/checks/7" });
+    expect(panelFactsForCheck(GROUPS, 7)).toEqual({ assigned: 2, submitted: 1, href: "/panel/checks/7", chair: false });
   });
 
   it("is null for a group with nobody on its panel, and unknown otherwise", () => {
@@ -60,9 +60,9 @@ describe("queueSteps", () => {
     expect(position(queueSteps(row({ latest_check_run_id: 7, latest_check_run_status: "semantic" }), known))).toBe("3: Check, Running");
   });
 
-  it("puts a finished check with criteria waiting at the Review step", () => {
-    const steps = queueSteps(row({ latest_check_run_id: 7, latest_check_run_status: "done", latest_done_check_run_id: 7, escalations_awaiting_review: 2 }), known);
-    expect(position(steps)).toBe("4: Review, 2 criteria need you");
+  it("puts a finished check at the Panel step whatever criteria are waiting, since the panel grades them", () => {
+    const steps = queueSteps(row({ latest_check_run_id: 7, latest_check_run_status: "done", latest_done_check_run_id: 7, escalations_awaiting_review: 2 }), { rubricConfirmed: true, panel: { assigned: 2, submitted: 0 } });
+    expect(position(steps)).toBe("5: Panel, Waiting for sheets (0 of 2 in)");
   });
 
   it("draws no stepper when review is done but the panel is not known", () => {
@@ -74,14 +74,14 @@ describe("queueSteps", () => {
     const done = row({ latest_check_run_id: 7, latest_check_run_status: "done", latest_done_check_run_id: 7 });
     expect(position(queueSteps(done, { rubricConfirmed: true, panel: { assigned: 2, submitted: 1 } }))).toBe("5: Panel, Waiting for sheets (1 of 2 in)");
     const noPanel = queueSteps(done, { rubricConfirmed: true, panel: null })!;
-    expect(position(noPanel)).toBe("6: Result, Record your decision");
-    expect(noPanel[4].state).toBe("not_needed");
+    expect(position(noPanel)).toBe("5: Panel, Assign a panel");
+    expect(noPanel[4].state).toBe("current");
   });
 
   it("treats a recorded decision as closing the review, even with criteria left open then", () => {
     const decided = row({ latest_check_run_id: 7, latest_check_run_status: "done", latest_done_check_run_id: 7, latest_decision: "approved", escalations_awaiting_review: 3 });
     const steps = queueSteps(decided, { rubricConfirmed: true, panel: null })!;
-    expect(steps.map((step) => step.state)).toEqual(["done", "done", "done", "done", "not_needed", "done"]);
+    expect(steps.map((step) => step.state)).toEqual(["done", "done", "done", "done", "done", "done"]);
   });
 });
 

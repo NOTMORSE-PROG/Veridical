@@ -199,7 +199,7 @@ describe("AdviserViewPage", () => {
     expect(payload.report).not.toHaveProperty("pending_review_count");
     vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": payload }));
     render();
-    const label = await screen.findByText("Unresolved criteria");
+    const label = await screen.findByText("Without a system level");
     expect(label.nextElementSibling).toHaveTextContent(String(count));
   });
 
@@ -208,7 +208,7 @@ describe("AdviserViewPage", () => {
       "passed", "unverifiable", "failed", "escalated", "not_applicable", "api_down", "quota_exhausted",
     ]) }));
     render();
-    expect((await screen.findByText("Unresolved criteria")).nextElementSibling).toHaveTextContent("4");
+    expect((await screen.findByText("Without a system level")).nextElementSibling).toHaveTextContent("4");
   });
 
   it("keeps the criterion count at zero with an open High flag and assessment limits", async () => {
@@ -219,7 +219,7 @@ describe("AdviserViewPage", () => {
     payload.report.status = "not_ready";
     vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": payload }));
     render();
-    expect((await screen.findByText("Unresolved criteria")).nextElementSibling).toHaveTextContent("0");
+    expect((await screen.findByText("Without a system level")).nextElementSibling).toHaveTextContent("0");
     expect(screen.getByText("Assessment limits")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     expect(screen.getByText(/95% accuracy/)).toBeInTheDocument();
@@ -228,11 +228,11 @@ describe("AdviserViewPage", () => {
   it("uses the newly projected resolved outcome when the shared report is reopened", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": publicCountPayload(["escalated"]) }));
     const first = render();
-    expect((await screen.findByText("Unresolved criteria")).nextElementSibling).toHaveTextContent("1");
+    expect((await screen.findByText("Without a system level")).nextElementSibling).toHaveTextContent("1");
     first.unmount();
     vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": publicCountPayload(["passed"]) }));
     render();
-    expect((await screen.findByText("Unresolved criteria")).nextElementSibling).toHaveTextContent("0");
+    expect((await screen.findByText("Without a system level")).nextElementSibling).toHaveTextContent("0");
   });
   // Global `afterEach(cleanup)` (src/test/setup.ts) already unmounts the
   // component after every test, which runs useNoindexMeta's own effect
@@ -451,7 +451,7 @@ describe("AdviserViewPage", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": shared() }));
     render();
     expect(
-      await screen.findByText("Unresolved criteria"),
+      await screen.findByText("Without a system level"),
     ).toBeInTheDocument();
   });
 
@@ -472,7 +472,7 @@ describe("AdviserViewPage", () => {
     render();
     await screen.findAllByText("Has an abstract");
     expect(
-      screen.getByText("No final instructor decision has been recorded."),
+      screen.getByText("No result has been recorded by the panel chair."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve for defense/ })).not.toBeInTheDocument();
   });
@@ -493,9 +493,21 @@ describe("AdviserViewPage", () => {
     );
     render();
     expect((await screen.findAllByText("Approved for defense")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Recorded by the instructor/)).toBeInTheDocument();
+    expect(screen.getByText(/Recorded earlier by an instructor/)).toBeInTheDocument();
     expect(screen.getByText("Looks ready.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reopen this decision" })).not.toBeInTheDocument();
+  });
+
+  it("names the panel chair who recorded the result, and the sheets that were not in", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": shared({ report: { ...BASE_REPORT, decision: "returned",
+      result_record: { decision: "returned", note: "Fix chapter 3.", recorded_by_name: "Dr. Reyes", recorded_by_role: "panel_chair", recorded_at: "2026-12-02T08:00:00Z", missing_sheets: ["Prof. Cruz"] },
+      system_reading_note: "The band is the system's reading." } }) }));
+    render();
+    expect((await screen.findAllByText(/Recorded by Dr\. Reyes \(panel chair\)/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Sheets not in when it was recorded:/).closest("p")).toHaveTextContent("Prof. Cruz");
+    expect(screen.getByText("Fix chapter 3.")).toBeInTheDocument();
+    expect(screen.getByText("The band is the system's reading.")).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded by the instructor/)).not.toBeInTheDocument();
   });
 
   it("shows an honest 404 message, distinct from a 410", async () => {
@@ -555,6 +567,19 @@ describe("AdviserViewPage", () => {
     await screen.findAllByText("Has an abstract");
     expect(screen.getByText(/Read-only shared report/)).toBeInTheDocument();
     expect(screen.getByText(/not indexed by search engines/)).toBeInTheDocument();
+  });
+  it("shows each rubric's panel points and names the system's levels as suggestions", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({ "/shared/tok123/report": shared({ report: { ...BASE_REPORT, rubric_sections: [
+      { title: "Capstone Rubric", kind: "general", position: 1, counts_toward_readiness: true, achieved_points: 8, max_points: 10, rating_percent: 80, rating_basis: "panel", rating_basis_label: null,
+        panel_points: 7, panel_max_points: 10, panel_sheets: 2, panel_assigned: 3, panel_state: "met", pass_mark: 0.6, meets_pass_mark: null, n_decided: 1, n_levelled: 1,
+        pending_presentation_points: 0, n_presentation_criteria: 0, is_current: true, needs_review: false },
+    ], result_record: { decision: "approved", note: null, recorded_by_name: null, recorded_by_role: "panel_chair", recorded_at: null, missing_sheets: null, missing_sheet_count: 1 } } as never }) }));
+    render();
+    expect(await screen.findByText("Capstone Rubric")).toBeInTheDocument();
+    expect(screen.getByText("System's suggested levels")).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded grades/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Unresolved criteria/)).not.toBeInTheDocument();
+    expect(screen.getByText("Recorded by the panel chair. VERIDICAL did not make this decision.")).toBeInTheDocument();
   });
 });
 

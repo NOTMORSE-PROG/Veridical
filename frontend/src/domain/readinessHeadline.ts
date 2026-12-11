@@ -38,6 +38,6 @@ export function needsReviewReason(report: HeadlineReport): string | null {
     const graded = report.results.filter((row) => row.outcome === "passed" || row.outcome === "failed").length;
     parts.push(`${graded} of ${plural(total, "criterion", "criteria")} graded`);
   }
-  if (report.pending_review_count > 0) parts.push(`${report.pending_review_count} waiting for you`);
+  if (report.pending_review_count > 0) parts.push(`${report.pending_review_count} left for the panel`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }

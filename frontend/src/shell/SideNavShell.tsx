@@ -34,9 +34,8 @@ import { cx } from "../ui/cx";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { BackgroundUploadsProvider } from "../upload/BackgroundUploads";
 import { QUOTA_COPY, quotaCapacity } from "./quotaCapacity";
-import { ChangePasswordDialog } from "./ChangePasswordDialog";
+import { PanelistShell } from "./PanelistShell";
 import { RailTipAnchor } from "./RailTip";
-import { useServiceMode } from "./useServiceMode";
 
 export type SideNavMode = "expanded" | "rail" | "drawer";
 
@@ -119,14 +118,6 @@ function TestModeNotice({ mode }: { mode: SideNavMode }) {
   );
 }
 
-function PanelistStatusBlock({ mode }: { mode: SideNavMode }) {
-  // A panelist has no AI budget to watch, but the suggestions on their sheet
-  // are fixtures in test mode, so they are told.
-  const { data: service } = useServiceMode();
-  if (!service?.fake_llm) return null;
-  return <TestModeNotice mode={mode} />;
-}
-
 // The share of today's requests still left, drawn as a ring. Decoration: the
 // words beside it (or its tip, in the rail) carry the numbers.
 function QuotaRing({ value, max }: { value: number; max: number }) {
@@ -162,20 +153,6 @@ function StatusBlock({ mode }: { mode: SideNavMode }) {
       </Link>
     </RailTipAnchor>
   );
-}
-
-function PanelistAccountActions({ onDone }: { onDone?: () => void }) {
-  const logout = useLogout();
-  const [changing, setChanging] = useState(false);
-  return <>
-    <button type="button" className="signal-account-action" onClick={() => setChanging(true)}>
-      Change password
-    </button>
-    <button type="button" className="signal-account-action" onClick={() => logout.mutate()}>
-      Sign out
-    </button>
-    {changing && <ChangePasswordDialog onClose={() => { setChanging(false); onDone?.(); }} />}
-  </>;
 }
 
 function AccountActions({ onDone }: { onDone?: () => void }) {
@@ -234,7 +211,7 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
     return (
       <div className="signal-sidenav__account signal-sidenav__account--inline">
         {details}
-        {role === "panelist" ? <PanelistAccountActions /> : <AccountActions />}
+        <AccountActions />
       </div>
     );
   }
@@ -254,7 +231,7 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
         aria-expanded={open}
         aria-controls="signal-account-panel"
         aria-label={`Account: ${me.display_name}, ${ROLE_LABEL[role]}`}
-        data-tour={role === "instructor" ? "replay-tour-account" : undefined}
+        data-tour="replay-tour-account"
         className="signal-sidenav__item signal-account__trigger signal-on-dark"
         onClick={() => setOpen((value) => !value)}
       >
@@ -270,9 +247,7 @@ function AccountBlock({ mode, role }: { mode: SideNavMode; role: SignalNavRole }
       {open && (
         <div id="signal-account-panel" className="signal-account__panel">
           {details}
-          {role === "panelist"
-            ? <PanelistAccountActions onDone={() => setOpen(false)} />
-            : <AccountActions onDone={() => setOpen(false)} />}
+          <AccountActions onDone={() => setOpen(false)} />
         </div>
       )}
     </RailTipAnchor>
@@ -323,8 +298,7 @@ function SideNavContent({ mode, role, navId, onToggle, expanded }: {
 }) {
   const location = useLocation();
   const headingPrefix = useId();
-  // The count is instructor work; a panelist's session is refused there.
-  const stats = useDashboardStats({ enabled: role === "instructor" });
+  const stats = useDashboardStats();
   const home = SIGNAL_NAVIGATION_HOME[role];
   const items = useMemo(() => SIGNAL_NAVIGATION.filter((item) => item.roles.includes(role)), [role]);
   const sections = SIGNAL_NAVIGATION_SECTIONS
@@ -371,7 +345,7 @@ function SideNavContent({ mode, role, navId, onToggle, expanded }: {
       })}
     </nav>
     <div className="signal-sidenav__foot">
-      {role === "panelist" ? <PanelistStatusBlock mode={mode} /> : <StatusBlock mode={mode} />}
+      <StatusBlock mode={mode} />
       {/* Kept in one place, collapsed or expanded, so the same spot undoes it. */}
       {onToggle && (
         <RailTipAnchor tip={toggleLabel} enabled={mode === "rail"}>
@@ -396,9 +370,8 @@ function SideNavContent({ mode, role, navId, onToggle, expanded }: {
 function DrawerBar({ role, navId }: { role: SignalNavRole; navId: string }) {
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  const { data: quota } = useQuota({ enabled: role === "instructor" });
-  const { data: service } = useServiceMode({ enabled: role === "panelist" });
-  const fixtures = role === "panelist" ? service?.fake_llm === true : quota?.mode === "fake";
+  const { data: quota } = useQuota();
+  const fixtures = quota?.mode === "fake";
   const home = SIGNAL_NAVIGATION_HOME[role];
   const openedAt = useRef(location.key);
 
@@ -483,16 +456,16 @@ function ShellFrame({ role, children }: { role: SignalNavRole; children?: ReactN
       <main id="main-content" tabIndex={-1} className="signal-workspace-main" data-workbench={workbench ? "true" : undefined}>
         {children ?? <Outlet />}
       </main>
-      {role === "instructor" && <CoachMark />}
+      <CoachMark />
     </div>
   );
 }
 
 export function SideNavShell({ children }: { children?: ReactNode }) {
   const { data: me } = useMe();
-  // The same shell, driven by the account's role. A panelist gets only their
-  // own destination, no tour and no upload tray: those are instructor work.
-  if (accountRole(me) === "panelist") return <ShellFrame role="panelist">{children}</ShellFrame>;
+  // A panelist works in their own shell, with a top bar instead of this side
+  // navigation, and has no tour and no upload tray: those are instructor work.
+  if (accountRole(me) === "panelist") return <PanelistShell>{children}</PanelistShell>;
   return (
     <TourProvider>
       <BackgroundUploadsProvider>

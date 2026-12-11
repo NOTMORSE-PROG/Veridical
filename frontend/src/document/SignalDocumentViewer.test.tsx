@@ -141,60 +141,6 @@ describe("SignalDocumentViewerPage", () => {
     expect(document.querySelector(".signal-document-selection-strip")).toBeNull();
   });
 
-  it("keeps an edited pending criterion draft through text, current PDF and selected PDF return", async () => {
-    const row: CriterionResultOut = {
-      criterion_id: 1, check_result_id: 41, text: "Pending evidence judgment", type: "semantic", kind: "semantic",
-      weight: 1, weight_importance: "med", outcome: "escalated", score: null, basis: "llm", anchor: "page 4",
-      reasoning: "Recorded uncertainty.", reason: "Needs instructor judgment.",
-      evidence: [{ quote: "Recorded paragraph.", anchor: "page 4" }], resolution: null,
-    };
-    const baseFetch = stubFetchByPath({
-      "/check-runs/5/document": VIEWER, "/check-runs/5/report": { ...REPORT, pending_review_count: 1, results: [row] },
-      "/check-runs/5/evidence": { snapshot_id: "f".repeat(64), assessment_revision: 0, llm_mode: "real", references: [
-        { reference_id: "c".repeat(64), criterion_id: 1, flag_id: null, role: "criterion_evidence", index: 0,
-          quote: "Recorded paragraph.", anchor: "page 4", source_scope: "own_manuscript", source_state: "not_checked" } ] },
-      [`/check-runs/5/evidence/${"c".repeat(64)}/location`]: { snapshot_id: "f".repeat(64), source_identity: "d".repeat(64), source_format: "pdf",
-        placement: { reference_id: "c".repeat(64), state: "page_only", page: 4, paragraph: null, boxes: [], reason: null }, caption: "Page shown without a passage mark." },
-      "/check-runs/5/escalated": [{ check_result_id: 41, criterion_id: 1, criterion_text: row.text, assessment_revision: 0,
-        weight: 1, agreement: null, votes: [null, null], ai_majority_verdict: null, reason: "Needs instructor judgment.",
-        review_reason: "low_confidence", unverified_evidence: null, reasoning: row.reasoning, evidence: row.evidence }],
-      "/check-runs/5/flags": [], "/check-runs/5/document/reuse-matches": { passage_archive_size_n: 0, matches: [] },
-    });
-    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), "http://localhost");
-      if (url.pathname.endsWith("/page-text")) {
-        const page = Number(url.searchParams.get("page"));
-        return new Response(JSON.stringify({ check_run_id: 5, manuscript_id: 10, page, page_count: 42,
-          state: "available", reason: null, blocks: [{ text: `Reading saved page ${page}.`, is_furniture: false }],
-          saved_block_count: 1, omitted_block_count: 0 }));
-      }
-      return baseFetch(input, init);
-    });
-    vi.stubGlobal("fetch", fetch);
-    renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&pane=review&criterion=1", path: "/report/:checkRunId/document" });
-    fireEvent.click(await screen.findByRole("button", { name: "Meets criterion" }));
-    const reason = await screen.findByRole("textbox", { name: "Comment (optional)" });
-    const entered = "  Unsaved instructor judgment\nwith exact whitespace.  ";
-    fireEvent.change(reason, { target: { value: entered } });
-    const open = screen.getByRole("button", { name: "Show recorded location" });
-    await waitFor(() => expect(open).toBeEnabled());
-    open.focus(); fireEvent.click(open);
-    const manual = screen.getByRole("button", { name: "Continue in full manuscript" }); manual.focus(); fireEvent.click(manual);
-    const read = screen.getByRole("button", { name: "Read text" }); read.focus(); fireEvent.click(read);
-    await screen.findByText("Reading saved page 4.");
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await screen.findByText("Reading saved page 5.");
-    fireEvent.click(screen.getAllByRole("button", { name: "View original PDF p. 5" })[0]);
-    expect(screen.getByTestId("pdf-pane")).toHaveAttribute("data-page", "5");
-    fireEvent.click(screen.getByRole("button", { name: "Read text" }));
-    await screen.findByText("Reading saved page 5.");
-    fireEvent.click(screen.getByRole("button", { name: "Return to selected PDF p. 4" }));
-    expect(screen.getByTestId("pdf-pane")).toHaveAttribute("data-page", "4");
-    const back = screen.getByRole("button", { name: "Return to criterion review" }); back.focus(); fireEvent.click(back);
-    expect(screen.getByRole("textbox", { name: "Comment (optional)" })).toHaveValue(entered);
-    expect(screen.getByRole("button", { name: "Show recorded location" })).toHaveFocus();
-    expect(fetch.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
-  });
   it.each(["", "&finding=7", "&finding=7&anchor=page%209"])("keeps criterion source context neutral with stale selection %s", async stale => {
     stubViewer();
     renderWithProviders(<SignalDocumentViewerPage />, { route: `/report/5/document?view=decision&pane=review${stale}`, path: "/report/:checkRunId/document" });
@@ -285,7 +231,7 @@ describe("SignalDocumentViewerPage", () => {
     }));
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=grades&pane=review", path: "/report/:checkRunId/document" });
     expect(await screen.findByRole("heading", { name: "Criterion records" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Grades, 5 grades, 0 yours" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Grades, 5 grades" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByText("Not assessed: capacity reached")).toHaveLength(5);
     expect(screen.queryByText("All assessed criteria")).not.toBeInTheDocument();
   });
@@ -398,12 +344,13 @@ describe("SignalDocumentViewerPage", () => {
     expect(await screen.findByTestId("pdf-pane")).toHaveAttribute("data-page", "");
   });
 
-  it("shows selected bounded evidence and instructor actions beside its source page", async () => {
+  it("shows selected bounded evidence and the finding's shared state beside its source page", async () => {
     stubViewer();
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?flag=7", path: "/report/:checkRunId/document" });
     expect(await screen.findByText(/abstract and findings list different participant totals/i)).toBeInTheDocument();
     expect(screen.getByTestId("pdf-pane")).toHaveAttribute("data-page", "12");
-    expect(screen.getByRole("button", { name: "Dismiss finding" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Where this finding stands" })).toBeInTheDocument();
+    for (const name of [/dismiss/i, /confirm/i, /override/i, /correct/i, /save note/i]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Review instructor actions for this location" })).not.toBeInTheDocument();
     expect(screen.queryByText(/% textual similarity/)).not.toBeInTheDocument();
   });
@@ -695,15 +642,15 @@ describe("SignalDocumentViewerPage", () => {
     // Nothing is waiting, so the workspace opens on the decision step.
     expect(await screen.findByText(REPORT.reason as string)).toBeInTheDocument();
     // The decision is recorded here, in the Decision tab, not on the report.
-    expect(screen.getByRole("heading", { name: "Your decision" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve for defense" })).toBeEnabled();
-    expect(screen.getByRole("heading", { name: "Before you decide" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Decision/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Panel and result" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve for defense" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What is still open" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Panel and result/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: /^Review/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("button", { name: /^Continue:/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back: Grades" }));
     expect(await screen.findByRole("heading", { name: "Criterion records" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Panel and result" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /^Findings/ }));
     expect(await screen.findByRole("heading", { name: "No saved check status" })).toBeInTheDocument();
     expect(screen.getByText(/An empty list does not mean the manuscript passed/)).toBeVisible();
@@ -829,8 +776,8 @@ it("retains the workspace record and focus with qualified readiness across a tra
   await screen.findByText("Could not update this report");
   expect(heading.isConnected).toBe(true); expect(heading).toHaveFocus();
   expect(screen.getByText("Last loaded system readiness")).toBeVisible();
-  // A decision cannot be recorded against a report that failed to refresh.
-  expect(screen.getByRole("button", { name: "Approve for defense" })).toBeDisabled();
+  // There is no decision control to disable: the instructor only reads the result.
+  expect(screen.queryByRole("button", { name: "Approve for defense" })).not.toBeInTheDocument();
   failed = false; fireEvent.click(screen.getAllByRole("button", { name: "Retry report" })[0]);
   await waitFor(() => expect(screen.queryByText("Could not update this report")).not.toBeInTheDocument());
   expect(heading).toHaveFocus();
@@ -883,8 +830,8 @@ describe("review workspace frame", () => {
     expect(within(header).getByRole("link", { name: "Open report" })).toHaveAttribute("href", "/report/5");
     const process = within(header).getByRole("navigation", { name: "Process for this manuscript" });
     expect(within(process).getAllByRole("listitem").map((step) => step.getAttribute("data-state")))
-      .toEqual(["done", "done", "done", "current", "not_needed", "waiting"]);
-    expect(process).toHaveTextContent("Step 4 of 6: 2 criteria need you");
+      .toEqual(["done", "done", "done", "done", "current", "waiting"]);
+    expect(process).toHaveTextContent("Step 5 of 6: Assign a panel");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
@@ -893,42 +840,42 @@ describe("review workspace frame", () => {
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document", path: "/report/:checkRunId/document" });
     const tabs = within(await screen.findByRole("tablist", { name: "Review" })).getAllByRole("tab");
     // Comments on the paper sit at the end of the same bar, after the four steps.
-    expect(tabs.map((tab) => tab.textContent?.replace(/[, 0-9].*$/, ""))).toEqual(["Criteria", "Findings", "Grades", "Decision", "Comments"]);
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Criteria, 2 left" })).toHaveAttribute("aria-selected", "true"));
-    const criteria = screen.getByRole("tab", { name: "Criteria, 2 left" });
-    criteria.focus();
-    fireEvent.keyDown(criteria, { key: "End" });
+    expect(tabs.map((tab) => tab.textContent?.replace(/[, 0-9].*$/, ""))).toEqual(["Findings", "Grades", "Panel", "Comments"]);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Findings/ })).toHaveAttribute("aria-selected", "true"));
+    const first = screen.getByRole("tab", { name: /^Findings/ });
+    first.focus();
+    fireEvent.keyDown(first, { key: "End" });
     expect(screen.getByRole("tab", { name: /^Comments/ })).toHaveFocus();
     fireEvent.keyDown(screen.getByRole("tab", { name: /^Comments/ }), { key: "ArrowLeft" });
-    const decision = screen.getByRole("tab", { name: /^Decision/ });
+    const decision = screen.getByRole("tab", { name: /^Panel and result/ });
     expect(decision).toHaveFocus();
     // Manual activation: moving focus does not change the view.
-    expect(criteria).toHaveAttribute("aria-selected", "true");
+    expect(first).toHaveAttribute("aria-selected", "true");
     fireEvent.click(decision);
     await waitFor(() => expect(decision).toHaveAttribute("aria-selected", "true"));
-    expect(await screen.findByRole("heading", { name: "Your decision" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Panel and result" })).toBeInTheDocument();
     // The selected tab controls the panel that holds its content.
     const panel = document.getElementById(decision.getAttribute("aria-controls")!);
     expect(panel).toHaveAttribute("role", "tabpanel");
-    expect(within(panel!).getByRole("heading", { name: "Your decision" })).toBeInTheDocument();
+    expect(within(panel!).getByRole("heading", { name: "Panel and result" })).toBeInTheDocument();
   });
 
-  it("opens a deep link straight on the Decision tab", async () => {
+  it("opens a deep link straight on the Panel and result tab", async () => {
     stubViewer(VIEWER, REPORT);
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
-    expect(await screen.findByRole("heading", { name: "Your decision" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Decision/ })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("heading", { name: "Panel and result" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Panel and result/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("heading", { name: "System readiness" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Before you decide" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What is still open" })).toBeInTheDocument();
   });
 
-  it("lists what to settle before deciding as a checklist: a warning where something is open, a tick where nothing is", async () => {
+  it("lists what is still open as a checklist: a warning where something is open, a tick where nothing is", async () => {
     stubViewer(VIEWER, { ...REPORT, pending_review_count: 0, unresolved_high_flag_count: 1 });
     renderWithProviders(<SignalDocumentViewerPage />, { route: "/report/5/document?view=decision&step=decision&pane=review", path: "/report/:checkRunId/document" });
-    const list = await screen.findByRole("list", { name: "Before you decide" });
+    const list = await screen.findByRole("list", { name: "What is still open" });
     const items = within(list).getAllByRole("listitem");
     expect(items[0]).toHaveAttribute("data-state", "done");
-    expect(items[0]).toHaveTextContent("Clear: Criteria that need you0");
+    expect(items[0]).toHaveTextContent("Clear: Criteria left for the panel0");
     expect(items[1]).toHaveAttribute("data-state", "attention");
     expect(items[1]).toHaveTextContent("Needs attention: Open findings marked High1");
     // Each line still leads to where it is settled.

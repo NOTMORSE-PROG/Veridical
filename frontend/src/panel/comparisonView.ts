@@ -35,10 +35,6 @@ export function isChanged(criterion: ComparisonCriterionOut, entry: ComparisonEn
   return Boolean(entry?.level_name && criterion.ai_proposal && !isUnsureProposal(criterion) && entry.level_name !== criterion.ai_proposal.level_name);
 }
 
-/** The instructor's own column: the level they recorded on the report. */
-export const INSTRUCTOR_COLUMN = "Your level (instructor)";
-export const INSTRUCTOR_NOT_RECORDED = "Not recorded yet";
-
 export const UNSURE_PROPOSAL_NOTE = "system not sure";
 export const UNSURE_COLUMN_NOTE = "Not sure: the system left this criterion for a person. Its level is shown for reference and was not pre-filled on the score sheets.";
 /** The same note in one line, for the table's own surface. */
@@ -178,12 +174,11 @@ function csvCell(value: string): string {
 
 /** The comparison of one rubric as a CSV table, the way the screen shows it. */
 export function comparisonCsv(section: ComparisonSectionOut, panelists: readonly ComparisonPanelistOut[], fraction: number): string {
-  const head = ["Criterion", "Scope", "AI suggestion", INSTRUCTOR_COLUMN, ...panelists.map((panelist) => panelist.display_name), "Mean points", "Agreement"];
+  const head = ["Criterion", "Scope", "AI suggestion", ...panelists.map((panelist) => panelist.display_name), "Mean points", "Agreement"];
   const rows = section.criteria.map((criterion) => [
     criterion.text,
     criterion.scope === "presentation" ? "Presentation" : "Paper",
     proposalText(criterion, (level, pts) => `${level} (${pts})`),
-    criterion.instructor_level ? `${criterion.instructor_level.level_name} (${points(criterion.instructor_level.points)})` : INSTRUCTOR_NOT_RECORDED,
     ...panelists.map((panelist) => {
       if (!isIn(panelist)) return "Not in yet";
       const entry = entryFor(criterion, panelist);
@@ -192,11 +187,11 @@ export function comparisonCsv(section: ComparisonSectionOut, panelists: readonly
     criterion.mean_points === null ? "" : points(criterion.mean_points),
     agreementText(criterion, fraction),
   ]);
-  const totals = ["Points", "", "", "", ...panelists.map((panelist) => {
+  const totals = ["Points", "", "", ...panelists.map((panelist) => {
     const total = totalFor(section, panelist);
     return isIn(panelist) && total ? `${points(total.total_points)} of ${points(total.max_points)}` : "Not in yet";
   }), section.panel_mean_total === null ? "" : `${points(section.panel_mean_total)} of ${points(section.max_points)}`, ""];
-  const pass = [passMarkText(section.pass_mark, section.max_points), "", "", "", ...panelists.map((panelist) => {
+  const pass = [passMarkText(section.pass_mark, section.max_points), "", "", ...panelists.map((panelist) => {
     const met = totalFor(section, panelist)?.meets_pass_mark;
     return !isIn(panelist) || met === null || met === undefined ? "" : met ? "Met" : "Below";
   }), section.meets_pass_mark_by_panel_mean === null ? "Waiting" : section.meets_pass_mark_by_panel_mean ? "Met" : "Below", ""];

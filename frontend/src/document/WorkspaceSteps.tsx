@@ -11,26 +11,16 @@ import { CriteriaProgressBar } from "../report/ReportVisuals";
 import { criteriaProgress } from "../report/reportVisualData";
 
 export interface WorkspaceStepCounts {
-  pendingCriteria: number | undefined;
   openFindings: number | undefined;
   recordedGrades: number | undefined;
-  instructorGrades: number | undefined;
-  decision: ReportOut["decision"] | undefined;
 }
 
 // Counts are plain quantities (how many are left), not judgments, so they
 // stay numbers. A count that is not known yet is left out, never shown as 0.
 function tabItems(counts: WorkspaceStepCounts): TabItem<ReportStep>[] {
   const count: Record<ReportStep, { count?: number; countLabel?: string }> = {
-    criteria: { count: counts.pendingCriteria, countLabel: "left" },
     findings: { count: counts.openFindings, countLabel: "open" },
-    // Say how many grades are the instructor's own, so automatic grades are
-    // not read as work already checked.
-    grades: {
-      count: counts.recordedGrades,
-      countLabel: counts.recordedGrades === undefined ? undefined
-        : `${counts.recordedGrades === 1 ? "grade" : "grades"}, ${counts.instructorGrades ?? 0} yours`,
-    },
+    grades: { count: counts.recordedGrades, countLabel: counts.recordedGrades === undefined ? undefined : counts.recordedGrades === 1 ? "grade" : "grades" },
     decision: {},
   };
   return REPORT_STEPS.map((step) => ({ id: step.id, label: step.tab, ...count[step.id] }));
@@ -78,7 +68,7 @@ export function WorkspaceStepNavigation({ current, counts, onSelect, comments }:
 /**
  * A slim strip under the tabs: how many criteria a person stands behind, how
  * many carry only a proposed grade and how many have none. It stays in view
- * on every list tab, so progress is seen without opening the Decision tab.
+ * on every list tab, so progress is seen without opening the Panel tab.
  */
 export function WorkspaceProgress({ report }: { report: Pick<ReportOut, "results" | "pending_review_count" | "n_criteria_confirmed" | "n_criteria_proposed"> }) {
   if (report.results.length === 0) return null;

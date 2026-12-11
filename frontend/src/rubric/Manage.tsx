@@ -345,7 +345,6 @@ export function ManageRubricPage() {
       <RubricList families={families ?? []} selectedId={family.rubric_family_id} details={details} />
       <div className="signal-section-flow signal-rubric-library__detail">
       <section className="signal-active-format signal-vis-rubric-detail" aria-labelledby="active-format-heading">
-        <div className="signal-active-format__rail" aria-hidden="true"><span /></div>
         <div className="signal-vis-rubric-detail__main">
           <p className="signal-eyebrow">{activeVersion ? "Active rubric" : "Latest draft"}</p>
           <div className="signal-rubric-name">

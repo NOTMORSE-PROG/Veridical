@@ -76,7 +76,7 @@ describe("optional comparison workspace navigation", () => {
     fireEvent.click(screen.getByText("Recorded reasoning and technical details"));
     expect(screen.getByText("Check method")).toBeVisible();
     expect(screen.getByText("Actual stored reasoning")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Finding dismissed" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Where this finding stands" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Review instructor actions for this location" })).not.toBeInTheDocument();
   });
   it.each([401, 403, 404, 503])("does not claim a selected record disappeared after a failed collection read (%s)", async status => {
@@ -197,19 +197,18 @@ describe("optional comparison workspace navigation", () => {
     fireEvent.click(about);
     expect(screen.getByText(/These are optional saved comparison records/)).not.toBeVisible();
   });
-  it("keeps five required judgments before 31 optional records without a combined task count", async () => {
+  it("keeps the criteria left for the panel apart from 31 optional records, without a combined task count", async () => {
     setup("&view=queue");
-    const criteria = await screen.findByRole("tab", { name: "Criteria, 5 left" });
-    const leads = await screen.findByRole("heading", { name: "Comparison leads" });
-    expect(criteria.compareDocumentPosition(leads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await screen.findByRole("heading", { name: "Comparison leads" });
+    expect(screen.queryByRole("tab", { name: /^Criteria/ })).not.toBeInTheDocument();
     expect(screen.getByText("31 records")).toBeVisible();
-    const tab = screen.getByRole("tab", { name: /Review\. 5 criteria awaiting judgment\. 31 optional comparison leads/ });
+    const tab = screen.getByRole("tab", { name: /Review\. 5 criteria left for the panel\. 31 optional comparison leads/ });
     expect(tab).toHaveTextContent(/^Review$/); expect(tab).not.toHaveAccessibleName(/36|tasks/);
     fireEvent.click(screen.getByRole("button", { name: /^Review evidence for Comparison lead 3 of 31\. Record #41\./ }));
     await screen.findByText("Actual stored reasoning");
     fireEvent.click(screen.getByText("Recorded reasoning and technical details"));
     expect(await screen.findByText("Actual stored reasoning")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Finding dismissed" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Where this finding stands" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Review instructor actions for this location" })).not.toBeInTheDocument();
     expect(screen.queryByText("Finding 1 of 31")).not.toBeInTheDocument();
   });

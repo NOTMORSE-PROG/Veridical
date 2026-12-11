@@ -715,4 +715,75 @@
       border-style: dashed;
     }
   }
+
+  /* Panel and result: the next step, the panel's chips, the chair's record
+     and the system's suggestion, each on its own row. ----------------------- */
+  .signal-panel-status__next,
+  .signal-panel-status__suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2) var(--signal-space-3);
+    min-inline-size: 0;
+  }
+
+  .signal-panel-status__suggestion > .signal-field-hint {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .signal-panel-status__group {
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+}
+
+@layer components {
+  /* Overview progress board: one calm row per group. */
+  .signal-progress-board {
+    display: grid;
+    gap: var(--signal-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-progress-board__group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr);
+    gap: var(--signal-space-3);
+    align-items: center;
+    padding-block: var(--signal-space-2);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+  }
+  .signal-progress-board__name {
+    font-weight: var(--signal-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+  .signal-progress-board__stages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .signal-progress-board__stages > li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-1);
+    font-size: var(--signal-type-label);
+    color: var(--color-signal-ink-secondary);
+  }
+  .signal-progress-board__stages > li[data-state="done"] {
+    color: var(--color-signal-ink);
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-progress-board__stages > li[data-state="current"] {
+    color: var(--color-signal-ink);
+    text-decoration: underline;
+  }
+  .signal-progress-board__next {
+    margin: 0;
+    font-size: var(--signal-type-label);
+  }
 }

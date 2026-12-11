@@ -1,8 +1,9 @@
 // V-108 (D-038): what a rubric section may say about its pass mark. A result
 // is stated only for recorded points; automatic points give a suggestion at
 // most, and a partial sum states nothing.
-import type { RubricSection } from "../api/types";
+import type { PanelState, RubricSection } from "../api/types";
 import type { SignalIconName } from "../ui/icons";
+import { systemPoints } from "./reportVisualData";
 import { RESULT_AFTER_CONFIRMATION, RESULT_AFTER_CONFIRMATION_SHORT } from "../rubric/rubricCopy";
 
 export const RUBRIC_POINTS_SEPARATION = "These are each rubric's own points. They are separate from the readiness band.";
@@ -13,10 +14,29 @@ interface ResultWords {
   icon: SignalIconName;
 }
 
-/** What the section may say about its pass mark. A result is stated only for
- * recorded points; automatic points give a suggestion at most. */
+/** The panel's reading against the pass mark (D-043): the mean of the
+ * submitted score sheets, stated once at least one sheet is in. */
+export const PANEL_RESULT_WORDS: Record<PanelState, ResultWords> = {
+  met: { short: "Met", long: "Met: the panel's points reach the pass mark", icon: "check-circle" },
+  below: { short: "Below the pass mark", long: "Below the pass mark by the panel's points", icon: "cross-circle" },
+  waiting: { short: "Waiting for the panel", long: "Waiting for the panel: no score sheet is submitted yet", icon: "clock" },
+};
+
+/** How many sheets the panel's points come from, or null before any. */
+export function panelSheetsText(section: Pick<RubricSection, "panel_sheets" | "panel_assigned">): string | null {
+  const sheets = section.panel_sheets ?? 0;
+  if (sheets <= 0) return null;
+  return `from ${sheets} ${sheets === 1 ? "sheet" : "sheets"}`;
+}
+
+/** What the section may say about its pass mark. The panel's points decide
+ * it; a result saved before the panel took over reads from its own basis,
+ * and automatic points give a suggestion at most. */
 export function rubricResult(section: RubricSection): ResultWords {
-  if (section.achieved_points === null || section.max_points === null) {
+  if (section.panel_state !== undefined && (section.panel_max_points ?? section.max_points ?? 0) > 0) {
+    return PANEL_RESULT_WORDS[section.panel_state];
+  }
+  if (systemPoints(section).value === null || section.max_points === null) {
     return { short: "No points scale", long: "No points scale for the written paper, so no rating is shown.", icon: "neutral-circle" };
   }
   if (section.rating_basis === "recorded") {

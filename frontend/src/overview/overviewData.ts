@@ -39,7 +39,7 @@ export const OVERVIEW_COPY = {
   noPanelSheets: "No panelists are assigned to a group with a finished check yet.",
   openPanel: "Open Panel",
   firstUseRubricTitle: "Start with a rubric",
-  firstUseRubricBody: "VERIDICAL reads your rubric into criteria, checks a manuscript against them, and shows you the evidence. You make every judgment and the final decision.",
+  firstUseRubricBody: "VERIDICAL reads your rubric into criteria, checks a manuscript against them, and shows you the evidence. The panel makes every judgment and its chair records the result.",
   firstUseRubricAction: "Upload a rubric",
   firstUseManuscriptTitle: "Add your first manuscript",
   firstUseManuscriptBody: "Your rubric is ready. Add a manuscript to run the first check.",
@@ -64,11 +64,11 @@ export interface QueueTile {
 
 // Same queue ids, labels and counts as the Manuscripts page.
 const QUEUE_ORDER: ReadonlyArray<{ queue: ReviewDeskQueue; label: string; count: (stats: DashboardStats) => number }> = [
-  { queue: "needs_review", label: "Needs you", count: (stats) => stats.needs_attention_count },
+  { queue: "needs_review", label: "Needs attention", count: (stats) => stats.needs_attention_count },
   { queue: "not_checked", label: "Not checked", count: (stats) => stats.not_checked_count },
   { queue: "checking", label: "In progress", count: (stats) => stats.checking_count },
-  { queue: "ready_to_decide", label: "Ready to decide", count: (stats) => stats.ready_to_decide_count },
-  { queue: "complete", label: "Complete", count: (stats) => stats.complete_queue_count },
+  { queue: "ready_to_decide", label: "With the panel", count: (stats) => stats.ready_to_decide_count },
+  { queue: "complete", label: "Result recorded", count: (stats) => stats.complete_queue_count },
 ];
 
 /** `program` carries the page's Program filter into the Manuscripts page,
@@ -102,7 +102,7 @@ const BAND_PHRASE: Record<ChartBand, { one: string; many: string }> = {
   ready: { one: "is ready", many: "are ready" },
   conditionally_ready: { one: "is conditionally ready", many: "are conditionally ready" },
   not_ready: { one: "is not ready", many: "are not ready" },
-  needs_review: { one: "needs review", many: "need review" },
+  needs_review: { one: "is in the Needs Review band", many: "are in the Needs Review band" },
 };
 
 export function readinessFigures(stats: DashboardStats): ReadinessFigures {

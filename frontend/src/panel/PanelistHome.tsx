@@ -1,10 +1,11 @@
-// Panelist home (/my-sheets, V-109, spec 4.13; backend V-103). The panelist's
-// only destination: the checks the instructor assigned to them, with the
-// state of their own score sheet. Nothing here shows the readiness band, the
-// instructor's decision or any other panelist.
+// Panelist home (/my-sheets, spec 4.13; V-116). "My manuscripts": one calm
+// card for each manuscript the instructor assigned, showing its title and
+// group, where the panelist's own score sheet stands, a chair chip with the
+// result state when they chair the group, and the one thing to do next.
+// Nothing here shows another panelist, and earlier checks stay folded.
 import { useRef } from "react";
-import { useSearchParams } from "react-router";
 import type { HomeCheckOut } from "../api/types";
+import { panelistDeskPath } from "../config/signalRoutes";
 import { formatDate } from "../domain/localDate";
 import { groupDisplayName } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
@@ -16,16 +17,47 @@ import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { Panel } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
-import { StatTile } from "../ui/StatTile";
 import { StatusChip } from "../ui/StatusChip";
 import { IconChip } from "../ui/SetupVisuals";
-import { Tabs } from "../ui/Tabs";
-import { tabPanelProps } from "../ui/tabIds";
 import { latestRows, type HomeRow as Row } from "./homeRows";
 import { usePanelHome } from "./usePanel";
 
-type HomeTab = "to_score" | "submitted";
-const TABS_ID = "my-sheets-tabs";
+/** A desk reached from the list: where it goes and what the link says. */
+function nextStep(row: Row, check: HomeCheckOut, quiet?: "quiet") {
+  const label = `${row.group.group_name}, check ${check.check_run_id}`;
+  const chairWaiting = row.group.is_chair === true && check.sheet_state === "submitted" && !check.result_recorded;
+  if (chairWaiting) {
+    return { to: panelistDeskPath(check.check_run_id, "result"), text: "Record the result", name: `Record the result, ${label}`, variant: quiet ?? "primary" } as const;
+  }
+  // A recorded result closes the sheet for everyone: nothing to start or continue.
+  if (check.result_recorded && check.sheet_state !== "submitted") {
+    return { to: panelistDeskPath(check.check_run_id), text: "Open manuscript", name: `Open manuscript, ${label}`, variant: quiet ?? "secondary" } as const;
+  }
+  switch (check.sheet_state) {
+    case "not_started":
+      return { to: panelistDeskPath(check.check_run_id), text: "Start scoring", name: `Start scoring, ${label}`, variant: quiet ?? "primary" } as const;
+    case "draft":
+    case "reopened":
+      return { to: panelistDeskPath(check.check_run_id), text: "Continue scoring", name: `Continue scoring, ${label}`, variant: quiet ?? "primary" } as const;
+    case "submitted":
+      return { to: panelistDeskPath(check.check_run_id), text: "Open manuscript", name: `Open manuscript, ${label}`, variant: quiet ?? "secondary" } as const;
+  }
+}
+
+function SheetStateChip({ check }: { check: HomeCheckOut }) {
+  if (check.result_recorded && check.sheet_state !== "submitted") return <IconChip icon="minus">Not submitted</IconChip>;
+  switch (check.sheet_state) {
+    case "not_started": return <IconChip icon="clock">Not started</IconChip>;
+    case "draft": return <IconChip icon="pencil" tone="info">Started</IconChip>;
+    case "reopened": return <StatusChip tone="warning" icon="clock">Reopened</StatusChip>;
+    case "submitted": return <StatusChip tone="success">Submitted</StatusChip>;
+  }
+}
+
+function StepLink({ row, check, quiet }: { row: Row; check: HomeCheckOut; quiet?: "quiet" }) {
+  const step = nextStep(row, check, quiet);
+  return <ActionLink to={step.to} variant={step.variant} aria-label={step.name}>{step.text}</ActionLink>;
+}
 
 function EarlierChecks({ row }: { row: Row }) {
   if (!row.earlier?.length) return null;
@@ -35,8 +67,8 @@ function EarlierChecks({ row }: { row: Row }) {
         {row.earlier.map((check) => (
           <li key={check.check_run_id}>
             <span>{check.manuscript_original_filename ?? "Manuscript"}, check {check.check_run_id}{check.finished_at ? `, ${formatDate(check.finished_at)}` : ""}</span>
-            {stateCell(check)}
-            {rowAction({ group: row.group, check }, "quiet")}
+            <SheetStateChip check={check} />
+            <StepLink row={row} check={check} quiet="quiet" />
           </li>
         ))}
       </ul>
@@ -44,46 +76,45 @@ function EarlierChecks({ row }: { row: Row }) {
   );
 }
 
-function rowAction(row: Row, quiet?: "quiet") {
-  const label = `${row.group.group_name}, check ${row.check.check_run_id}`;
-  const to = `/my-sheets/${row.check.check_run_id}`;
-  switch (row.check.sheet_state) {
-    case "not_started":
-      return <ActionLink to={to} variant={quiet ?? "primary"} aria-label={`Open score sheet, ${label}`}>Open score sheet</ActionLink>;
-    case "draft":
-    case "reopened":
-      return <ActionLink to={to} variant={quiet ?? "primary"} aria-label={`Continue score sheet, ${label}`}>Continue</ActionLink>;
-    case "submitted":
-      return <ActionLink to={to} variant={quiet ?? "secondary"} aria-label={`View sheet, ${label}`}>View sheet</ActionLink>;
-  }
-}
-
-function stateCell(check: HomeCheckOut) {
-  switch (check.sheet_state) {
-    case "not_started": return <IconChip icon="clock">Not started</IconChip>;
-    case "draft": return <IconChip icon="pencil" tone="info">Started, not submitted</IconChip>;
-    case "reopened": return <StatusChip tone="warning" icon="clock">Reopened by the instructor</StatusChip>;
-    case "submitted": return <StatusChip tone="success">Submitted</StatusChip>;
-  }
+function ManuscriptCard({ row }: { row: Row }) {
+  const { group, check } = row;
+  const title = group.group_title ?? check.manuscript_original_filename ?? "Manuscript";
+  return (
+    <li>
+      <article className="signal-panelist-card" aria-label={`${title}, ${groupDisplayName(group.group_name)}`}>
+        <div className="signal-panelist-card__identity">
+          <h2>{title}</h2>
+          <p className="signal-field-hint">{groupDisplayName(group.group_name)}</p>
+        </div>
+        <p className="signal-vis-chips">
+          <SheetStateChip check={check} />
+          {group.is_chair && <StatusChip tone="info" icon="panel">Chair</StatusChip>}
+          {check.result_recorded
+            ? <StatusChip tone="success">Result recorded</StatusChip>
+            : group.is_chair && <IconChip icon="clock">Result not recorded</IconChip>}
+        </p>
+        <div className="signal-panelist-card__action"><StepLink row={row} check={check} /></div>
+        <EarlierChecks row={row} />
+      </article>
+    </li>
+  );
 }
 
 export function PanelistHomePage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useRouteFocus("My score sheets - VERIDICAL", headingRef);
+  useRouteFocus("My manuscripts - VERIDICAL", headingRef);
   const home = usePanelHome();
-  const [params, setParams] = useSearchParams();
-  const asked = params.get("tab");
 
-  const header = <PageHeader title="My score sheets" headingRef={headingRef} purpose={<p>Manuscripts the instructor assigned to you.</p>} />;
+  const header = <PageHeader title="My manuscripts" headingRef={headingRef} purpose={<p>Manuscripts the instructor assigned to you. Each shows its latest check.</p>} />;
 
   if (home.isPending) {
-    return <div className="signal-route signal-page-flow">{header}<Panel><Skeleton label="Loading your score sheets" lines={4} /></Panel></div>;
+    return <div className="signal-route signal-page-flow">{header}<Panel><Skeleton label="Loading your manuscripts" lines={4} /></Panel></div>;
   }
   if (home.isError) {
     return (
       <div className="signal-route signal-page-flow">
         {header}
-        <Alert title="Your score sheets could not be loaded" tone="error" role="alert">
+        <Alert title="Your manuscripts could not be loaded" tone="error" role="alert">
           <p>Your work has not changed.</p>
           <Button variant="secondary" onClick={() => { void home.refetch(); }}>Try again</Button>
         </Alert>
@@ -91,81 +122,23 @@ export function PanelistHomePage() {
     );
   }
 
+  // What still needs the panelist comes first, the server's order within each part.
   const rows = latestRows(home.data.items);
-  // Counted over the latest checks, the ones the instructor compares.
-  const toScore = rows.filter((row) => row.check.sheet_state !== "submitted").length;
-  const submittedCount = rows.length - toScore;
-  // With nothing left to score the page opens on what was submitted, instead
-  // of an empty tab; a tab picked on purpose is kept.
-  const tab: HomeTab = asked === "submitted" || (asked !== "to_score" && toScore === 0 && submittedCount > 0) ? "submitted" : "to_score";
-  const shown = rows.filter((row) => (tab === "submitted") === (row.check.sheet_state === "submitted"));
-
-  function selectTab(next: HomeTab) {
-    const nextParams = new URLSearchParams(params);
-    nextParams.set("tab", next);
-    setParams(nextParams);
-  }
-
+  const open = (row: Row) => row.check.sheet_state !== "submitted" && !row.check.result_recorded;
+  const waiting = rows.filter(open);
+  const done = rows.filter((row) => !open(row));
   return (
     <div className="signal-route signal-page-flow">
       {header}
-      <div className="signal-panel-home__tiles">
-        <StatTile label="To score" value={toScore} unit={toScore === 1 ? "score sheet" : "score sheets"} />
-        <StatTile label="Submitted" value={submittedCount} unit={submittedCount === 1 ? "score sheet" : "score sheets"} />
-      </div>
-      <Tabs
-        tabs={[{ id: "to_score", label: "To score", count: toScore }, { id: "submitted", label: "Submitted", count: submittedCount }]}
-        value={tab}
-        onChange={selectTab}
-        label="Score sheets"
-        idPrefix={TABS_ID}
-      />
-      <Disclosure summary="Which check is shown">
-        <p className="signal-field-hint">Each manuscript shows its latest check. That is the one the instructor compares; earlier checks are listed under it.</p>
-      </Disclosure>
-      <div {...tabPanelProps(TABS_ID, tab)}>
-        {shown.length === 0 ? (
-          <Panel flow="none">
-            {tab === "to_score"
-              ? submittedCount > 0
-                ? <EmptyState title="Everything is scored" action={<Button variant="secondary" onClick={() => selectTab("submitted")}>Show submitted sheets ({submittedCount})</Button>}>
-                  <p>You have submitted every score sheet assigned to you. Submitted sheets are under Submitted.</p>
-                </EmptyState>
-                : <EmptyState title="Nothing to score yet"><p>The instructor assigns manuscripts to you. Check back later or ask the instructor.</p></EmptyState>
-              : <EmptyState title="No submitted score sheets"><p>You have not submitted a score sheet yet.</p></EmptyState>}
-          </Panel>
-        ) : (
-          <Panel flush>
-            <div className="signal-points-table__scroll" role="region" aria-label="Your score sheets" tabIndex={0}>
-              <table className="signal-points-table signal-panel-table">
-                <caption className="signal-visually-hidden">{tab === "to_score" ? "Score sheets to score" : "Submitted score sheets"}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Manuscript</th>
-                    <th scope="col">Your score sheet</th>
-                    <th scope="col" className="signal-panel-table__wide-only">Check finished</th>
-                    <th scope="col"><span className="signal-visually-hidden">Action</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((row) => (
-                    <tr key={row.check.check_run_id}>
-                      <th scope="row">
-                        <span className="signal-panel-table__primary">{groupDisplayName(row.group.group_name)}</span>
-                        <span className="signal-panel-table__detail">{row.check.manuscript_original_filename ?? row.group.group_title ?? "Manuscript"} · Check {row.check.check_run_id}</span>
-                        <EarlierChecks row={row} />
-                      </th>
-                      <td>{stateCell(row.check)}</td>
-                      <td className="signal-panel-table__wide-only">{row.check.finished_at ? formatDate(row.check.finished_at) : "Not recorded"}</td>
-                      <td>{rowAction(row)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
-        )}
-      </div>
+      {rows.length === 0 ? (
+        <Panel flow="none">
+          <EmptyState title="Nothing assigned yet"><p>The instructor assigns manuscripts to you. Check back later or ask the instructor.</p></EmptyState>
+        </Panel>
+      ) : (
+        <ul className="signal-panelist-cards" aria-label="Your manuscripts">
+          {[...waiting, ...done].map((row) => <ManuscriptCard key={row.group.group_id} row={row} />)}
+        </ul>
+      )}
     </div>
   );
 }

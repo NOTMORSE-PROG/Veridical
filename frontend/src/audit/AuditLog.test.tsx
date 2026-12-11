@@ -182,7 +182,7 @@ describe("AuditLogPage", () => {
     expect(within(dialog).queryByText("You")).not.toBeInTheDocument();
   });
 
-  it("BUG-559: shows a confirmed finding as the instructor's action, not an unknown origin", async () => {
+  it("BUG-559: shows a confirmed finding as a recorded person's action, not an unknown origin", async () => {
     const row = { ...PAGE.items[0], id: 972, check_run_id: 32, event_type: "flag_finding_confirmed", prompt_type: null, prompt_version: null };
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": { ...PAGE, items: [row], total: 1 }, "/audit/972": {
       ...row, input_hash: null,
@@ -193,9 +193,34 @@ describe("AuditLogPage", () => {
     expect(await within(dialog).findByText("You")).toBeVisible();
     expect(within(dialog).queryByText("Not established by this entry.")).not.toBeInTheDocument();
     expect(screen.getAllByText("Finding confirmed").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Instructor action:", { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Instructor or panel action:", { exact: false }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Origin unavailable/)).not.toBeInTheDocument();
     expect(screen.queryByText("Flag finding confirmed")).not.toBeInTheDocument();
+  });
+
+  it("names the panel member who acted on a finding, from the roster", async () => {
+    const row = { ...PAGE.items[0], id: 973, check_run_id: 32, event_type: "flag_overridden", prompt_type: null, prompt_version: null };
+    vi.stubGlobal("fetch", stubFetchByPath({ "/audit": { ...PAGE, items: [row], total: 1 }, "/audit/973": {
+      ...row, input_hash: null,
+      payload: { flag_id: 558, instructor_id: 9, actor_id: 9, actor_role: "panelist", owner_instructor_id: 1, reason: "Checked against the table." },
+    }, "/panelists": { items: [{ id: 9, email: "m@example.test", display_name: "Maria Cruz", created_at: "2026-12-01T00:00:00Z", deactivated_at: null, has_password: true, invite_state: "accepted", invite_expires_at: null }], total: 1, page: 1, page_size: 100 } }));
+    renderWithProviders(<AuditLogPage />, { route: "/audit?detail=973" });
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Panel member Maria Cruz")).toBeVisible();
+    expect(within(dialog).queryByText("You")).not.toBeInTheDocument();
+  });
+
+  it("says the panel chair recorded a result and which sheets were still missing", async () => {
+    const row = { ...PAGE.items[0], id: 974, check_run_id: 32, event_type: "report_decided", prompt_type: null, prompt_version: null };
+    vi.stubGlobal("fetch", stubFetchByPath({ "/audit": { ...PAGE, items: [row], total: 1 }, "/audit/974": {
+      ...row, input_hash: null,
+      payload: { instructor_id: 9, actor_id: 9, actor_role: "panel_chair", decision: "returned", note: "Revise chapter 3.", missing_sheets: ["Ana Reyes"], status: "conditionally_ready", pending_criteria: [] },
+    }, "/panelists": { items: [], total: 0, page: 1, page_size: 100 } }));
+    renderWithProviders(<AuditLogPage />, { route: "/audit?detail=974" });
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Result recorded by the panel chair")).toBeVisible();
+    expect(within(dialog).getByText("Panel chair #9")).toBeVisible();
+    expect(within(dialog).getByText("Ana Reyes")).toBeVisible();
   });
 
   it("opening and closing Detail preserves the selected Audit page", async () => {
@@ -503,12 +528,12 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<AuditLogPage />, { route: "/audit?check_run_id=7&filter=Escalations", path: "/audit" });
     await screen.findAllByText("Criterion judgment recorded");
-    expect(screen.getByRole("button", { name: "Judgments on pending criteria" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Earlier judgments" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
     expect(new URL(String(fetchMock.mock.calls[0][0]), "http://localhost").searchParams.get("event_type")).toBe("escalation_resolved");
     fireEvent.click(screen.getByRole("button", { name: "All" }));
-    fireEvent.click(screen.getByRole("button", { name: "Judgments on pending criteria" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Judgments on pending criteria" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier judgments" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Earlier judgments" })).toHaveAttribute("aria-pressed", "true"));
     expect(screen.queryByRole("button", { name: "Escalations" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Judgments on assessed criteria" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(call => new URL(String(call[0]), "http://localhost").searchParams.get("event_type") === "judgment_recorded")).toBe(true));
@@ -544,7 +569,7 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": { ...PAGE, items: [row], total: 1 }, "/audit/42": { ...row, payload: { instructor_id: 1 } } }));
     renderWithProviders(<AuditLogPage />, { route: "/audit?detail=42" });
     expect(await screen.findByText("Not established by this entry.")).toBeVisible();
-    expect(screen.getAllByText(/Origin unavailable/)).toHaveLength(1);
+    expect(screen.queryByText(/Origin unavailable/)).not.toBeInTheDocument();
     expect(screen.queryByText("You")).not.toBeInTheDocument();
     expect(screen.queryByText("Automated:")).not.toBeInTheDocument();
   });

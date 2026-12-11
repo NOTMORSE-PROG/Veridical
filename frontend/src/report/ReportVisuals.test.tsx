@@ -78,7 +78,7 @@ describe("level steps drawing", () => {
 describe("criterion chips", () => {
   it("gives every state a word and an icon", () => {
     render(<><CriterionStateChip state="confirmed" /><CriterionStateChip state="proposed" /><CriterionStateChip state="waiting" /><CriterionStateChip state="not_assessed" /></>);
-    for (const word of ["Confirmed", "Proposed", "Waiting for you", "Not assessed"]) {
+    for (const word of ["Confirmed", "Proposed", "No system level", "Not assessed"]) {
       const chip = screen.getByText(word).closest(".signal-status-chip")!;
       expect(chip.querySelector("svg")).not.toBeNull();
     }
@@ -99,7 +99,7 @@ describe("criteria progress bar", () => {
       pending_review_count: 7, n_criteria_confirmed: 1, n_criteria_proposed: 5,
     });
     const { container } = render(<CriteriaProgressBar model={model} />);
-    expect(screen.getByText("8 criteria: 1 confirmed, 5 proposed, 2 not graded. 7 waiting for you.")).toHaveClass("signal-visually-hidden");
+    expect(screen.getByText("8 criteria: 1 confirmed, 5 proposed, 2 not graded. 7 with no system level.")).toHaveClass("signal-visually-hidden");
     const legend = container.querySelector(".signal-chart-legend")!;
     expect(legend).toHaveTextContent("confirmed");
     expect(legend).toHaveTextContent("proposed");

@@ -1,8 +1,6 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { notifyManager, useQueryClient } from "@tanstack/react-query";
-import { ME_QUERY_KEY } from "../auth/useAuth";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConfirmCitationSourceOut, FlagOut, ReportOut } from "../api/types";
+import type { FlagOut, ReportOut } from "../api/types";
 import { renderWithProviders, stubFetchByPath as baseStubFetchByPath } from "../test/renderWithProviders";
 import { FlagDetailPage } from "./FlagDetail";
 vi.mock("../document/ManuscriptSourcePane", () => ({ OwnedManuscriptSourcePane: ({ anchor }: { anchor?: string | null }) => <div data-testid="owned-source" data-anchor={anchor ?? ""}>Owned source</div> }));
@@ -76,7 +74,6 @@ describe("FlagDetailPage", () => {
     expect(await screen.findByText("Test-mode AI responses")).toBeVisible();
     expect(screen.getByText("This run is recorded in test AI mode. AI responses use fixtures instead of real AI grading. Do not treat AI-derived judgments as a real assessment of the manuscript. Check the recorded evidence directly.")).toBeVisible();
     expect(screen.queryByText(/This finding came from fixture responses/)).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Review lead: not scored" })).toBeVisible();
     expect(screen.getByText("Stored local passage alpha.")).toBeInTheDocument();
     expect(screen.getByText("Stored comparison passage beta.")).toBeInTheDocument();
   });
@@ -396,211 +393,32 @@ describe("FlagDetailPage", () => {
     expect(link).toHaveAttribute("href", "/report/20");
   });
 
-  it("never renders a disabled Accept-AI-verdict button; Override always stays actionable", async () => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
-    await screen.findByText(/Wang, S\./);
-    expect(screen.queryByRole("button", { name: /Accept AI verdict/ })).not.toBeInTheDocument();
-    expect(screen.getByText("If you think this finding is wrong, dismiss it and explain why. The original evidence stays in the review record.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dismiss finding" })).not.toBeDisabled();
-  });
-
-  it("BUG-053: never claims a finding stands as reported when no AI verdict actually exists", async () => {
-    vi.stubGlobal(
-      "fetch",
-      stubFetchByPath({ "/flags/5": { ...FLAG, ai_verdict_summary: null } }),
-    );
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
-    await screen.findByText(/Wang, S\./);
-    expect(
-      screen.queryByText("If you think this finding is wrong, dismiss it and explain why. The original evidence stays in the review record."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "VERIDICAL did not reach a conclusion. Review the evidence before deciding whether to dismiss this finding.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("requires a reason after the current assessment loads, validated on click", async () => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId", reviewRunId: 20 });
-    await screen.findByText(/Wang, S\./);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss finding" }));
-    const confirm = await screen.findByRole("button", { name: "Confirm dismissal" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-
-    expect(await screen.findByText("Enter a reason before confirming.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Reason (required)" })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-  });
-
-  it("shows a refused reason at the field as a definite refusal, and keeps the dismissal open to correct it", async () => {
-    const sentence = "This text contains an invisible character that can't be saved. Retype it or paste it as plain text.";
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG,
-      "/flags/5/override": new Response(JSON.stringify({ detail: [{ type: "text_not_storable", loc: ["body", "reason"], msg: sentence, input: "x" }] }), { status: 422 }) }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId", reviewRunId: 20 });
-    await screen.findByText(/Wang, S\./);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss finding" }));
-    const reason = await screen.findByRole("textbox", { name: "Reason (required)" });
-    fireEvent.change(reason, { target: { value: "Checked the cited source myself." } });
-    const confirm = screen.getByRole("button", { name: "Confirm dismissal" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-    expect(await screen.findByText(`${sentence} Nothing was changed.`)).toBeInTheDocument();
-    expect(reason).toHaveAttribute("aria-invalid", "true");
-    expect(reason).toHaveAccessibleDescription(`${sentence} Nothing was changed.`);
-    await waitFor(() => expect(reason).toHaveFocus());
-    expect(screen.queryByText("Saving could not be confirmed")).not.toBeInTheDocument();
-    // The review stays open: the instructor corrects the reason and can confirm again.
-    fireEvent.change(reason, { target: { value: "Retyped reason." } });
-    expect(reason).not.toHaveAttribute("aria-invalid");
-    expect(screen.getByRole("button", { name: "Confirm dismissal" })).toBeEnabled();
-  });
-
-  it.each([[429, "rate_limited"], [503, "source_read_unavailable"]])("says the service is busy on a %s %s, keeps the reason and does not call the assessment changed", async (status, code) => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG,
-      "/flags/5/override": new Response(JSON.stringify({ error: { code, message: "Service unavailable" } }), { status }) }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId", reviewRunId: 20 });
-    await screen.findByText(/Wang, S\./);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss finding" }));
-    const reason = await screen.findByRole("textbox", { name: "Reason (required)" });
-    fireEvent.change(reason, { target: { value: "Checked the cited source myself." } });
-    const confirm = screen.getByRole("button", { name: "Confirm dismissal" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-    expect(await screen.findByText("Nothing was changed and what you typed is kept. Try again in a moment.")).toBeInTheDocument();
-    expect(screen.queryByText("Saving could not be confirmed")).not.toBeInTheDocument();
-    expect(screen.queryByText(/assessment changed/i)).not.toBeInTheDocument();
-    expect(reason).toHaveValue("Checked the cited source myself.");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm dismissal" })).toBeEnabled());
-  });
-
-  it("does not claim nothing changed for a bare 503 from a gateway", async () => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG, "/flags/5/override": new Response("", { status: 503 }) }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId", reviewRunId: 20 });
-    await screen.findByText(/Wang, S\./);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss finding" }));
-    const reason = await screen.findByRole("textbox", { name: "Reason (required)" });
-    fireEvent.change(reason, { target: { value: "Checked the cited source myself." } });
-    const confirm = screen.getByRole("button", { name: "Confirm dismissal" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-    expect(await screen.findByText("Saving could not be confirmed")).toBeInTheDocument();
-    expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
-  });
-
-  it("never puts a refusal of something else under the reason", async () => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG,
-      "/flags/5/override": new Response(JSON.stringify({ detail: [{ type: "missing", loc: ["body", "expected_revision"], msg: "Field required", input: {} }] }), { status: 422 }) }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId", reviewRunId: 20 });
-    await screen.findByText(/Wang, S\./);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss finding" }));
-    const reason = await screen.findByRole("textbox", { name: "Reason (required)" });
-    fireEvent.change(reason, { target: { value: "Checked the cited source myself." } });
-    const confirm = screen.getByRole("button", { name: "Confirm dismissal" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Nothing was changed");
-    expect(alert).toHaveTextContent("This request was not accepted. Copy anything you typed, then reload the page and try again.");
-    await waitFor(() => expect(alert).toHaveFocus());
-    expect(reason).not.toHaveAttribute("aria-invalid");
-    expect(screen.queryByText("Saving could not be confirmed")).not.toBeInTheDocument();
-  });
-
-  it("submits the override with the reason and shows the AI finding + the instructor's own reason side by side afterward", async () => {
-    const overriddenFlag = {
-      ...FLAG,
-      assessment_revision: 1,
-      overridden: true,
-      override_reason: "Checked myself, not actually retracted.",
-      report: { ...REPORT, assessment_revision: 1, check_run_id: 20, results: [], status: "ready" },
-    };
-    vi.stubGlobal(
-      "fetch",
-      stubFetchByPath({ "/flags/5": FLAG, "/flags/5/override": overriddenFlag }),
-    );
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId", reviewRunId: 20 });
-    await screen.findByText(/Wang, S\./);
-    screen.getByRole("button", { name: "Dismiss finding" }).focus();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss finding" }));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Reason (required)" }), {
-      target: { value: "Checked myself, not actually retracted." },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm dismissal" }));
-
-    const banner = await screen.findByText(/You dismissed this possible inconsistency/);
-    expect(banner).toBeInTheDocument();
-    expect(screen.getByText(/Checked myself, not actually retracted\./)).toBeInTheDocument();
-    // Original AI finding still shown, never destroyed (ticket AC):
-    expect(screen.getAllByText(/Not supported/).length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("link", { name: "View updated report" }),
-    ).toHaveAttribute("href", "/report/20");
-    // BUG (focus dropped to <body> after submit) regression guard:
-    // focus must land on the terminal banner, not get stranded.
-    expect(screen.getByRole("heading", { name: "Finding dismissed" })).toHaveFocus();
-  });
-
-  it("BUG-069 item 4: an overridden flag's own header shows an Overridden pill, matching the report's flags list", async () => {
+  it("shows a dismissed finding's own header as Dismissed, with who acted, and no judging controls", async () => {
     vi.stubGlobal(
       "fetch",
       stubFetchByPath({
         "/flags/5": { ...FLAG, overridden: true, override_reason: "Checked myself." },
+        "/flags/5/history": { flag_id: 5, items: [{ action: "dismissed", actor_name: "Dr. Reyes", actor_role: "panelist", at: "2026-12-01T08:00:00Z", note: "Checked myself." }] },
       }),
     );
     renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
     await screen.findByText(/Wang, S\./);
 
     expect(screen.getByText("High severity")).toBeInTheDocument();
-    expect(screen.getByText("Overridden")).toBeInTheDocument();
+    expect(screen.getByText("Dismissed", { selector: ".signal-status-chip, .signal-status-chip *" })).toBeInTheDocument();
+    expect(await screen.findByText(/Dr\. Reyes/)).toBeInTheDocument();
+    for (const name of [/override/i, /dismiss finding/i, /confirm this source/i, /save note/i, /correct/i, /annotat/i]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
   });
 
-  it("no Overridden pill in the header for a live, unresolved flag", async () => {
+  it("no Dismissed chip in the header for a live, unresolved flag", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG }));
     renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
     await screen.findByText(/Wang, S\./);
 
     expect(screen.getByText("High severity")).toBeInTheDocument();
-    expect(screen.queryByText("Overridden")).not.toBeInTheDocument();
-  });
-
-  it("BUG (focus/announcement) regression guard: Cancel returns focus to the Override button, not <body>", async () => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
-    await screen.findByText(/Wang, S\./);
-    const overrideButton = screen.getByRole("button", { name: "Dismiss finding" });
-    overrideButton.focus();
-    fireEvent.click(overrideButton);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect(await screen.findByRole("button", { name: "Dismiss finding" })).toHaveFocus();
-  });
-
-  it("saves an annotation, validated on click, with a real status confirmation", async () => {
-    const annotated = { ...FLAG, annotation: "Confirmed with the adviser." };
-    vi.stubGlobal(
-      "fetch",
-      stubFetchByPath({ "/flags/5": FLAG, "/flags/5/annotate": annotated }),
-    );
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
-    await screen.findByText(/Wang, S\./);
-    const box = screen.getByRole("textbox", { name: /Note/i });
-    fireEvent.change(box, { target: { value: "Confirmed with the adviser." } });
-    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    const status = await screen.findByText("Note saved.");
-    expect(status).toHaveAttribute("role", "status");
-  });
-
-  it("shows an error when saving an empty annotation, instead of silently doing nothing", async () => {
-    vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
-    await screen.findByText(/Wang, S\./);
-    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    expect(await screen.findByText("Enter a note before saving.")).toBeInTheDocument();
+    expect(screen.queryByText("Dismissed")).not.toBeInTheDocument();
   });
 
   it("shows a real loading state, then a real fetch-error state with a working retry", async () => {
@@ -632,14 +450,8 @@ describe("FlagDetailPage", () => {
     );
     renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
     expect(await screen.findByRole("alert")).toHaveTextContent("No flag 5.");
-  });
-});
+  });});
 
-// BUG-078: "Confirm this source" -- gating (citation_integrity +
-// unverifiable_not_found only), the confirmable-vs-nothing-to-confirm
-// split within that, the modal's required-reason validation, and the
-// three-way terminal state (not resolved / ordinary override / confirmed
-// source) rendering a DIFFERENT, honest banner and announcement for each.
 function makeFlag(overrides: Partial<FlagOut> = {}): FlagOut {
   return {
     assessment_revision: 0,
@@ -669,9 +481,6 @@ function makeFlag(overrides: Partial<FlagOut> = {}): FlagOut {
   };
 }
 
-// Not fetched by FlagDetailPage itself (only surfaces via the "View
-// updated report" link's href) -- just needs to satisfy
-// ConfirmCitationSourceOut's `report: ReportOut` field shape.
 const REPORT: ReportOut = {
   assessment_revision: 0,
   check_run_id: 44,
@@ -707,314 +516,3 @@ function renderFlag(flag: FlagOut, extraHandlers: Record<string, unknown> = {}) 
     reviewRunId: flag.check_run_id,
   });
 }
-
-describe("FlagDetail — BUG-078 confirm-source", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("shows the confirmable copy and button for a citation flag with a real key", async () => {
-    renderFlag(makeFlag());
-    expect(await screen.findByText("Verified the source yourself?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm this source" })).toBeInTheDocument();
-    // Override stays available alongside source confirmation.
-    expect(screen.getByRole("button", { name: "Dismiss finding" })).toBeInTheDocument();
-  });
-
-  it("shows the nothing-to-confirm explanation, no button, when there's no key", async () => {
-    renderFlag(makeFlag({ citation_source_key: null }));
-    expect(await screen.findByText("No source record can be confirmed")).toBeInTheDocument();
-    expect(screen.getByText(/could not identify a DOI, ISBN, or title/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm this source" })).not.toBeInTheDocument();
-    // Override still offered as the fallback path the copy names.
-    expect(screen.getByRole("button", { name: "Dismiss finding" })).toBeInTheDocument();
-  });
-
-  it("never shows the section for a non-citation-integrity flag", async () => {
-    renderFlag(
-      makeFlag({
-        check_kind: "statistical_forensics",
-        ai_verdict_summary: "grim_inconsistent",
-        citation_source_key: null,
-      }),
-    );
-    await screen.findByRole("button", { name: "Dismiss finding" });
-    expect(screen.queryByText("Verified the source yourself?")).not.toBeInTheDocument();
-  });
-
-  it("never shows the section for a citation flag with a different verdict (e.g. retracted)", async () => {
-    renderFlag(makeFlag({ ai_verdict_summary: "retracted_source", citation_source_key: null }));
-    await screen.findByRole("button", { name: "Dismiss finding" });
-    expect(screen.queryByText("Verified the source yourself?")).not.toBeInTheDocument();
-  });
-
-  it("opening the modal requires a reason before it will submit", async () => {
-    renderFlag(makeFlag());
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm this source" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm this source exists?",
-    });
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Confirm this source" })).toBeEnabled());
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm this source" }));
-
-    expect(
-      await screen.findByText("Enter where you verified this before confirming."),
-    ).toBeInTheDocument();
-  });
-
-  it("caps the evidence blockquote so a long citation can't push the disclosure/buttons off-screen", async () => {
-    // UX review (BUG-078 review), live-reproduced: an unbounded blockquote
-    // on a genuinely long evidence_excerpt pushed the mandatory
-    // disclosure, reason field, and Confirm/Cancel buttons out of view.
-    renderFlag(makeFlag({ evidence_excerpt: "A very long citation. ".repeat(60) }));
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm this source" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm this source exists?",
-    });
-    const blockquote = within(dialog).getByText(/A very long citation\./);
-    // The capped, scrolling note keeps the quote from growing past its box.
-    expect(blockquote).toHaveClass("signal-note--scroll");
-  });
-
-  it("shows a distinct caution note for a title-keyed (non-unique) match", async () => {
-    renderFlag(makeFlag({ citation_source_key: { kind: "title", value: "a common thesis title" } }));
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm this source" }));
-    expect(await screen.findByText(/Check that this is the reference cited in the manuscript/)).toBeInTheDocument();
-    // The current source key is available for deliberate reference verification.
-    expect(screen.getByText(/a common thesis title/)).toBeVisible();
-  });
-
-  it("confirming resolves the flag with a distinct, honest banner — never the override wording", async () => {
-    const confirmed: ConfirmCitationSourceOut = {
-      ...makeFlag({
-        assessment_revision: 1,
-        overridden: true,
-        confirmed_citation_source: true,
-        override_reason: "Verified on the publisher's own website.",
-      }),
-      report: { ...REPORT, assessment_revision: 1 },
-    };
-    renderFlag(makeFlag(), {
-      "/flags/20/confirm-source": confirmed,
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm this source" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm this source exists?",
-    });
-    fireEvent.change(screen.getByLabelText("Where you verified this (required)"), {
-      target: { value: "Verified on the publisher's own website." },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm this source" }));
-
-    expect(
-      await screen.findByText(/You confirmed the source after checking it/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Verified on the publisher's own website\./)).toBeInTheDocument();
-    expect(
-      screen.getByText(/only to this exact reference in your account, not to another reference or instructor/),
-    ).toBeInTheDocument();
-    // The ordinary-override sentence must never appear on this path.
-    expect(screen.queryByText(/You dismissed this possible inconsistency/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Source confirmed. The readiness band was recalculated.",
-      ),
-    ).toBeInTheDocument();
-
-    await waitFor(() => expect(document.activeElement).toHaveAttribute("tabindex", "-1"));
-  });
-
-  it("an ordinary override still renders the original override banner, not the confirm one", async () => {
-    renderFlag(
-      makeFlag({
-        overridden: true,
-        confirmed_citation_source: false,
-        override_reason: "Not actually retracted.",
-      }),
-    );
-    expect(await screen.findByText(/You dismissed this possible inconsistency/)).toBeInTheDocument();
-    expect(screen.queryByText(/You confirmed the source after checking it/)).not.toBeInTheDocument();
-  });
-
-  it("BUG-129: does not announce a resolution transition or steal focus from the route heading when opening an already-resolved flag", async () => {
-    renderFlag(
-      makeFlag({
-        overridden: true,
-        confirmed_citation_source: false,
-        override_reason: "Already overridden in a prior session.",
-      }),
-    );
-    expect(await screen.findByText(/You dismissed this possible inconsistency/)).toBeInTheDocument();
-    const routeHeading = screen.getByRole("heading", { level: 1 });
-    const resolvedHeading = screen.getByRole("heading", { name: "Finding dismissed" });
-    expect(routeHeading).toHaveFocus();
-    expect(resolvedHeading).not.toHaveFocus();
-    expect(
-      screen.queryByText("Finding dismissed. The readiness band was recalculated."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Source confirmed. The readiness band was recalculated."),
-    ).not.toBeInTheDocument();
-  });
-});
-
-it.each(["Dismiss finding", "Confirm this source"].flatMap(action => [503, 403].map(status => ({ action, status }))))(
-  "preserves the $action editor on transient read failure and removes inaccessible evidence ($status)",
-  async ({ action, status }) => {
-    let failFlag = false; let revision = 0;
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(String(input), "http://localhost").pathname;
-      if (path === "/flags/20") return new Response(JSON.stringify(failFlag
-        ? { error: { code: "internal", message: "Controlled current-read failure" } }
-        : makeFlag({ assessment_revision: revision })), { status: failFlag ? status : 200 });
-      if (path === "/check-runs/44/report") return new Response(JSON.stringify({ ...REPORT, assessment_revision: 1 }));
-      if (path.endsWith("/escalated")) return new Response("[]");
-      return new Response(JSON.stringify({ instructor: { id: 1 } }));
-    }));
-    renderWithProviders(<FlagDetailPage />, { route: "/flags/20", path: "/flags/:flagId", reviewRunId: 44 });
-    fireEvent.click(await screen.findByRole("button", { name: action }));
-    const dialog = screen.getByRole("dialog"); const editor = within(dialog).getByRole("textbox");
-    fireEvent.change(editor, { target: { value: "Exact unsaved source verification reason" } });
-    failFlag = true;
-    fireEvent.click(within(dialog).getByRole("button", { name: "Review current assessment" }));
-    if (status === 403) {
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(screen.getByText("Could not load this evidence")).toBeVisible();
-      expect(screen.queryByText(makeFlag().evidence_excerpt)).not.toBeInTheDocument(); return;
-    }
-    await within(dialog).findByText(/current finding and assessment could not be loaded together/);
-    expect(screen.getByRole("dialog")).toBe(dialog); expect(editor.isConnected).toBe(true);
-    expect(editor).toHaveValue("Exact unsaved source verification reason");
-    const submit = within(dialog).getByRole("button", { name: action === "Dismiss finding" ? "Confirm dismissal" : "Confirm this source" });
-    expect(submit).toBeDisabled(); failFlag = false; revision = 1;
-    fireEvent.click(within(dialog).getByRole("button", { name: "Review current assessment" }));
-    const rebind = await within(dialog).findByRole("button", { name: "Use my reason with this current assessment" });
-    expect(submit).toBeDisabled(); fireEvent.click(rebind);
-    await waitFor(() => expect(submit).toBeEnabled());
-    expect(editor).toHaveValue("Exact unsaved source verification reason");
-  },
-);
-
-describe("BUG-459 accepted finding continuation", () => {
-  afterEach(() => {
-    notifyManager.setScheduler(callback => setTimeout(callback, 0));
-    vi.unstubAllGlobals();
-  });
-  it.each(["Dismiss finding", "Confirm this source"].flatMap(action =>
-    ["none", "internal-tab", "title-wheel", "internal-pointer", "outside-dialog", "window-blur"].map(intent => ({ action, intent }))))(
-    "$action commits a persistent heading before deferred delivery ($intent)",
-    async ({ action, intent }) => {
-      const original = makeFlag();
-      const reason = "Checked this exact source independently.";
-      const confirmed = action === "Confirm this source";
-      const out: ConfirmCitationSourceOut = { ...original, assessment_revision: 1,
-        overridden: true, confirmed_citation_source: confirmed, override_reason: reason,
-        report: { ...REPORT, assessment_revision: 1 } };
-      let release!: () => void;
-      let posted = false;
-      const gate = new Promise<void>(resolve => { release = resolve; });
-      const ordinary = stubFetchByPath({ "/flags/20": original });
-      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).endsWith(confirmed ? "/confirm-source" : "/override")) {
-          posted = true; await gate;
-          return new Response(JSON.stringify(out));
-        }
-        return ordinary(input, init);
-      }));
-      const view = renderWithProviders(<FlagDetailPage />, { route: "/flags/20", path: "/flags/:flagId", reviewRunId: 44 });
-      const trigger = await screen.findByRole("button", { name: action });
-      const persistentHeading = screen.getByRole("heading", { name: "Resolve only after checking the evidence" });
-      trigger.focus(); fireEvent.click(trigger);
-      const dialog = await screen.findByRole("dialog");
-      fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: reason } });
-      const submit = within(dialog).getByRole("button", { name: confirmed ? action : "Confirm dismissal" });
-      await waitFor(() => expect(submit).toBeEnabled());
-      fireEvent.click(submit);
-      await waitFor(() => expect(posted).toBe(true));
-      const queued: Array<() => void> = [];
-      notifyManager.setScheduler(callback => queued.push(callback));
-      let outside: HTMLButtonElement | undefined;
-      try {
-        if (intent === "internal-tab") { dialog.focus(); fireEvent.keyDown(dialog, { key: "Tab" }); }
-        if (intent === "title-wheel") {
-          within(dialog).getByRole("heading", { name: confirmed ? "Confirm this source exists?" : "Dismiss this finding?" }).focus();
-          fireEvent.wheel(dialog);
-        }
-        if (intent === "internal-pointer") fireEvent.pointerDown(dialog);
-        if (intent === "outside-dialog") {
-          outside = document.createElement("button"); outside.textContent = "New workflow";
-          document.body.append(outside); outside.focus();
-        }
-        if (intent === "window-blur") fireEvent(window, new Event("blur"));
-        await act(async () => { release(); await gate; });
-        const heading = await screen.findByRole("heading", { name: confirmed ? "Source confirmed" : "Finding dismissed" });
-        expect(heading).toBe(persistentHeading);
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-        if (intent === "outside-dialog") expect(outside).toHaveFocus();
-        else if (intent === "window-blur") expect(heading).not.toHaveFocus();
-        else expect(heading).toHaveFocus();
-        // The instructor may move on after close, before observers deliver.
-        const annotation = screen.getByRole("textbox", { name: "Note" });
-        annotation.focus();
-        await act(async () => { while (queued.length) queued.shift()!(); });
-        expect(screen.getByRole("heading", { name: confirmed ? "Source confirmed" : "Finding dismissed" })).toBe(heading);
-        expect(annotation).toHaveFocus();
-      } finally {
-        release();
-        notifyManager.setScheduler(callback => setTimeout(callback, 0));
-        await act(async () => { while (queued.length) queued.shift()!(); });
-        outside?.remove(); view.unmount();
-      }
-    },
-  );
-
-  it.each(["Dismiss finding", "Confirm this source"].flatMap(action =>
-    ["unchanged", "actor-replaced", "actor-returned", "query-replaced"].map(owner => ({ action, owner }))))(
-    "$action revalidates ownership at close ($owner)",
-    async ({ action, owner }) => {
-      const reason = "Verified the exact saved source.";
-      const confirmed = action === "Confirm this source";
-      const out = { ...makeFlag(), assessment_revision: 1, overridden: true,
-        confirmed_citation_source: confirmed, override_reason: reason,
-        report: { ...REPORT, assessment_revision: 1 } };
-      vi.stubGlobal("fetch", stubFetchByPath({ "/flags/20": makeFlag(),
-        [confirmed ? "/flags/20/confirm-source" : "/flags/20/override"]: out }));
-      let client!: ReturnType<typeof useQueryClient>;
-      function Fixture() { client = useQueryClient(); return <FlagDetailPage />; }
-      const view = renderWithProviders(<Fixture />, { route: "/flags/20", path: "/flags/:flagId", reviewRunId: 44 });
-      const trigger = await screen.findByRole("button", { name: action });
-      trigger.focus(); fireEvent.click(trigger);
-      const dialog = await screen.findByRole("dialog");
-      fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: reason } });
-      const submit = within(dialog).getByRole("button", { name: confirmed ? action : "Confirm dismissal" });
-      await waitFor(() => expect(submit).toBeEnabled());
-      const queued: Array<() => void> = [];
-      notifyManager.setScheduler(callback => queued.push(callback));
-      // Mutation acceptance and React close commit are distinct boundaries.
-      // Replace ownership at the supported success event between them.
-      const stop = client.getMutationCache().subscribe(event => {
-        if (event.type !== "updated" || event.action.type !== "success") return;
-        stop();
-        if (owner === "query-replaced") {
-          client.removeQueries({ queryKey: ME_QUERY_KEY, exact: true });
-          client.setQueryData(ME_QUERY_KEY, { id: 1 });
-        } else if (owner !== "unchanged") {
-          client.setQueryData(ME_QUERY_KEY, { id: 2 });
-          if (owner === "actor-returned") client.setQueryData(ME_QUERY_KEY, { id: 1 });
-        }
-      });
-      try {
-        fireEvent.click(submit);
-        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-        await act(async () => { while (queued.length) queued.shift()!(); });
-        const heading = screen.getByRole("heading", { name: confirmed ? "Source confirmed" : "Finding dismissed" });
-        if (owner === "unchanged") expect(heading).toHaveFocus();
-        else expect(heading).not.toHaveFocus();
-      } finally {
-        stop(); notifyManager.setScheduler(callback => setTimeout(callback, 0));
-        await act(async () => { while (queued.length) queued.shift()!(); });
-        view.unmount();
-      }
-    },
-  );
-});

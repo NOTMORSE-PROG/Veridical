@@ -105,8 +105,7 @@ describe("comparison maths in words (V-109)", () => {
 
   it("exports the table with drafts as Not in yet and pass marks in points", () => {
     const csv = comparisonCsv(DATA.sections[0], DATA.panelists, DATA.disagreement_spread_fraction);
-    expect(csv.split("\r\n")[0]).toBe("Criterion,Scope,AI suggestion,Your level (instructor),Prof. Reyes,Prof. Santos,Prof. Cruz,Mean points,Agreement");
-    expect(csv).toContain("Not recorded yet");
+    expect(csv.split("\r\n")[0]).toBe("Criterion,Scope,AI suggestion,Prof. Reyes,Prof. Santos,Prof. Cruz,Mean points,Agreement");
     expect(csv).toContain("Disagree: 3 points apart");
     expect(csv).toContain("Not in yet");
     expect(csv).toContain("Pass mark: 80 out of 100 (6.4 of 8 points)");
@@ -146,8 +145,7 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     expect(agreementCell.querySelector(".signal-chart-dotstrip")).not.toBeNull();
     // The strip's one text equivalent names panelists in full, not by initials.
     expect(agreementCell.querySelector(".signal-chart-sr-only")).toHaveTextContent(/Prof\. Reyes/);
-    expect(within(table).getByRole("columnheader", { name: /Your level\s*Instructor, on the report/ })).toBeInTheDocument();
-    expect(within(disagree).getByText("Not recorded yet")).toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: /Your level/ })).not.toBeInTheDocument();
     expect(within(disagree).getByText("Not in yet")).toBeInTheDocument();
     expect(within(disagree).queryByText(/Developing/)).not.toBeInTheDocument();
     expect(within(disagree).getByText("2.5")).toBeInTheDocument();
@@ -213,7 +211,7 @@ describe("panel comparison screen (V-109, 4.15)", () => {
 
   it("reopens a submitted sheet only after confirming", async () => {
     const requests = renderPage({ "POST /check-runs/5/panel/sheets/101/reopen": { ...REYES, state: "reopened" } });
-    const reopen = await screen.findByRole("button", { name: "Reopen Prof. Reyes's sheet" });
+    const reopen = await screen.findByRole("button", { name: "Let Prof. Reyes revise their sheet" });
     // The action sits with the sheet's totals, not in the column head.
     expect(reopen.closest("tfoot")).not.toBeNull();
     fireEvent.click(reopen);
@@ -227,7 +225,7 @@ describe("panel comparison screen (V-109, 4.15)", () => {
 
   it("says before reopening that the answers stay and the panelist is not told automatically", async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Reopen Prof. Reyes's sheet" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Let Prof. Reyes revise their sheet" }));
     const dialog = await screen.findByRole("dialog", { name: "Reopen Prof. Reyes's score sheet?" });
     expect(within(dialog).getByText("Prof. Reyes's levels and reasons stay on the sheet. They change what is needed and submit it again.")).toBeInTheDocument();
     expect(within(dialog).getByText(/VERIDICAL does not notify Prof\. Reyes\. Tell them yourself/)).toBeInTheDocument();
@@ -285,6 +283,29 @@ describe("panel comparison screen (V-109, 4.15)", () => {
     expect(screen.queryByText(/scroll sideways/)).toBeNull();
   });
 
+  it("shows the chair and leaves sheets reopenable while no result is recorded", async () => {
+    renderPage({ "/check-runs/5/panel": { ...DATA, chair: { panelist_id: 1, display_name: "Prof. Reyes", deactivated: false }, result: null } });
+    await screen.findByRole("table");
+    expect(screen.getByText("Chair: Prof. Reyes")).toBeVisible();
+    expect(screen.getByText("No result recorded yet")).toBeVisible();
+    const reopen = screen.getAllByRole("button", { name: /^Let .* revise their sheet$/ });
+    expect(reopen.length).toBeGreaterThan(0);
+    for (const button of reopen) expect(button).toBeEnabled();
+  });
+
+  it("locks sheet reopening once the chair has recorded a result, and says why", async () => {
+    renderPage({ "/check-runs/5/panel": { ...DATA,
+      chair: { panelist_id: 1, display_name: "Prof. Reyes", deactivated: false },
+      result: { decision: "approved", note: null, recorded_by_name: "Prof. Reyes", recorded_by_role: "panel_chair", recorded_at: "2026-12-02T08:00:00Z", missing_sheets: [] } } });
+    await screen.findByRole("table");
+    expect(screen.getByText("Result: Approved for defense")).toBeVisible();
+    expect(screen.getByText(/Recorded by Prof\. Reyes \(panel chair\)/)).toBeVisible();
+    const reopen = screen.getAllByRole("button", { name: /^Let .* revise their sheet$/ });
+    expect(reopen.length).toBeGreaterThan(0);
+    for (const button of reopen) expect(button).toBeDisabled();
+    expect(screen.getByText(/cannot be reopened for revision/)).toBeVisible();
+  });
+
   it("says when nobody is on the group's panel", async () => {
     renderPage({ "/check-runs/5/panel": { ...DATA, panelists: [], sections: [] } });
     expect(await screen.findByText("No panelists are assigned to this group")).toBeInTheDocument();
@@ -301,13 +322,12 @@ describe("Panel step of the process stepper (V-109)", () => {
   }
 
   it("says there is no panel yet without anyone on it", () => {
-    expect(panelStep(null)).toMatchObject({ state: "not_needed", status: "No panel yet" });
-    expect(panelStep({ assigned: 0, submitted: 0, drafts: 0, sections: [] }).status).toBe("No panel yet");
+    expect(panelStep(null)).toMatchObject({ state: "current", status: "Assign a panel" });
+    expect(panelStep({ assigned: 0, submitted: 0, drafts: 0, sections: [] }).status).toBe("Assign a panel");
   });
 
-  it("uses the same words whether review is finished or not", () => {
-    // Behind review the step waits, but still says how many sheets are in.
-    expect(panelStep({ assigned: 3, submitted: 2, drafts: 1, sections: [] }, 2)).toMatchObject({ state: "waiting", status: "Waiting for sheets (2 of 3 in)" });
+  it("says how many sheets are in, whatever the system still has open", () => {
+    expect(panelStep({ assigned: 3, submitted: 2, drafts: 1, sections: [] }, 2)).toMatchObject({ state: "current", status: "Waiting for sheets (2 of 3 in)" });
     expect(panelStep({ assigned: 3, submitted: 2, drafts: 1, sections: [] })).toMatchObject({ state: "current", status: "Waiting for sheets (2 of 3 in)", href: "/panel/checks/5" });
     expect(panelStep({ assigned: 3, submitted: 3, drafts: 0, sections: [] })).toMatchObject({ state: "done", status: "All sheets in" });
   });

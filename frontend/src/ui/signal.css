@@ -11763,15 +11763,39 @@
   }
   .signal-panel-members__row {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) auto minmax(0, 2fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: var(--signal-space-3);
     align-items: center;
     padding-block: var(--signal-space-2);
     border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
   }
+  .signal-panel-members__chair,
+  .signal-panel-members__none {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--signal-space-2);
+    font-size: var(--signal-type-label);
+  }
+  .signal-panel-members__none {
+    margin-block-start: var(--signal-space-2);
+  }
   .signal-panel-members__name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-2);
     font-weight: var(--signal-weight-semibold);
-    overflow-wrap: anywhere;
+  }
+  .signal-panel-members__label {
+    overflow-wrap: break-word;
+  }
+  .signal-panel-members__more {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--signal-space-3);
+    padding-block-end: var(--signal-space-2);
   }
   .signal-panel-table__detail {
     display: block;
@@ -12019,6 +12043,15 @@
     font: inherit;
     font-size: var(--signal-type-label);
     cursor: pointer;
+  }
+  /* The add button shows when its paragraph is pointed at or focused, or while adding. */
+  .signal-comment-aside:not(.signal-comment-aside--active) .signal-comment-aside__add {
+    opacity: 0;
+  }
+  *:hover > .signal-comment-aside .signal-comment-aside__add,
+  .signal-comment-aside:focus-within .signal-comment-aside__add,
+  .signal-comment-aside .signal-comment-aside__add:focus-visible {
+    opacity: 1;
   }
   .signal-comment-aside--active .signal-comment-aside__add {
     border-width: var(--signal-border-emphasis);
@@ -12658,9 +12691,6 @@
     .signal-panel-groups,
     .signal-panel-home__tiles {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .signal-panel-members__row {
-      grid-template-columns: minmax(0, 1fr) auto;
     }
   }
 }

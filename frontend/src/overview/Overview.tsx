@@ -19,6 +19,7 @@ import { ProcessStepper } from "../ui/ProcessStepper";
 import { Skeleton } from "../ui/Skeleton";
 import { OriginalitySection } from "./OriginalitySection";
 import { PanelCompletionCard, QueueTiles, QuotaCard, ReadinessCard, RubricPassCard } from "./OverviewCards";
+import { ProgressBoardCard } from "./ProgressBoard";
 import { OVERVIEW_COPY, UNSET_PROGRAM_LABEL } from "./overviewData";
 
 type SetupState = "loading" | "no_rubric" | "no_manuscript" | "working";
@@ -136,6 +137,7 @@ export function OverviewPage() {
       {setup === "working" && <>
         <ProgramFilter program={program} />
         <QueueTiles program={program} />
+        <ProgressBoardCard program={program} />
         <div className="signal-overview__grid signal-overview__grid--main">
           <ReadinessCard program={program} />
           <RubricPassCard program={program} />

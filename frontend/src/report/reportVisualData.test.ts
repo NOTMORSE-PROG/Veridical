@@ -71,7 +71,7 @@ describe("criteria progress", () => {
     expect(model.segments.map((segment) => [segment.id, segment.value])).toEqual([["confirmed", 1], ["proposed", 5], ["ungraded", 2]]);
     expect(model.segments.reduce((sum, segment) => sum + segment.value, 0)).toBe(model.total);
     expect(model.waiting).toBe(7);
-    expect(model.spoken).toBe("8 criteria: 1 confirmed, 5 proposed, 2 not graded. 7 waiting for you.");
+    expect(model.spoken).toBe("8 criteria: 1 confirmed, 5 proposed, 2 not graded. 7 with no system level.");
   });
 
   it("falls back to the rows for a report without those counts", () => {

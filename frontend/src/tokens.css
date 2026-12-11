@@ -52,6 +52,9 @@
   --color-signal-warning-text: #7a4310;
   --color-signal-neutral-bg: #eae6da;
   --color-signal-neutral-text: #4d5350;
+  /* The panelist's shell: its top bar, set apart from the instructor's dark
+     side navigation. Light text on it is well past AA. */
+  --color-signal-role-panelist: #1f4e79;
 
   --font-signal-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --font-signal-interface: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;

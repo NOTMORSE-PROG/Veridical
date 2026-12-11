@@ -224,8 +224,10 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    inline-size: var(--signal-vis-avatar-size);
+    min-inline-size: var(--signal-vis-avatar-size);
     block-size: var(--signal-vis-avatar-size);
+    padding-inline: var(--signal-space-1);
+    white-space: nowrap;
     border: var(--signal-border-emphasis) solid var(--color-signal-surface);
     border-radius: var(--signal-radius-pill);
     background: var(--color-signal-foundation);

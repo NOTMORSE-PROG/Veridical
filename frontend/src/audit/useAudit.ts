@@ -3,7 +3,8 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import { ME_QUERY_KEY, useMe } from "../auth/useAuth";
-import type { AuditLogDetail, PaginatedAuditLog } from "../api/types";
+import type { AuditLogDetail, PaginatedAuditLog, PaginatedPanelists } from "../api/types";
+import { PANEL_LIST_PAGE_SIZE } from "../config/ui";
 import { recordedId } from "./instructorEventDetails";
 
 const lifetimes = new WeakMap<object, number>();
@@ -89,4 +90,14 @@ export function useAuditLogDetail(id: number, owner: AuditOwner) {
       return result;
     },
   });
+}
+
+/** Who the panel members are, by account id, so an entry that stores only an id can name them. Read only when an entry needs it. */
+export function usePanelNames(enabled: boolean): ReadonlyMap<number, string> | undefined {
+  const query = useQuery({
+    queryKey: ["audit", "panel-names"],
+    queryFn: () => api.get<PaginatedPanelists>(`/panelists?page_size=${PANEL_LIST_PAGE_SIZE}`),
+    enabled,
+  });
+  return query.data ? new Map(query.data.items.map(person => [person.id, person.display_name] as const)) : undefined;
 }

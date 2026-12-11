@@ -14,8 +14,8 @@ const COPY: Record<SignalNavRole, { title: string; body: string; action: string;
   // Shown to a panelist who opened an instructor address.
   panelist: {
     title: "This page is not part of your access",
-    body: "It is not available for panel members. You can score the manuscripts the instructor assigned to you.",
-    action: "Go to my score sheets",
+    body: "It is not available for panel members. You can score the manuscripts the instructor assigned to you from My manuscripts.",
+    action: "Go to my manuscripts",
     to: PANELIST_HOME,
   },
   // Shown to an instructor who opened a panelist address.

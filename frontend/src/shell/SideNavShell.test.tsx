@@ -53,7 +53,7 @@ describe("navigation data", () => {
       ["Library", "/library"],
       ["History", "/audit"],
       ["Settings", "/settings"],
-      ["My score sheets", "/my-sheets"],
+      ["My manuscripts", "/my-sheets"],
     ]);
     const sections = SIGNAL_NAVIGATION_SECTIONS.map((section) => section.id);
     for (const item of SIGNAL_NAVIGATION) expect(sections).toContain(item.section);
@@ -437,44 +437,6 @@ describe("SideNavShell status block", () => {
     renderShell("/library", { "/quota": { mode: "fake", calls_remaining: 300 } });
     const notice = (await screen.findByText("Test mode")).closest("[role='status']")!;
     expect(notice).not.toHaveAttribute("tabindex");
-  });
-});
-
-describe("SideNavShell for a panelist", () => {
-  const PANELIST = { id: 9, email: "cruz@example.edu", display_name: "Prof. Ana Cruz", role: "panelist", onboarding_dismissed_at: null };
-
-  function renderPanelist(route = "/my-sheets") {
-    return renderShell(route, { "/auth/session": { instructor: PANELIST }, "/health": { fake_llm: true } });
-  }
-
-  it("lists the one destination with its name, the collapse control and the account", async () => {
-    renderPanelist();
-    // The shell is drawn again for the role once the session is known.
-    await screen.findByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" });
-    const navigation = screen.getByRole("navigation", { name: "Primary navigation" });
-    expect(within(navigation).getAllByRole("link")).toHaveLength(1);
-    expect(within(navigation).getByRole("link", { name: "My score sheets" })).toHaveAttribute("aria-current", "page");
-    // No group needs a heading when there is one place to go.
-    expect(within(navigation).queryByRole("heading")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Collapse navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" })).toBeInTheDocument();
-    expect(await screen.findByText("Test mode")).toBeInTheDocument();
-  });
-
-  it("keeps every name in the rail and shows it in a tip on focus", async () => {
-    window.localStorage.setItem(SIGNAL_NAVIGATION_COLLAPSED_KEY, "1");
-    renderPanelist();
-    await screen.findByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" });
-    const sheets = screen.getByRole("link", { name: "My score sheets" });
-    expect(document.querySelector(".signal-app")).toHaveAttribute("data-nav-mode", "rail");
-    focus(sheets);
-    expect(tips()).toEqual(["My score sheets"]);
-    focus(screen.getByRole("button", { name: "Account: Prof. Ana Cruz, Panelist" }));
-    expect(tips()).toEqual(["Prof. Ana Cruz, Panelist"]);
-    const notice = (await screen.findByText("Test mode")).closest<HTMLElement>("[role='status']")!;
-    focus(notice);
-    expect(tips()).toEqual(["Test mode. AI responses are fixtures."]);
   });
 });
 

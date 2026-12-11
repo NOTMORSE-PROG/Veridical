@@ -76,7 +76,7 @@ describe("rubric points (D-038)", () => {
     expect(within(second).getByText("Rubric needs review")).toBeVisible();
     expect(within(second).getByText("A newer version exists")).toBeVisible();
     expect(within(second).getByText(/2 presentation criteria are scored by the panel at the defense: 8 points pending/)).toBeVisible();
-    expect(within(second).getByRole("link", { name: "Change levels in review: SO Research" })).toHaveAttribute("href", expect.stringContaining("/report/5/document"));
+    expect(within(second).getByRole("link", { name: "Open the criterion records: SO Research" })).toHaveAttribute("href", expect.stringContaining("/report/5/document"));
   });
 
   it("keeps the summary panel apart from the band, with one line per rubric", () => {

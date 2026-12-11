@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Disclosure } from "../ui/Disclosure";
 import { IconChip, SetupIcon, type SetupIconName } from "../ui/SetupVisuals";
 import { useParams } from "react-router";
-import type { CheckRun, CheckRunStatus, ReportOut } from "../api/types";
+import type { CheckRun, CheckRunStatus, PanelSummaryOut, ReportOut } from "../api/types";
 import { manuscriptIdentity } from "../domain/manuscriptLabel";
 import { useRouteFocus } from "../routing/useRouteFocus";
 import { ActionLink } from "../ui/ActionLink";
@@ -140,6 +140,13 @@ const STAGE_ICONS: Record<StageState, SetupIconName> = {
 // A check exists only for a confirmed rubric and a prepared manuscript, so
 // those two steps are done. What review still needs is not known here; the
 // review workspace states it.
+/** The button after a finished check names the step the process is on. */
+function nextAfterCheck(summary: PanelSummaryOut | null | undefined, checkRunId: number): { label: string; to: string } {
+  if (!summary || summary.assigned <= 0) return summary === undefined ? { label: "Open the report", to: `/report/${checkRunId}/document` } : { label: "Assign a panel", to: "/panel" };
+  if (summary.submitted < summary.assigned) return { label: "Open the panel comparison", to: `/panel/checks/${checkRunId}` };
+  return { label: "Open the report", to: `/report/${checkRunId}/document` };
+}
+
 function processSteps(run: CheckRun, report: ReportOut | undefined) {
   return buildProcessSteps({
     rubric: { confirmed: true, href: "/rubric" },
@@ -247,7 +254,10 @@ export function CheckProgressPage() {
               </ul>
             </dd></div><div><dt>Run</dt><dd>#{run.id}</dd></div></dl>
           </section>
-          {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><h2 id="check-complete-heading">Check finished</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals before you make a final decision.</p></div><ActionLink to={`/report/${run.id}/document`} variant="brand">Review</ActionLink></section>}
+          {run.status === "done" && <section className="signal-check-complete" aria-labelledby="check-complete-heading"><div><h2 id="check-complete-heading">Check finished</h2><p>Read the manuscript beside VERIDICAL's recorded criteria and integrity signals. The panel scores it and its chair records the result.</p></div><div className="signal-control-cluster">{(() => {
+            const next = nextAfterCheck(report.data ? (report.data.panel_summary ?? null) : undefined, run.id);
+            return <><ActionLink to={next.to} variant="brand">{next.label}</ActionLink>{next.to !== `/report/${run.id}/document` && <ActionLink to={`/report/${run.id}/document`} variant="quiet">Open the report</ActionLink>}</>;
+          })()}</div></section>}
           </div>
           </div>
 

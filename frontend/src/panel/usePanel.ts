@@ -31,7 +31,7 @@ import type {
   ComparisonPanelistOut,
   SheetEntryIn,
 } from "../api/types";
-import { PANEL_CHECK_SCAN_LIMIT, PANEL_LIST_PAGE_SIZE } from "../config/ui";
+import { PANEL_CHECK_SCAN_LIMIT, PANEL_CHECK_STALE_MS, PANEL_LIST_PAGE_SIZE } from "../config/ui";
 
 const PANELISTS_KEY = ["panel", "panelists"] as const;
 const OVERVIEW_KEY = ["panel", "overview"] as const;
@@ -194,6 +194,7 @@ export function useGroupCheckSheets() {
     queries: done.map((run) => ({
       queryKey: comparisonKey(run.id),
       queryFn: () => api.get<PanelComparisonOut>(`/check-runs/${run.id}/panel`),
+      staleTime: PANEL_CHECK_STALE_MS,
     })),
   });
   const byGroup = new Map<number, CheckSheetCounts[]>();

@@ -32,7 +32,7 @@ const STATE_ICON: Record<RowState, SignalIconName> = {
   scored: "check-circle",
 };
 
-function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: SheetEntryOut; onOpenEvidence: (anchor: string) => void; useSuggestion?: ReactNode }) {
+function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion, editable }: { entry: SheetEntryOut; onOpenEvidence: (anchor: string) => void; useSuggestion?: ReactNode; editable: boolean }) {
   const snapshot = entry.ai_snapshot;
   const unsure = hasUnsureSuggestion(entry);
   const level = entry.levels.find((item) => item.name === entry.ai_level_name);
@@ -65,7 +65,7 @@ function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: Sh
       </div>
       {/* Plain ink, not the suggestion panel's yellow uppercase eyebrow, which
           read at about 1.4:1 on this background and shouted a full sentence. */}
-      <p className="signal-ai-suggestion__unsure">{injection ? SHEET_COPY.unsureInjectionShort : unsure ? SHEET_COPY.unsureLineShort : SHEET_COPY.sureLineShort}</p>
+      <p className="signal-ai-suggestion__unsure">{injection ? (editable ? SHEET_COPY.unsureInjectionShort : SHEET_COPY.unsureInjectionClosed) : unsure ? (editable ? SHEET_COPY.unsureLineShort : SHEET_COPY.unsureLineClosed) : SHEET_COPY.sureLineShort}</p>
       <Disclosure summary="Why this suggestion" summaryLabel={`Why this suggestion: ${entry.text}`}>
         <div className="signal-copy-flow">
           <p className="signal-ai-suggestion__label">{explanation?.label?.trim() || SUGGESTION_LABEL}</p>
@@ -101,6 +101,13 @@ function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion }: { entry: Sh
       {useSuggestion}
     </div>
   );
+}
+
+/** A closed sheet states where a row ended up, and gives no instruction. */
+function closedStateLine(entry: SheetEntryOut, state: RowState, pending?: PendingChange): string {
+  if (state === "empty") return "Not scored.";
+  if (state === "suggested") return "Not confirmed.";
+  return rowStateLine(entry, state, pending);
 }
 
 export function SheetRow({ entry, number, editable, pending, queuedLevel, droppedLevel, busy, onChoose, onKeep, onReasonChange, onSaveChange, onUndo, onOpenEvidence, reasonError }: {
@@ -152,8 +159,8 @@ export function SheetRow({ entry, number, editable, pending, queuedLevel, droppe
         </span>
       </header>
       {presentation ? <p>Score this from the defense. No suggestion is given.</p>
-        : hasSuggestion || unsure ? <AiSuggestionPanel entry={entry} onOpenEvidence={onOpenEvidence} useSuggestion={useButton} />
-          : <p>No suggestion was recorded for this criterion. Choose the level yourself.</p>}
+        : hasSuggestion || unsure ? <AiSuggestionPanel entry={entry} onOpenEvidence={onOpenEvidence} useSuggestion={useButton} editable={editable} />
+          : <p>{editable ? "No suggestion was recorded for this criterion. Choose the level yourself." : "No suggestion was recorded for this criterion."}</p>}
 
       {editable ? (
         <fieldset className="signal-level-picker">
@@ -194,7 +201,7 @@ export function SheetRow({ entry, number, editable, pending, queuedLevel, droppe
 
       <p className="signal-sheet-row__state" role="status">
         <SignalIcon name={STATE_ICON[state]} size={16} />
-        <span>{rowStateLine(entry, state, pending)}</span>
+        <span>{editable ? rowStateLine(entry, state, pending) : closedStateLine(entry, state, pending)}</span>
       </p>
 
       {editable && droppedLevel && (

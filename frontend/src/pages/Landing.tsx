@@ -29,16 +29,16 @@ const STEPS = [
   },
   {
     name: "Review",
-    description: "You judge the criteria that need a person and check each possible issue against its quoted evidence.",
+    description: "You read the system's suggestions and each possible issue beside its quoted evidence. Nothing here is judged by the system alone.",
   },
   {
     name: "Panel",
     description:
-      "Panel members you invite score the manuscript. They see AI suggestions and confirm or change each level.",
+      "You assign the panel. Its members score the manuscript, seeing AI suggestions and confirming or changing each level.",
   },
   {
     name: "Result",
-    description: "You record the decision. The report is the record, and you can export it or share it read-only.",
+    description: "The panel chair records the result. The report is the record, and you can export it or share it read-only.",
   },
 ] as const;
 
@@ -127,8 +127,8 @@ function LandingPage() {
           </h1>
           <p className="signal-public-lead">
             VERIDICAL checks CS and IT capstone manuscripts against your rubric and shows the
-            evidence behind each finding. It never approves or blocks a defense: the instructor
-            records the decision.
+            evidence behind each finding. It never approves or blocks a defense: the panel
+            scores, and its chair records the result.
           </p>
           <div className="signal-control-cluster">
             <ActionLink to="/signin" variant="brand">
@@ -148,7 +148,7 @@ function LandingPage() {
               <div>
                 <h3>Instructor</h3>
                 <p>
-                  Sets up rubrics, runs checks, reviews the evidence and records the decision.
+                  Sets up rubrics, runs checks, assigns the panel and reads the result.
                   Your program administrator issues your account.
                 </p>
               </div>
@@ -190,13 +190,13 @@ function LandingPage() {
         <ul className="signal-public-principles">
           <li>
             <SignalIcon name="check-circle" />
-            <span>The instructor records every decision. VERIDICAL suggests; it does not decide.</span>
+            <span>The panel scores and its chair records every result. VERIDICAL suggests; it does not decide.</span>
           </li>
           <li>
             <SignalIcon name="check-circle" />
             <span>
               AI results are marked as suggestions. A person confirms or changes each one, and
-              unclear results go to the instructor instead of being decided.
+              unclear results are left for the panel instead of being decided.
             </span>
           </li>
           <li>

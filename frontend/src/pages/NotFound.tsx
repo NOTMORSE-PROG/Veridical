@@ -30,7 +30,7 @@ export function NotFoundPage() {
         </p>
         <div>
           {!me ? <ActionLink to="/signin" variant="primary">Go to sign in</ActionLink>
-            : accountRole(me) === "panelist" ? <ActionLink to="/my-sheets" variant="primary">Go to my score sheets</ActionLink>
+            : accountRole(me) === "panelist" ? <ActionLink to="/my-sheets" variant="primary">Go to my manuscripts</ActionLink>
               : <ActionLink to="/dashboard" variant="primary">Go to Manuscripts</ActionLink>}
         </div>
       </main>

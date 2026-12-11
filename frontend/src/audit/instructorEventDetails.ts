@@ -216,18 +216,46 @@ function selectedGroup(raw: unknown, entry?: EntryBinding) {
   } catch { return; }
 }
 
-export function recordedActor(payload: unknown, readerId: unknown, entry?: EntryBinding): string {
+/** Names of the panel members this instructor invited, by account id. An entry stores only the id. */
+export type PanelNames = ReadonlyMap<number, string>;
+
+function panelPerson(kind: string, id: unknown, names?: PanelNames): string {
+  if (!recordedId(id)) return `${kind} attribution unavailable`;
+  const name = names?.get(id);
+  return name ? `${kind} ${name}` : `${kind} #${id}`;
+}
+
+export function recordedActor(payload: unknown, readerId: unknown, entry?: EntryBinding, names?: PanelNames): string {
   const legacy = record(payload);
+  const role = legacy?.actor_role;
+  const origin = entry ? auditEventOrigin(entry.event_type) : "instructor";
+  // Since the panel took over judging, a finding action or the result record
+  // can be a panel member's or the chair's; the entry's own role says which.
+  if (origin === "shared" && legacy && (role === "panelist" || role === "panel_chair")) {
+    return panelPerson(role === "panel_chair" ? "Panel chair" : "Panel member", legacy.actor_id ?? legacy.instructor_id, names);
+  }
   const actor = entry?.event_type === "judgment_recorded" ? initialJudgment(payload, entry)?.actor
     : entry?.event_type === "judgment_revised" ? revision(payload, entry)?.actor
     : entry?.event_type === "manuscript_group_selected" ? selectedGroup(payload, entry)?.actor
-    : (!entry || auditEventOrigin(entry.event_type) === "instructor") && legacy && Object.hasOwn(legacy, "instructor_id") ? legacy.instructor_id : undefined;
+    : (!entry || origin === "instructor" || origin === "shared") && legacy && Object.hasOwn(legacy, "instructor_id") ? legacy.instructor_id : undefined;
   return recordedId(actor) ? recordedId(readerId) && actor === readerId ? "You" : `Instructor #${actor}`
     : "Instructor attribution unavailable";
 }
 
-export function instructorEventDetails(event: string, rawPayload: unknown, entry?: EntryBinding): InstructorEventDetails | undefined {
+export function instructorEventDetails(event: string, rawPayload: unknown, entry?: EntryBinding, names?: PanelNames): InstructorEventDetails | undefined {
   const payload = record(rawPayload) ?? {};
+  if (event === "panel_chair_changed") {
+    const before = payload.previous_chair_id;
+    const after = payload.chair_id;
+    return {
+      heading: "Panel chair changed",
+      fields: [
+        { role: "primary", label: "Chair now", value: after === null ? "No chair named" : recordedId(after) ? panelPerson("Panel member", after, names) : "Unavailable in this entry." },
+        { role: "secondary", label: "Chair before", value: before === null ? "No chair was named" : recordedId(before) ? panelPerson("Panel member", before, names) : "Unavailable in this entry." },
+      ],
+      notice: "The chair records the group's result once their own score sheet is in. This entry records who was named at that time.",
+    };
+  }
   if (event === "manuscript_group_selected") {
     const saved = selectedGroup(rawPayload, entry);
     const unavailable = "Unavailable in this entry.";
@@ -277,12 +305,15 @@ export function instructorEventDetails(event: string, rawPayload: unknown, entry
   }
   if (event === "report_decided") {
     const pending = pendingSnapshot(payload);
+    const chair = payload.actor_role === "panel_chair";
+    const missing = Array.isArray(payload.missing_sheets) ? payload.missing_sheets.filter((name): name is string => typeof name === "string") : undefined;
     return {
-      heading: "Instructor decision recorded",
+      heading: chair ? "Result recorded by the panel chair" : "Instructor decision recorded",
       fields: [
-        { role: "primary", label: "Recorded decision", value: label(DECISION_LABEL, payload.decision) ?? "Unavailable in this entry." },
-        { role: "reason", label: "Decision reason", value: reason(payload, "note", "No decision note was recorded.") },
-        { role: "secondary", label: "System readiness recorded with this decision", value: label(READINESS_LABEL, payload.status) ?? "Unavailable in this entry." },
+        { role: "primary", label: chair ? "Recorded result" : "Recorded decision", value: label(DECISION_LABEL, payload.decision) ?? "Unavailable in this entry." },
+        { role: "reason", label: chair ? "Chair's note" : "Decision reason", value: reason(payload, "note", chair ? "No note was recorded." : "No decision note was recorded.") },
+        ...(chair ? [{ role: "secondary" as const, label: "Score sheets not submitted when recorded", value: missing === undefined ? "Not recorded in this entry." : missing.length ? missing.join(", ") : "None, every sheet was in." }] : []),
+        { role: "secondary", label: "System's suggested band at that time", value: label(READINESS_LABEL, payload.status) ?? "Unavailable in this entry." },
         { role: "secondary", label: "Pending items recorded in this entry", value: pending.value },
       ],
       notice: payload.decision === "returned" ? "Returning did not grade or exclude criteria. This entry records that action; the current report may have changed since then." : undefined,
@@ -292,7 +323,7 @@ export function instructorEventDetails(event: string, rawPayload: unknown, entry
   }
   if (event === "report_reopened") {
     return {
-      heading: "Decision reopened",
+      heading: payload.actor_role === "panel_chair" ? "Result reopened by the panel chair" : "Decision reopened",
       fields: [
         { role: "reason", label: "Reopen reason", value: reason(payload, "reason") },
         { role: "secondary", label: "Previous recorded decision", value: label(DECISION_LABEL, payload.prior_decision) ?? "Unavailable in this entry." },

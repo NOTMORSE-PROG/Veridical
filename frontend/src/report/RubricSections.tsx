@@ -11,12 +11,20 @@ import { StatusChip } from "../ui/StatusChip";
 import { formatPoints, kindLabel, outOf100, passMarkText } from "../rubric/rubricFacts";
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { workspaceStepPath } from "./reviewStep";
-import { RUBRIC_POINTS_SEPARATION, rubricResult } from "./rubricResult";
+import { RUBRIC_POINTS_SEPARATION, panelSheetsText, rubricResult } from "./rubricResult";
 import { CriterionStateChip, PointsBar, PointsBarKey } from "./ReportVisuals";
-import { criterionState, rubricPoints } from "./reportVisualData";
+import { criterionState, rubricPoints, systemPoints } from "./reportVisualData";
 
 function pointsLabel(section: RubricSection): string {
+  if (section.panel_state !== undefined) return "Panel points";
   return section.rating_basis === "automatic" ? "Suggested points" : "Points";
+}
+
+// The panel's sheets can carry points the system's own grading has no scale
+// for (presentation criteria), so the panel's scale counts when it is there.
+function hasPointsScale(section: RubricSection): boolean {
+  if (section.panel_state !== undefined) return (section.panel_max_points ?? section.max_points ?? 0) > 0;
+  return systemPoints(section).value !== null && section.max_points !== null;
 }
 
 function roleLabel(section: RubricSection): string {
@@ -32,24 +40,32 @@ function presentationLine(section: RubricSection): string | null {
     : `${criteria}, not by VERIDICAL.`;
 }
 
-/** The four labelled facts of one rubric, with its points bar. */
+/** The labelled facts of one rubric, with its points bar. With the panel's
+ * reading the points are the panel's; the system's own points follow, named
+ * as its suggestion. */
 export function ScoreSummary({ section }: { section: RubricSection }) {
   const result = rubricResult(section);
-  const hasScale = section.achieved_points !== null && section.max_points !== null;
+  const hasScale = hasPointsScale(section);
   const presentation = presentationLine(section);
   const points = rubricPoints(section);
+  const byPanel = section.panel_state !== undefined;
+  const panelMax = section.panel_max_points ?? section.max_points;
+  const own = systemPoints(section);
+  const shownPoints = byPanel ? section.panel_points : own.value;
+  const shownMax = byPanel ? panelMax : section.max_points;
+  const sheets = panelSheetsText(section);
   return (
     <div className="signal-score-summary">
-      {hasScale ? (
+      {hasScale && shownMax !== null && shownMax !== undefined ? (
         <dl className="signal-score-summary__facts">
           <div>
             <dt>{pointsLabel(section)}</dt>
-            <dd className="signal-score-summary__score">{formatPoints(section.achieved_points!)} of {formatPoints(section.max_points!)}</dd>
+            <dd className="signal-score-summary__score">{shownPoints === null || shownPoints === undefined ? "None yet" : `${formatPoints(shownPoints)} of ${formatPoints(shownMax)}`}{byPanel && sheets ? <span className="signal-field-hint"> {sheets}</span> : null}</dd>
           </div>
-          {section.rating_percent !== null && (
+          {!byPanel && section.rating_percent !== null && (
             <div><dt>Rating</dt><dd>{outOf100(section.rating_percent)}</dd></div>
           )}
-          <div><dt>Pass mark</dt><dd>{passMarkText(section.pass_mark, section.max_points).replace(/^Pass mark: /, "")}</dd></div>
+          <div><dt>Pass mark</dt><dd>{passMarkText(section.pass_mark, shownMax).replace(/^Pass mark: /, "")}</dd></div>
           <div><dt>Result</dt><dd><StatusChip icon={result.icon}>{result.long}</StatusChip></dd></div>
         </dl>
       ) : (
@@ -57,8 +73,11 @@ export function ScoreSummary({ section }: { section: RubricSection }) {
       )}
       {/* The same points as a bar, with a tick where the pass mark falls. */}
       {points && <PointsBar model={points.bar} />}
-      {section.rating_basis_label && <p className="signal-field-hint">{section.rating_basis_label}.</p>}
-      {hasScale && section.n_levelled > section.n_decided && section.rating_basis === "recorded" && (
+      {byPanel && section.rating_basis_label && <p className="signal-field-hint">{section.rating_basis_label}.</p>}
+      {byPanel && !section.rating_basis_label && (section.panel_assigned ?? 0) > 0 && <p className="signal-field-hint">{section.panel_sheets ?? 0} of {section.panel_assigned} panel members have submitted a sheet.</p>}
+      {byPanel && own.value !== null && section.max_points !== null && <p className="signal-field-hint">{section.suggestion_label ?? "System's suggestion"}: {formatPoints(own.value)} of {formatPoints(section.max_points!)} points from its own grading. The panel's points above decide the result.</p>}
+      {!byPanel && section.rating_basis_label && <p className="signal-field-hint">{section.rating_basis_label}.</p>}
+      {!byPanel && hasScale && section.n_levelled > section.n_decided && section.rating_basis === "recorded" && (
         <p className="signal-field-hint">Points so far: {section.n_decided} of {section.n_levelled} levelled criteria have a recorded level.</p>
       )}
       {presentation && <p className="signal-field-hint">{presentation}</p>}
@@ -85,7 +104,7 @@ export function RubricPointsPanel({ sections, headingLevel = 2 }: { sections: re
       <ul className="signal-rv-rubric-list">
         {sections.map((section) => {
           const result = rubricResult(section);
-          const hasScale = section.achieved_points !== null && section.max_points !== null;
+          const hasScale = hasPointsScale(section);
           const points = rubricPoints(section);
           return (
             <li key={section.position} className="signal-rv-rubric-row">
@@ -110,14 +129,15 @@ export function RubricPointsPanel({ sections, headingLevel = 2 }: { sections: re
 }
 
 function levelText(row: CriterionResultOut): string {
-  if (row.outcome === "escalated") return "Needs your judgment";
+  if (row.outcome === "escalated") return "No system level";
   return resultDisplay(row).label;
 }
 
 function recordedBy(row: CriterionResultOut): string {
-  if (row.resolution) return "Recorded by: you";
-  if (row.outcome === "escalated") return "Not recorded yet";
-  return "Recorded by: automatic grading";
+  if (row.level_label) return row.level_label;
+  if (row.resolution) return "Recorded earlier by the instructor";
+  if (row.outcome === "escalated") return "Not graded by the system";
+  return "System suggestion";
 }
 
 function SectionCriteria({ section }: { section: RubricSection }) {
@@ -181,7 +201,7 @@ export function RubricSectionList({ sections, checkRunId, readinessBasis }: {
           headingId={`rubric-section-${checkRunId}-${section.position}`}
           flow="group"
           className="signal-rubric-section"
-          actions={<ActionLink variant="quiet" to={workspaceStepPath(checkRunId, "grades")} aria-label={`Change levels in review: ${section.title}`}>Change levels in review</ActionLink>}
+          actions={<ActionLink variant="quiet" to={workspaceStepPath(checkRunId, "grades")} aria-label={`Open the criterion records: ${section.title}`}>Open criterion records</ActionLink>}
         >
           <SectionMarkers section={section} />
           <ScoreSummary section={section} />

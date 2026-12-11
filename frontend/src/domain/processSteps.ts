@@ -55,16 +55,15 @@ export const PROCESS_COPY = {
   running: "Running",
   stopped: "Check stopped",
   cancelled: "Cancelled",
-  criteria: (count: number) => count === 1 ? "1 criterion needs you" : `${count} criteria need you`,
-  findings: (count: number) => count === 1 ? "1 finding to look at" : `${count} findings to look at`,
   // The Panel step's own words, the same on every screen that shows it.
-  noPanel: "No panel yet",
+  noPanel: "Assign a panel",
   sheetsWaiting: (submitted: number, assigned: number) => `Waiting for sheets (${submitted} of ${assigned} in)`,
   sheetsBrief: (submitted: number, assigned: number) => `${submitted} of ${assigned} in`,
   noPanelBrief: "no panel yet",
   allSheetsBrief: "all in",
   allSheetsIn: "All sheets in",
-  recordDecision: "Record your decision",
+  resultRecorded: "Result recorded",
+  recordDecision: "The chair records the result",
 } as const;
 
 export interface ProcessFacts {
@@ -73,10 +72,13 @@ export interface ProcessFacts {
   check: { status: CheckRunStatus | null; href?: string };
   // Counts are undefined while they are not known; an unknown count is
   // never read as zero.
+  // The counts are accepted for callers that still pass them but are not
+  // read: the step is done once the check is, because the panel does the
+  // judging from there.
   review: { pendingCriteria?: number; openFindings?: number; href?: string };
-  // Null when no panelist is assigned to the group: the step does not apply.
-  // Undefined while that is not known yet (no report to read it from).
-  panel: { assigned: number; submitted: number; href?: string } | null | undefined;
+  // Null when no panelist is assigned to the group yet: the next step is to
+  // assign one. Undefined while that is not known (no report to read it from).
+  panel: { assigned: number; submitted: number; href?: string; chair?: boolean } | null | undefined;
   result: { decision: Decision | null; href?: string };
 }
 
@@ -92,17 +94,19 @@ function checkStatusLine(status: CheckRunStatus | null): { status: string; probl
 
 export function buildProcessSteps(facts: ProcessFacts): ProcessStep[] {
   const checkDone = facts.check.status === "done";
-  const reviewDone = checkDone && facts.review.pendingCriteria === 0 && facts.review.openFindings === 0;
+  // The system's reading is ready as soon as the check is; the panel's sheets
+  // and the chair's result carry the judging from there.
+  const reviewDone = checkDone;
   const done: Record<ProcessStepId, boolean> = {
     rubrics: facts.rubric.confirmed,
     manuscript: facts.manuscript.state === "ready" && facts.manuscript.groupConfirmed !== false,
     check: checkDone,
     review: reviewDone,
-    panel: Boolean(facts.panel && facts.panel.assigned > 0 && facts.panel.submitted >= facts.panel.assigned),
+    // A recorded result closes the panel step: the chair only records it once the panel has spoken.
+    panel: facts.result.decision !== null || Boolean(facts.panel && facts.panel.assigned > 0 && facts.panel.submitted >= facts.panel.assigned),
     result: facts.result.decision !== null,
   };
-  const applies = (id: ProcessStepId) => id !== "panel" || facts.panel !== null;
-  const currentId = PROCESS_STEP_ORDER.find((id) => applies(id) && !done[id]);
+  const currentId = PROCESS_STEP_ORDER.find((id) => !done[id]);
 
   function currentLine(id: ProcessStepId): { status?: string; problem?: boolean } {
     if (id === "rubrics") return { status: facts.rubric.uploaded ? PROCESS_COPY.confirmCriteria : PROCESS_COPY.uploadRubric };
@@ -113,12 +117,8 @@ export function buildProcessSteps(facts: ProcessFacts): ProcessStep[] {
       return { status: PROCESS_COPY.confirmGroup };
     }
     if (id === "check") return checkStatusLine(facts.check.status);
-    if (id === "review") {
-      if (facts.review.pendingCriteria) return { status: PROCESS_COPY.criteria(facts.review.pendingCriteria) };
-      if (facts.review.openFindings) return { status: PROCESS_COPY.findings(facts.review.openFindings) };
-      return {};
-    }
-    if (id === "panel") return { status: facts.panel ? PROCESS_COPY.sheetsWaiting(facts.panel.submitted, facts.panel.assigned) : PROCESS_STATE_WORDS.waiting };
+    if (id === "review") return {};
+    if (id === "panel") return { status: facts.panel && facts.panel.assigned > 0 ? PROCESS_COPY.sheetsWaiting(facts.panel.submitted, facts.panel.assigned) : facts.panel === null ? PROCESS_COPY.noPanel : PROCESS_STATE_WORDS.waiting };
     return { status: PROCESS_COPY.recordDecision };
   }
 
@@ -134,19 +134,23 @@ export function buildProcessSteps(facts: ProcessFacts): ProcessStep[] {
   // The Panel step says how many sheets are in whether it is current or
   // still waiting behind review, so no screen shows a bare "Waiting" for it.
   const panelWaiting = facts.panel && facts.panel.assigned > 0
-    ? PROCESS_COPY.sheetsWaiting(facts.panel.submitted, facts.panel.assigned) : PROCESS_STATE_WORDS.waiting;
+    ? PROCESS_COPY.sheetsWaiting(facts.panel.submitted, facts.panel.assigned)
+    : facts.panel === null ? PROCESS_COPY.noPanel : PROCESS_STATE_WORDS.waiting;
 
+  // "All sheets in" is only true when every assigned sheet is; a recorded
+  // result can come first, and then it says so instead.
+  const allIn = Boolean(facts.panel && facts.panel.assigned > 0 && facts.panel.submitted >= facts.panel.assigned);
   const panelBrief = facts.panel === null ? PROCESS_COPY.noPanelBrief
     : facts.panel && facts.panel.assigned > 0
-      ? done.panel ? PROCESS_COPY.allSheetsBrief : PROCESS_COPY.sheetsBrief(facts.panel.submitted, facts.panel.assigned)
+      ? allIn ? PROCESS_COPY.allSheetsBrief : done.panel ? PROCESS_COPY.resultRecorded : PROCESS_COPY.sheetsBrief(facts.panel.submitted, facts.panel.assigned)
       : undefined;
 
   return PROCESS_STEP_ORDER.map((id) => {
     const base = { id, label: PROCESS_STEP_LABELS[id], href: hrefs[id], ...(id === "panel" && panelBrief ? { brief: panelBrief } : {}) };
-    if (!applies(id)) return { ...base, href: undefined, state: "not_needed" as const, status: id === "panel" ? PROCESS_COPY.noPanel : PROCESS_STATE_WORDS.not_needed };
     if (done[id]) {
       const status = id === "result" && facts.result.decision
-        ? DECISION_LABEL[facts.result.decision] : id === "panel" ? PROCESS_COPY.allSheetsIn : PROCESS_STATE_WORDS.done;
+        ? DECISION_LABEL[facts.result.decision] 
+        : id === "panel" ? (allIn ? PROCESS_COPY.allSheetsIn : PROCESS_COPY.resultRecorded) : PROCESS_STATE_WORDS.done;
       return { ...base, state: "done" as const, status };
     }
     if (id === currentId) return { ...base, state: "current" as const, ...currentLine(id) };

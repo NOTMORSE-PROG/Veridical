@@ -64,11 +64,22 @@ async function backendEventTypes(): Promise<string[]> {
 }
 
 describe("audit event origin", () => {
-  it("BUG-559: treats a confirmed finding as the instructor's own action", () => {
+  it("BUG-559: treats a confirmed finding as a recorded person's action, never an unknown origin", () => {
     const entry = { event_type: "flag_finding_confirmed", manuscript_id: null, check_run_id: 32, created_at: "2026-10-30T10:00:00Z" };
-    expect(auditEventOrigin("flag_finding_confirmed")).toBe("instructor");
+    expect(auditEventOrigin("flag_finding_confirmed")).toBe("shared");
     expect(recordedActor({ flag_id: 558, instructor_id: 1, note: null }, 1, entry)).toBe("You");
     expect(recordedActor({ flag_id: 558, instructor_id: 2, note: null }, 1, entry)).toBe("Instructor #2");
+  });
+
+  it("names a panel member or the chair from the entry's own role, not as an instructor", () => {
+    const entry = { event_type: "flag_overridden", manuscript_id: null, check_run_id: 32, created_at: "2026-12-09T10:00:00Z" };
+    const panelist = { flag_id: 5, instructor_id: 9, actor_id: 9, actor_role: "panelist", owner_instructor_id: 1 };
+    expect(recordedActor(panelist, 1, entry)).toBe("Panel member #9");
+    expect(recordedActor(panelist, 9, entry, new Map([[9, "Maria Cruz"]]))).toBe("Panel member Maria Cruz");
+    const decided = { event_type: "report_decided", manuscript_id: null, check_run_id: 32, created_at: "2026-12-09T10:00:00Z" };
+    expect(recordedActor({ instructor_id: 9, actor_id: 9, actor_role: "panel_chair" }, 1, decided)).toBe("Panel chair #9");
+    expect(recordedActor({ instructor_id: 1, actor_id: 1, actor_role: "instructor" }, 1, decided)).toBe("You");
+    expect(auditEventOrigin("panel_chair_changed")).toBe("instructor");
   });
 
   it("classifies every event the backend writes, or names why its origin is not provable", async () => {

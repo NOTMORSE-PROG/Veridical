@@ -27,7 +27,7 @@ import { instructorEventDetails, recordedActor } from "./instructorEventDetails"
 import { auditEventOrigin, type AuditEventOrigin } from "./eventOrigin";
 import { rememberRouteReturnFocus, useRouteFocus } from "../routing/useRouteFocus";
 import { readAuditReviewOrigin } from "../routing/auditReturn";
-import { auditOwnerCurrent, useAuditLogDetail, useAuditLogPage, useAuditOwner, type AuditOwner } from "./useAudit";
+import { auditOwnerCurrent, useAuditLogDetail, useAuditLogPage, useAuditOwner, usePanelNames, type AuditOwner } from "./useAudit";
 import { Button } from "../ui/Button";
 import { CHECK_KIND_SHORT_LABEL } from "../domain/checkKind";
 import { CriterionContext } from "./CriterionContext";
@@ -40,11 +40,15 @@ const FILTERS: ReadonlyArray<{ label: string; value?: string; eventType?: string
   { label: "All" },
   { label: "AI calls", eventTypePrefix: "llm_" },
   { label: "Routing", eventType: "criterion_routing" },
-  { label: "Judgments on pending criteria", value: "Escalations", eventType: "escalation_resolved" },
+  { label: "Panel actions", eventTypePrefix: "panel_" },
+  { label: "Results", value: "Results", eventTypePrefix: "report_" },
+  { label: "Finding actions", eventTypePrefix: "flag_" },
+  { label: "Earlier judgments", value: "Escalations", eventType: "escalation_resolved" },
   { label: "Judgments on assessed criteria", eventType: "judgment_recorded" },
   { label: "Judgment revisions", eventType: "judgment_revised" },
-  { label: "Overrides", eventTypePrefix: "flag_" },
 ];
+
+const ACTOR_ROLE_WORD: Record<string, string> = { instructor: "instructor", panelist: "panel member", panel_chair: "panel chair" };
 
 const EVENT_LABELS: Record<string, string> = {
   llm_call: "AI call",
@@ -63,8 +67,8 @@ const EVENT_LABELS: Record<string, string> = {
   rubric_issue_acknowledged: "Rubric wording kept",
   rubric_issues_annotated: "Rubric items recorded",
   llm_model_exhausted: "Model limit reached",
-  report_decided: "Decision recorded",
-  report_reopened: "Decision reopened",
+  report_decided: "Result recorded",
+  report_reopened: "Result reopened",
   manuscript_purged: "Stored file deleted",
   check_run_cancel_requested: "Check cancellation requested",
   check_run_cancelled: "Check cancelled",
@@ -86,6 +90,7 @@ const EVENT_LABELS: Record<string, string> = {
   panelist_reactivated: "Panel member switched on",
   panel_assignment_changed: "Group panel changed",
   panel_sheet_reopened: "Score sheet reopened",
+  panel_chair_changed: "Panel chair changed",
   so_set_created: "Outcome set created",
   so_set_changed: "Outcome set changed",
   so_set_deleted: "Outcome set deleted",
@@ -104,19 +109,19 @@ const EVENT_EXPLANATIONS: Record<string, string> = {
   judgment_revised: "An instructor revised a previously recorded criterion judgment. The earlier judgment remains in the review history.",
   judgment_recorded: "An instructor recorded their first judgment on a criterion that already had an automated assessment. The original assessment is kept in the review history.",
   manuscript_group_selected: "An instructor explicitly selected a saved group for this manuscript. The saved group record was retained.",
-  flag_overridden: "An instructor changed how a system finding should affect the readiness review.",
-  flag_annotated: "An instructor added context to a system finding.",
-  flag_finding_confirmed: "An instructor confirmed a possible issue found by VERIDICAL and marked it as reviewed. Later entries may change this.",
+  flag_overridden: "A panel member, or an instructor before the panel took over, changed how a system finding should affect the readiness review.",
+  flag_annotated: "A panel member, or an instructor before the panel took over, added context to a system finding.",
+  flag_finding_confirmed: "A panel member, or an instructor before the panel took over, confirmed a possible issue found by VERIDICAL and marked it as reviewed. Later entries may change this.",
   rubric_parse_attempt: "VERIDICAL recorded an attempt to prepare review criteria from the uploaded rubric.",
   rubric_issue_acknowledged: "An instructor kept a level description as written after VERIDICAL could not trace it to the uploaded rubric, and gave a reason.",
   rubric_issues_annotated: "Items to check were recorded on a stored rubric version after its level descriptions were compared with the uploaded rubric. Its criteria were not changed.",
   llm_model_exhausted: "A review attempt reached a recorded model or service limit. Check later entries and the report for what happened next.",
-  report_decided: "An instructor recorded the final outcome for this readiness review.",
-  report_reopened: "An instructor reopened a previously recorded outcome for further review.",
+  report_decided: "The final outcome for this readiness review was recorded by the group's panel chair, or by an instructor before the panel took over. Open the entry to see who.",
+  report_reopened: "A previously recorded outcome was reopened for further review, by the panel chair or an instructor. Open the entry to see who.",
   manuscript_purged: "An instructor deleted the uploaded file and its extracted text. The manuscript cannot be used as a source in future originality checks. Saved reports, decisions, comparison evidence and history are kept.",
   check_run_cancel_requested: "An instructor requested that an active manuscript check stop at its next safe boundary.",
   check_run_cancelled: "VERIDICAL stopped the manuscript check and preserved its completed work and history.",
-  citation_source_confirmed: "An instructor confirmed the source associated with a citation-integrity finding.",
+  citation_source_confirmed: "A panel member, or an instructor before the panel took over, confirmed the source associated with a citation-integrity finding.",
   manuscript_ingestion_failure_dismissed: "An instructor removed a failed upload from the active Review Desk. Its record and history are kept.",
   library_entry_added: "A manuscript became a Library record, so originality checks now compare against it.",
   library_entry_needs_decision: "An uploaded file closely matched a recorded Library item and was held for an instructor decision instead of being added.",
@@ -132,6 +137,7 @@ const EVENT_EXPLANATIONS: Record<string, string> = {
   panelist_reactivated: "You switched a panel member's account back on.",
   panel_assignment_changed: "You changed who sits on a group's panel.",
   panel_sheet_reopened: "You reopened a panel member's submitted score sheet.",
+  panel_chair_changed: "You named, changed or cleared the chair who records a group's result.",
   so_set_created: "You created a Student Outcome set.",
   so_set_changed: "You changed a Student Outcome set.",
   so_set_deleted: "You deleted a Student Outcome set.",
@@ -344,7 +350,7 @@ function ActorIcon({ origin }: { origin: AuditEventOrigin }) {
     strokeLinejoin: "round" as const,
     className: "signal-text-help signal-no-shrink",
   };
-  return origin === "instructor" ? (
+  return origin === "instructor" || origin === "shared" ? (
     <svg {...common}>
       <circle cx="12" cy="8" r="3.2" />
       <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
@@ -363,9 +369,9 @@ function EventContent({ row }: { row: AuditLogSummary }) {
   return (
     <>
       <ActorIcon origin={origin} />{" "}
-      <span className="signal-visually-hidden">{origin === "instructor" ? "Instructor action: " : origin === "automated" ? "Automated: " : "Recorded activity: "}</span>
+      <span className="signal-visually-hidden">{origin === "instructor" ? "Instructor action: " : origin === "shared" ? "Instructor or panel action: " : origin === "automated" ? "Automated: " : "Recorded activity: "}</span>
       <b>{eventLabel(row)}</b>
-      {origin === "unknown" && <span className="signal-text-help"> · Origin unavailable</span>}
+      {row.actor_name && <span className="signal-text-help"> · by {row.actor_name}{row.actor_role ? ` (${ACTOR_ROLE_WORD[row.actor_role] ?? row.actor_role})` : ""}</span>}
       <ExecutionModeTag mode={row.llm_execution_mode} />
       {summary && <span className="signal-text-help"> · {summary}</span>}
       {(row.manuscript_group_label ?? row.subject_label) && (
@@ -385,7 +391,9 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
   const data = auditOwnerCurrent(client, owner) && query.data?.id === id
     && (!query.isError || recoverableReadError(query.error)) ? query.data : undefined;
   const payloadPreview = data ? JSON.stringify(data.payload, null, 2) : "";
-  const details = data ? instructorEventDetails(data.event_type, data.payload, data) : undefined;
+  const payloadRole = (data?.payload as { actor_role?: unknown } | null | undefined)?.actor_role;
+  const panelNames = usePanelNames(data?.event_type === "panel_chair_changed" || payloadRole === "panelist" || payloadRole === "panel_chair");
+  const details = data ? instructorEventDetails(data.event_type, data.payload, data, panelNames) : undefined;
   function close() { if (isCurrent()) onClose(); }
   return (
     <Dialog title={`History entry #${id}`} initialFocus="title" onClose={close} fallbackFocusRef={fallbackFocusRef} size="lg">
@@ -428,7 +436,7 @@ function AuditDetailModal({ id, owner, onClose, fallbackFocusRef }: {
             {!details && <div><dt>Event</dt><dd>{eventLabel(data)}</dd></div>}
             <div><dt>Stored time</dt><dd>{formatEventTime(data.created_at)}</dd></div>
             {data.check_run_id !== null && <div><dt>Check run</dt><dd>{data.check_run_id}</dd></div>}
-            {auditEventOrigin(data.event_type) === "instructor" && <div><dt>Performed by</dt><dd>{recordedActor(data.payload, owner.instructorId, data)}</dd></div>}
+            {(auditEventOrigin(data.event_type) === "instructor" || auditEventOrigin(data.event_type) === "shared") && <div><dt>Performed by</dt><dd>{recordedActor(data.payload, owner.instructorId, data, panelNames)}</dd></div>}
             {auditEventOrigin(data.event_type) === "unknown" && <div><dt>Action origin</dt><dd>Not established by this entry.</dd></div>}
             {data.manuscript_group_label && <div className="signal-audit-entry-fact--primary"><dt>Group</dt><dd>{data.manuscript_group_label}</dd></div>}
             {!data.manuscript_group_label && data.subject_label && <div className="signal-audit-entry-fact--primary"><dt>About</dt><dd>{data.subject_label}</dd></div>}

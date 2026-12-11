@@ -175,11 +175,11 @@ describe("score sheet screen (V-109, 4.14)", () => {
         rating_basis_label: "Suggested points from automatic grades, not yet confirmed by the instructor",
       }] } },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "The instructor's report for this manuscript (read only)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "The system's reading of this manuscript (read only)" }));
     const report = (await screen.findByRole("heading", { name: "Capstone Manuscript Format", level: 4 })).closest("section") as HTMLElement;
-    expect(within(report).getByText("Instructor's report, not yet confirmed")).toBeInTheDocument();
-    expect(within(report).getByText("Report: 7 of 8 points, not yet confirmed")).toBeInTheDocument();
-    expect(report).not.toHaveTextContent(/Report: 7 of 8 points, (above|below|at) the pass mark/);
+    expect(within(report).getByText("System's suggestion")).toBeInTheDocument();
+    expect(within(report).getByText("System: 7 of 8 points, not yet confirmed")).toBeInTheDocument();
+    expect(report).not.toHaveTextContent(/System: 7 of 8 points, (above|below|at) the pass mark/);
     // The sheet's own points still say where they sit.
     expect(within(report).getByText("You: 3 of 4 points, at the pass mark")).toBeInTheDocument();
   });
@@ -189,7 +189,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
       "/panel/check-runs/5/sheet": sheet([entry(1, { confirmed: true })], { status: "submitted", editable: false, submitted_at: "2026-11-28T08:00:00Z" }),
       "/panel/check-runs/5/report": { ...REPORT, withheld_until_submitted: false, report: { ...REPORT.report, rubric_sections: [{ ...REPORT.report.rubric_sections[0], achieved_points: 7, max_points: 8 }] } },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "The instructor's report for this manuscript (read only)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "The system's reading of this manuscript (read only)" }));
     const report = (await screen.findByRole("heading", { name: "Capstone Manuscript Format", level: 4 })).closest("section") as HTMLElement;
     // Whose numbers are whose, each against the pass mark, in words beside the bar.
     expect(within(report).getByText("Instructor's report")).toBeInTheDocument();
@@ -230,7 +230,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     const used = sheet([entry(1), { ...unsure, level_name: "Developing", points: 2, confirmed: true }, PRESENTATION], { revision: 4 });
     const requests = renderSheet({ "/panel/check-runs/5/sheet": sheet([entry(1), unsure, PRESENTATION]), "PUT /panel/check-runs/5/sheet/entries/2": used });
     // The surface is one short line, and the disclosure does not say it again.
-    expect(await screen.findByText("Not filled in: the manuscript has text aimed at automatic graders, which may have affected this suggestion.")).toBeVisible();
+    expect(await screen.findByText("Not filled in: the manuscript has text that tries to steer automatic graders, so the system suggested no level here. You choose the level.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Why this suggestion: Criterion text 2" }));
     expect(screen.getAllByText(/automatic graders|automated grader/)).toHaveLength(1);
     expect(screen.getByText("Suggestion, for reference")).toBeInTheDocument();
@@ -307,7 +307,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     fireEvent.blur(toggle, { relatedTarget: item });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     // Shift+Tab back up the sheet: focus leaves the bar, so the list closes.
-    const report = screen.getByRole("button", { name: "The instructor's report for this manuscript (read only)" });
+    const report = screen.getByRole("button", { name: "The system's reading of this manuscript (read only)" });
     fireEvent.blur(toggle, { relatedTarget: report });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     // A click anywhere outside the bar closes it too.
@@ -443,9 +443,9 @@ describe("score sheet screen (V-109, 4.14)", () => {
     expect(await screen.findByText(/^Submitted /)).toBeInTheDocument();
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
     expect(document.querySelector(".signal-sheet-row__readonly")).toHaveTextContent("Your level: Proficient, 3 of 4 points");
-    expect(screen.getByRole("link", { name: "Back to my score sheets" })).toHaveAttribute("href", "/my-sheets");
-    fireEvent.click(screen.getByRole("button", { name: "The instructor's report for this manuscript (read only)" }));
-    expect(await screen.findByText("Recorded grades are hidden until you submit your sheet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to my manuscripts" })).toHaveAttribute("href", "/my-sheets");
+    fireEvent.click(screen.getByRole("button", { name: "The system's reading of this manuscript (read only)" }));
+    expect(await screen.findByText("The system's grades are hidden until you submit your sheet")).toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
   });
 
@@ -490,6 +490,6 @@ describe("score sheet screen (V-109, 4.14)", () => {
   it("says when the sheet is not the panelist's to open", async () => {
     renderSheet({ "/panel/check-runs/5/sheet": apiError(404, "not_found", "This check could not be found, or it is not assigned to your panel.") });
     expect(await screen.findByText(/This score sheet is not part of your access/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to my score sheets" })).toHaveAttribute("href", "/my-sheets");
+    expect(screen.getByRole("link", { name: "Go to my manuscripts" })).toHaveAttribute("href", "/my-sheets");
   });
 });

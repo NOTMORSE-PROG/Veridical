@@ -98,13 +98,13 @@ describe("DashboardPage", () => {
         escalations_awaiting_review: count }],
     }));
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=complete" });
-    const action = await screen.findByRole("link", { name: "Open recorded review. Opens the manuscript and recorded analysis. Reopen the decision before making changes." });
+    const action = await screen.findByRole("link", { name: "Open recorded result. Opens the manuscript and the result the panel chair recorded." });
     const destination = new URL(action.getAttribute("href")!, "http://localhost");
     expect(destination.pathname).toBe("/report/7/document");
     expect(destination.searchParams.get("desk_return")).toBe("/dashboard?queue=complete");
     expect(destination.searchParams.get("desk_focus")).toBe("review-desk-primary-1");
     expect(destination.searchParams.has("view")).toBe(false);
-    expect(screen.getByText(new RegExp(count === 1 ? "criterion was unresolved when" : "criteria were unresolved when"))).toBeVisible();
+    expect(screen.getAllByText(/Result recorded:/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/criterion tasks? needs? you/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Review .* unresolved/ })).not.toBeInTheDocument();
   });
@@ -128,17 +128,17 @@ describe("DashboardPage", () => {
     renderWithProviders(<DashboardPage />, { route: `/dashboard?queue=complete&page=${start}&program=BSIT&sort=oldest&q=applied` });
     const trigger = await screen.findByRole("button", { name: button });
     trigger.focus(); fireEvent.click(trigger);
-    const heading = screen.getByRole("heading", { name: "Complete", level: 2 });
+    const heading = screen.getByRole("heading", { name: "Result recorded", level: 2 });
     expect(heading).toHaveFocus();
     await waitFor(() => expect(requestFocus).toBe(heading));
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent(`Loading page ${target} in Complete.`);
+    expect(status).toHaveTextContent(`Loading page ${target} in Result recorded.`);
     expect(status).toHaveAttribute("aria-busy", "true");
     expect(status).not.toHaveTextContent("21 matching manuscripts");
     const search = screen.getByRole("searchbox");
     search.focus();
     await act(async () => finish(new Response(JSON.stringify({ ...MANUSCRIPTS_PAGE, total: 21, page: target }), { status: 200 })));
-    await waitFor(() => expect(status).toHaveTextContent(`Complete: Page ${target} of 2. 21 matching manuscripts.`));
+    await waitFor(() => expect(status).toHaveTextContent(`Result recorded: Page ${target} of 2. 21 matching manuscripts.`));
     expect(status).toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("button", { name: disabled })).toBeDisabled();
     expect(search).toHaveFocus();
@@ -155,7 +155,7 @@ describe("DashboardPage", () => {
     const next = await screen.findByRole("button", { name: "Next" });
     const search = screen.getByRole("searchbox");
     (intent === "outside" ? search : next).focus();
-    const focus = vi.spyOn(screen.getByRole("heading", { name: "Complete", level: 2 }), "focus");
+    const focus = vi.spyOn(screen.getByRole("heading", { name: "Result recorded", level: 2 }), "focus");
     fireEvent.click(next);
     await screen.findByText("Page 2 of 2");
     expect(focus).not.toHaveBeenCalled();
@@ -187,15 +187,15 @@ describe("DashboardPage", () => {
     if (!empty) expect(screen.getByText("G-11")).toBeVisible();
     const retry = screen.getByRole("button", { name: "Try again" });
     retry.focus(); fireEvent.click(retry);
-    expect(screen.getByRole("heading", { name: "Complete", level: 2 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Result recorded", level: 2 })).toHaveFocus();
     const status = screen.getByRole("status");
-    await waitFor(() => expect(status).toHaveTextContent("Loading page 1 in Complete."));
+    await waitFor(() => expect(status).toHaveTextContent("Loading page 1 in Result recorded."));
     expect(status).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "This queue is clear" })).not.toBeInTheDocument();
     if (!empty) expect(screen.getByText("G-11")).toBeVisible();
     await act(async () => finish(fail()));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load page 1 in Complete");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load page 1 in Result recorded");
     expect(status).toBeEmptyDOMElement();
     expect(status).toHaveAttribute("aria-busy", "false");
     expect(screen.queryByRole("heading", { name: "This queue is clear" })).not.toBeInTheDocument();
@@ -222,12 +222,12 @@ describe("DashboardPage", () => {
     next.focus(); fireEvent.click(next);
     await waitFor(() => expect(commitNavigation).toBeTypeOf("function"));
     expect(router.state.location.search).not.toContain("page=2");
-    expect(screen.getByRole("heading", { name: "Complete", level: 2 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Result recorded", level: 2 })).toHaveFocus();
     await act(async () => commitNavigation(null));
     await waitFor(() => expect(finish).toBeTypeOf("function"));
-    expect(screen.getByRole("status")).toHaveTextContent("Loading page 2 in Complete.");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading page 2 in Result recorded.");
     await act(async () => finish(new Response(JSON.stringify({ ...MANUSCRIPTS_PAGE, total: 21, page: 2 }), { status: 200 })));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Complete: Page 2 of 2. 21 manuscripts."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Result recorded: Page 2 of 2. 21 manuscripts."));
   });
 
   it("BUG-436: paused cached retry stays busy until connectivity and request settlement", async () => {
@@ -244,15 +244,15 @@ describe("DashboardPage", () => {
     onlineManager.setOnline(false); hold = true;
     retry.focus(); fireEvent.click(retry);
     const status = screen.getByRole("status");
-    await waitFor(() => expect(status).toHaveTextContent("Loading page 1 in Complete."));
+    await waitFor(() => expect(status).toHaveTextContent("Loading page 1 in Result recorded."));
     expect(status).toHaveAttribute("aria-busy", "true");
     expect(finish).toBeUndefined();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => onlineManager.setOnline(true));
     await waitFor(() => expect(finish).toBeTypeOf("function"));
-    expect(status).toHaveTextContent("Loading page 1 in Complete.");
+    expect(status).toHaveTextContent("Loading page 1 in Result recorded.");
     await act(async () => finish(new Response(JSON.stringify(MANUSCRIPTS_PAGE), { status: 200 })));
-    await waitFor(() => expect(status).toHaveTextContent("Complete: Page 1 of 1. 1 manuscript."));
+    await waitFor(() => expect(status).toHaveTextContent("Result recorded: Page 1 of 1. 1 manuscript."));
     expect(status).toHaveAttribute("aria-busy", "false");
   });
 
@@ -271,11 +271,11 @@ describe("DashboardPage", () => {
     render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
     fireEvent.click(await screen.findByRole("button", { name: "Next" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true"));
-    expect(screen.getByRole("status")).toHaveTextContent("Loading page 2 in Complete.");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading page 2 in Result recorded.");
     await act(async () => { await router.navigate(-1); });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Complete: Page 1 of 2. 21 manuscripts."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Result recorded: Page 1 of 2. 21 manuscripts."));
     await act(async () => { await router.navigate(1); });
-    expect(screen.getByRole("status")).toHaveTextContent("Complete: Page 2 of 2. 21 manuscripts.");
+    expect(screen.getByRole("status")).toHaveTextContent("Result recorded: Page 2 of 2. 21 manuscripts.");
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "false");
     await act(async () => finish(new Response(JSON.stringify(cachedPage), { status: 200 })));
   });
@@ -304,10 +304,10 @@ describe("DashboardPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() => expect(requests).toHaveLength(3));
     await act(async () => requests[0].finish(new Response(JSON.stringify({ ...MANUSCRIPTS_PAGE, total: 9 }), { status: 200 })));
-    expect(screen.getByRole("status")).toHaveTextContent("Loading page 1 in Complete.");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading page 1 in Result recorded.");
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
     await act(async () => requests[2].finish(new Response(JSON.stringify(MANUSCRIPTS_PAGE), { status: 200 })));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Complete: Page 1 of 1. 1 manuscript."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Result recorded: Page 1 of 1. 1 manuscript."));
   });
 
   it("BUG-436: an unmarked cached refresh keeps cards, count and external focus without a page-loading announcement", async () => {
@@ -327,7 +327,7 @@ describe("DashboardPage", () => {
     const refresh = screen.getByRole("button", { name: "Refresh test queue" });
     refresh.focus(); fireEvent.click(refresh);
     await waitFor(() => expect(finish).toBeTypeOf("function"));
-    expect(screen.getByRole("status")).toHaveTextContent("Complete: Page 1 of 1. 1 manuscript.");
+    expect(screen.getByRole("status")).toHaveTextContent("Result recorded: Page 1 of 1. 1 manuscript.");
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "false");
     expect(screen.getByText("G-11")).toBeVisible();
     expect(refresh).toHaveFocus();
@@ -335,74 +335,74 @@ describe("DashboardPage", () => {
     expect(refresh).toHaveFocus();
   });
 
-  it("BUG-430: Complete uses the current queue count, list total across pages, then its inactive count again", async () => {
+  it("BUG-430: Result recorded uses the current queue count, list total across pages, then its inactive count again", async () => {
     stubCompleteDesk(undefined, (url) => url.searchParams.get("status") === "decided"
       ? { ...MANUSCRIPTS_PAGE, page: Number(url.searchParams.get("page")), total: 27, items: [{ ...MANUSCRIPTS_PAGE.items[0], latest_decision: "approved" }] }
       : MANUSCRIPTS_PAGE);
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=checking" });
-    const complete = await screen.findByRole("button", { name: /Complete27 manuscripts/ });
+    const complete = await screen.findByRole("button", { name: /Result recorded27 manuscripts/ });
     // What each queue holds is one click away, not printed on every tab.
     expect(complete).not.toHaveTextContent("Latest check finished");
     fireEvent.click(screen.getByRole("button", { name: "What each queue holds" }));
-    expect(screen.getByText("Latest check finished. Instructor decision recorded.")).toBeVisible();
+    expect(screen.getByText("Latest check finished and the panel chair recorded a result.")).toBeVisible();
     fireEvent.click(complete);
     expect(await screen.findByText("Page 1 of 2")).toBeVisible();
-    expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Complete: Page 1 of 2. 27 manuscripts.");
+    expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Result recorded: Page 1 of 2. 27 manuscripts.");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Page 2 of 2")).toBeVisible();
-    expect(screen.getByRole("button", { name: /Complete27 manuscripts/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Result recorded27 manuscripts/ })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: /In progress/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Complete27 manuscripts/ })).toHaveAttribute("aria-pressed", "false"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Result recorded27 manuscripts/ })).toHaveAttribute("aria-pressed", "false"));
   });
 
-  it.each([0, 1])("BUG-430: selected Complete reports filtered total %s with atomic queue context", async (count) => {
+  it.each([0, 1])("BUG-430: selected Result recorded reports filtered total %s with atomic queue context", async (count) => {
     stubCompleteDesk(undefined, () => ({ ...MANUSCRIPTS_PAGE, total: count, items: count ? MANUSCRIPTS_PAGE.items : [] }));
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=complete&q=applied" });
     const expected = `${count} matching manuscript${count === 1 ? "" : "s"}`;
-    expect(await screen.findByRole("button", { name: new RegExp(`Complete${expected}`) })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("button", { name: new RegExp(`Result recorded${expected}`) })).toHaveAttribute("aria-pressed", "true");
     const notice = document.querySelector(".signal-desk__heading p[aria-live]");
-    expect(notice).toHaveTextContent(`Complete: Page 1 of 1. ${expected}.`);
+    expect(notice).toHaveTextContent(`Result recorded: Page 1 of 1. ${expected}.`);
     expect(notice).toHaveAttribute("aria-atomic", "true");
   });
 
   it("BUG-430: program Not set is applied filtering; an unsubmitted draft is not", async () => {
     stubCompleteDesk(undefined, () => ({ ...MANUSCRIPTS_PAGE, total: 1 }));
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=complete&program=__unset__" });
-    await screen.findByRole("button", { name: /Complete1 matching manuscript/ });
+    await screen.findByRole("button", { name: /Result recorded1 matching manuscript/ });
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    await screen.findByRole("button", { name: /Complete1 manuscript/ });
+    await screen.findByRole("button", { name: /Result recorded1 manuscript/ });
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "unsubmitted draft" } });
-    expect(screen.getByRole("button", { name: /Complete1 manuscript/ })).toBeInTheDocument();
-    expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Complete: Page 1 of 1. 1 manuscript.");
+    expect(screen.getByRole("button", { name: /Result recorded1 manuscript/ })).toBeInTheDocument();
+    expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Result recorded: Page 1 of 1. 1 manuscript.");
   });
 
   it("BUG-430: changing queue with an equal count changes the announcement context without moving focus", async () => {
     stubCompleteDesk({ ...STATS, complete_queue_count: 1 });
     renderWithProviders(<DashboardPage />);
-    await screen.findByRole("button", { name: /Complete1 manuscript/ });
-    expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Needs you: Page 1 of 1. 1 manuscript.");
-    const complete = screen.getByRole("button", { name: /Complete1 manuscript/ });
+    await screen.findByRole("button", { name: /Result recorded1 manuscript/ });
+    expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Needs attention: Page 1 of 1. 1 manuscript.");
+    const complete = screen.getByRole("button", { name: /Result recorded1 manuscript/ });
     complete.focus(); fireEvent.click(complete);
-    await waitFor(() => expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Complete: Page 1 of 1. 1 manuscript."));
+    await waitFor(() => expect(document.querySelector(".signal-desk__heading p[aria-live]")).toHaveTextContent("Result recorded: Page 1 of 1. 1 manuscript."));
     expect(complete).toHaveFocus();
   });
 
-  it.each(["missing", "failed"])("BUG-430: omits an inactive Complete number when stats are %s", async (state) => {
+  it.each(["missing", "failed"])("BUG-430: omits an inactive Result recorded number when stats are %s", async (state) => {
     stubCompleteDesk(state === "missing" ? STATS : new Response(JSON.stringify({ error: { code: "api_down", message: "Controlled stats failure" } }), { status: 503 }));
     renderWithProviders(<DashboardPage />);
-    const complete = await screen.findByRole("button", { name: /Complete/ });
-    await screen.findByRole("heading", { name: "Needs you" });
+    const complete = await screen.findByRole("button", { name: /Result recorded/ });
+    await screen.findByRole("heading", { name: "Needs attention" });
     expect(complete).not.toHaveTextContent(/\d|manuscripts/);
   });
 
-  it.each(["pending", "error"])("BUG-430: selected Complete never falls back to global stats during list %s", async (state) => {
+  it.each(["pending", "error"])("BUG-430: selected Result recorded never falls back to global stats during list %s", async (state) => {
     const fetchMock = stubCompleteDesk(undefined, () => new Response(JSON.stringify({ error: { code: "api_down", message: "Controlled list failure" } }), { status: 503 }));
     if (state === "pending") {
       const fetchOriginal = fetchMock.getMockImplementation()!;
       fetchMock.mockImplementation((input, init) => new URL(input.toString(), "http://localhost").pathname === "/manuscripts" ? new Promise<Response>(() => {}) : fetchOriginal(input, init));
     }
     renderWithProviders(<DashboardPage />, { route: "/dashboard?queue=complete" });
-    const complete = await screen.findByRole("button", { name: /Complete/ });
+    const complete = await screen.findByRole("button", { name: /Result recorded/ });
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(input.toString(), "http://localhost").pathname === "/stats")).toBe(true));
     expect(complete).not.toHaveTextContent(/\d|manuscripts/);
   });
@@ -419,9 +419,9 @@ describe("DashboardPage", () => {
       return <button onClick={() => { failing = true; void client.invalidateQueries({ queryKey: ["stats"] }); }}>Refresh test stats</button>;
     }
     renderWithProviders(<><Refresh /><DashboardPage /></>);
-    await screen.findByRole("button", { name: /Complete27 manuscripts/ });
+    await screen.findByRole("button", { name: /Result recorded27 manuscripts/ });
     fireEvent.click(screen.getByRole("button", { name: "Refresh test stats" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Complete/ })).not.toHaveTextContent(/\d|manuscripts/));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Result recorded/ })).not.toHaveTextContent(/\d|manuscripts/));
   });
 
   it("BUG-194: routes Needs you through the server's complete attention queue", () => {
@@ -759,19 +759,18 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("button", { name: "Start a check" })).toBeEnabled();
     expect((await screen.findAllByText("G-11")).length).toBeGreaterThan(0);
     expect(screen.getByText("Conditionally Ready")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Review 2 unresolved criteria. Opens the manuscript and analysis." })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open report. Opens the manuscript and the system's analysis." })).toHaveAttribute(
       "href",
-      "/report/7/document?view=decision&pane=review",
+      "/report/7/document",
     );
-    expect(screen.getByRole("button", { name: /Needs you1 manuscript/ })).toBeInTheDocument();
-    // The count is a chip: short words to look at, the full phrase to hear.
-    expect(screen.getByText("2 need you")).toBeVisible();
-    expect(screen.getByText("2 criterion tasks need you").closest(".signal-record__assessment")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Needs attention1 manuscript/ })).toBeInTheDocument();
+    // A finished check shows where it stands with its panel, not a count of criteria for the instructor.
+    expect(screen.queryByText(/need you/)).not.toBeInTheDocument();
     // BUG-211: reads STATS.ready_to_decide_count (1) directly -- the old
     // `manuscripts_checked - needs_review_count - decided_count` formula
     // would have shown "2 manuscripts" here instead (3 - 0 - 1).
     expect(
-      screen.getByRole("button", { name: /Ready to decide1 manuscript/ }),
+      screen.getByRole("button", { name: /With the panel1 manuscript/ }),
     ).toBeInTheDocument();
     // BUG-212: "In progress" isn't the active tab here, and used to show
     // no count at all -- now reads STATS.checking_count directly.
@@ -788,8 +787,8 @@ describe("DashboardPage", () => {
     }));
     renderWithProviders(<DashboardPage />);
     const record = (await screen.findByRole("heading", { name: "G-11" })).closest("li") as HTMLElement;
-    // Criteria still wait, so the position is known without the panel.
-    expect(within(record).getByText("Step 4 of 6: Review")).toBeVisible();
+    // The position depends on the panel, which is not known yet, so no step is drawn.
+    expect(within(record).queryByText(/^Step \d of 6/)).not.toBeInTheDocument();
     expect(within(within(record).getByRole("list", { name: "Rubric of the finished check" })).getByRole("listitem")).toHaveTextContent("TIP Rubric");
   });
 
@@ -888,7 +887,7 @@ describe("DashboardPage", () => {
     await screen.findAllByText("V069 Demo Group");
     expect(screen.getByText("Check complete")).toBeInTheDocument();
     expect(screen.queryByText("Preparing manuscript")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Review manuscript and decide. Opens the manuscript and analysis." })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open report. Opens the manuscript and the system's analysis." })).toHaveAttribute(
       "href",
       "/report/52/document",
     );
@@ -926,7 +925,7 @@ describe("DashboardPage", () => {
 
     await screen.findAllByText("Preparing Group");
     expect(screen.getByText("Preparing manuscript")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Review manuscript and decide/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open report/ })).not.toBeInTheDocument();
     expect(screen.getByText("No action yet. The file is still being prepared.")).toBeInTheDocument();
   });
 

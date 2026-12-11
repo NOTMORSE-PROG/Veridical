@@ -14,7 +14,7 @@ export const RUBRIC_PASS_COPY = {
   notStated: "Waiting for the panel",
   noRubric: "No active rubric yet. Confirm a rubric to see its pass mark here.",
   noChecks: "No checked manuscript applied one of your active rubrics yet.",
-  notStatedNote: "Waiting for the panel: some levels are still suggestions. Met or below is stated only on confirmed points.",
+  notStatedNote: "Waiting for the panel: no sheet is in yet. Met or below is stated only on the panel's points.",
   aboutCounts: "About these counts",
   openRubrics: "Open Rubrics",
   allRubrics: "All rubrics",
@@ -30,6 +30,11 @@ export interface RubricPassFigures {
   notes: string[];
 }
 
+/** Checks still waiting for the panel's sheets. Older answers carry only `not_stated`. */
+export function waitingForPanel(row: RubricPassCounts): number {
+  return row.waiting_for_panel ?? row.not_stated;
+}
+
 export function rubricPassLabel(row: RubricPassCounts): string {
   return `${row.title}, pass mark ${outOf100(row.pass_mark)}`;
 }
@@ -43,7 +48,7 @@ export function rubricPassFigures(rows: readonly RubricPassCounts[]): RubricPass
   const below = checked.filter((row) => row.not_met > 0).length;
   const scored = checked.filter((row) => row.checks > row.no_points_scale);
   const notes: string[] = [];
-  if (checked.some((row) => row.not_stated > 0)) notes.push(RUBRIC_PASS_COPY.notStatedNote);
+  if (checked.some((row) => waitingForPanel(row) > 0)) notes.push(RUBRIC_PASS_COPY.notStatedNote);
   for (const row of checked.filter((each) => each.no_points_scale > 0)) {
     notes.push(`${row.title}: ${row.no_points_scale} ${plural(row.no_points_scale, "check has", "checks have")} no points scale to compare.`);
   }
@@ -51,7 +56,7 @@ export function rubricPassFigures(rows: readonly RubricPassCounts[]): RubricPass
   const takeaway = scored.length === 0
     ? "None of these rubrics has a points scale to compare with a pass mark."
     : statedNone
-      ? "No result stated yet: points still wait for confirmation."
+      ? "No result stated yet: the panel's sheets are still to come."
       : `${below} of ${scored.length} ${plural(scored.length, "rubric has", "rubrics have")} a manuscript below its pass mark.`;
   return { shown, more: drawable.length > shown.length, takeaway, notes };
 }
