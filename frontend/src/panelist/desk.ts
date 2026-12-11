@@ -2,6 +2,8 @@ import { ApiError } from "../api/client";
 // Words and small rules the panelist desk shares (V-116). A state is always
 // an icon and a word, never a colour alone, and a finding is described as a
 // possible inconsistency, never as something a student did.
+import { passMarkText } from "../rubric/rubricFacts";
+import { points, pointsNeeded } from "../panel/panelWords";
 import type { Decision, PanelistFlagOut, PanelistNoteRules, PanelPassState } from "../api/types";
 import type { SignalIconName } from "../ui/icons";
 import type { StatusChipTone } from "../ui/StatusChip";
@@ -104,4 +106,12 @@ export function noteRule(
   return reasons.length > 0
     ? { required: true, reason: `Required because ${reasons.join(" and ")}.`, minLength: null }
     : { required: false, reason: null, minLength: null };
+}
+
+/** "Pass mark: 15 of 20 points": the pass mark in the rubric's own points,
+ * which is how the sheets are scored. The 0 to 100 form is the fallback for a
+ * rubric with no points. */
+export function passMarkInPoints(passMark: number, maxPoints: number | null | undefined): string {
+  if (!maxPoints || maxPoints <= 0) return passMarkText(passMark, maxPoints);
+  return `Pass mark: ${points(pointsNeeded(passMark, maxPoints))} of ${points(maxPoints)} points`;
 }

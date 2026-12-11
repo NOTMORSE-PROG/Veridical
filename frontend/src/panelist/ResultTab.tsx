@@ -11,7 +11,6 @@ import { INSTRUCTOR_NOTE_MAX_LENGTH, RESOLUTION_REASON_MIN_LENGTH } from "../con
 import { CHECK_KIND_SHORT_LABEL, humanize } from "../domain/checkKind";
 import { DECISION_LABEL, DECISION_TONE } from "../domain/decisionTone";
 import { formatDateTime } from "../domain/localDate";
-import { passMarkText } from "../rubric/rubricFacts";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -23,7 +22,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { entryFor, isIn, totalFor } from "../panel/comparisonView";
 import { points } from "../panel/panelWords";
 import { ratingOutOf100 } from "../panel/panelVisuals";
-import { PASS_STATE_LOOK, noteRule, writeRefusal } from "./desk";
+import { PASS_STATE_LOOK, noteRule, passMarkInPoints, writeRefusal } from "./desk";
 import { useChairComparison, useRecordResult, useReopenResult } from "./useDesk";
 
 const DECISION_CHOICES: readonly { decision: Decision; description: string }[] = [
@@ -54,8 +53,8 @@ function PanelPoints({ sections }: { sections: readonly ReportSection[] }) {
               <span className="signal-vis-person"><strong>{section.title}</strong></span>
               <PassMarkTrack size="sm" passMark={section.pass_mark} value={mean === null ? undefined : ratingOutOf100(mean, max)}
                 provisional={sheets < assigned}
-                text={mean === null ? `No sheet is in yet. ${passMarkText(section.pass_mark, max)}`
-                  : `Panel mean ${points(mean)} of ${points(max)} points, from ${sheets} of ${assigned} sheets${sheets < assigned ? " (partial until every sheet is in)" : ""}. ${passMarkText(section.pass_mark, max)}`} />
+                text={mean === null ? `No sheet is in yet. ${passMarkInPoints(section.pass_mark, max)}`
+                  : `Panel mean ${points(mean)} of ${points(max)} points, from ${sheets} of ${assigned} sheets${sheets < assigned ? " (partial until every sheet is in)" : ""}. ${passMarkInPoints(section.pass_mark, max)}`} />
               <StatusChip tone={state.tone} icon={state.icon}>{state.word}</StatusChip>
             </li>
           );
@@ -82,46 +81,40 @@ function SheetsSideBySide({ comparison }: { comparison: PanelistChairComparisonO
       {comparison.sections.map((section, index) => (
         <Disclosure key={section.rubric_id} defaultOpen={index === 0} summary={section.title}
           summaryLabel={`Sheets for ${section.title}`}>
-          <div className="signal-points-table__scroll" role="region" aria-label={`${section.title}, sheets side by side`} tabIndex={0}>
-            <table className="signal-points-table signal-panelist-sheets-table">
-              <caption className="signal-visually-hidden">{section.title}: each submitted level and its points, by panel member</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Criterion</th>
-                  {seats.map((seat) => (
-                    <th scope="col" key={seat.sheet_id ?? seat.display_name}>
-                      {seat.display_name}
-                      {seat.is_chair && <span className="signal-field-hint"> (chair)</span>}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {section.criteria.map((criterion) => (
-                  <tr key={criterion.criterion_id}>
-                    <th scope="row">{criterion.text}</th>
-                    {seats.map((seat) => {
-                      const entry = isIn(seat) ? entryFor(criterion, seat) : null;
-                      return (
-                        <td key={seat.sheet_id ?? seat.display_name}>
-                          {entry?.level_name ? `${entry.level_name}, ${points(entry.points ?? 0)} of ${points(criterion.max_points)}` : isIn(seat) ? "Not scored" : seatWord(seat)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row">Total</th>
+          {/* One block per criterion with each panelist's level beneath it: it
+              fits the column at any width and keeps every word whole. */}
+          <ol className="signal-panelist-sheets-list" aria-label={`${section.title}, sheets side by side`}>
+            {section.criteria.map((criterion) => (
+              <li key={criterion.criterion_id}>
+                <p className="signal-panelist-sheets-list__criterion">{criterion.text}</p>
+                <dl className="signal-panelist-sheets-list__levels">
                   {seats.map((seat) => {
-                    const total = isIn(seat) ? totalFor(section, seat) : null;
-                    return <td key={seat.sheet_id ?? seat.display_name}>{total ? `${points(total.total_points)} of ${points(total.max_points)}` : seatWord(seat)}</td>;
+                    const entry = isIn(seat) ? entryFor(criterion, seat) : null;
+                    return (
+                      <div key={seat.sheet_id ?? seat.display_name}>
+                        <dt>{seat.display_name}{seat.is_chair && <span className="signal-field-hint"> (chair)</span>}</dt>
+                        <dd>{entry?.level_name ? `${entry.level_name}, ${points(entry.points ?? 0)} of ${points(criterion.max_points)}` : isIn(seat) ? "Not scored" : seatWord(seat)}</dd>
+                      </div>
+                    );
                   })}
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                </dl>
+              </li>
+            ))}
+            <li className="signal-panelist-sheets-list__total">
+              <p className="signal-panelist-sheets-list__criterion">Total</p>
+              <dl className="signal-panelist-sheets-list__levels">
+                {seats.map((seat) => {
+                  const total = isIn(seat) ? totalFor(section, seat) : null;
+                  return (
+                    <div key={seat.sheet_id ?? seat.display_name}>
+                      <dt>{seat.display_name}{seat.is_chair && <span className="signal-field-hint"> (chair)</span>}</dt>
+                      <dd>{total ? `${points(total.total_points)} of ${points(total.max_points)}` : seatWord(seat)}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </li>
+          </ol>
         </Disclosure>
       ))}
       {missing.length > 0 && (
@@ -277,7 +270,7 @@ function DecisionForm({ enabled, revision, checkRunId, view, rules, whyId, onRec
   function ask() {
     if (!ready) return;
     if (needsReason && tooShort) {
-      setNoteError(`Explain why in at least ${minLength} characters. ${rule?.reason ?? ""}`.trim());
+      setNoteError(`Write at least ${minLength} characters before recording.`);
       document.getElementById(noteId)?.focus();
       return;
     }
@@ -313,16 +306,16 @@ function DecisionForm({ enabled, revision, checkRunId, view, rules, whyId, onRec
         ))}
       </fieldset>
       <label htmlFor={noteId}>{decision === null ? "Note" : needsReason ? `Note (required, at least ${minLength} characters)` : "Note (optional for this result)"}</label>
-      <textarea id={noteId} rows={3} maxLength={INSTRUCTOR_NOTE_MAX_LENGTH} value={note} disabled={!enabled}
-        aria-required={needsReason || undefined} aria-invalid={noteError ? true : undefined} aria-describedby={noteError ? errorId : undefined}
-        onChange={(event) => { setNote(event.target.value); setNoteError(null); }} />
-      {noteError && <p id={errorId} role="alert" className="signal-field-error">{noteError}</p>}
       <p className="signal-field-hint">
         {decision === null
           ? `A note is required when the result differs from the system's reading or from where the panel's points stand against the pass mark. Choose a result to see whether it is required.`
           : needsReason ? (rule?.reason ?? "A note is required for this result.")
             : "The note is shown in the report. It is not required for this result."}
       </p>
+      <textarea id={noteId} rows={3} maxLength={INSTRUCTOR_NOTE_MAX_LENGTH} value={note} disabled={!enabled}
+        aria-required={needsReason || undefined} aria-invalid={noteError ? true : undefined} aria-describedby={noteError ? errorId : undefined}
+        onChange={(event) => { setNote(event.target.value); setNoteError(null); }} />
+      {noteError && <p id={errorId} role="alert" className="signal-field-error">{noteError}</p>}
       {enabled && revision === null && <p className="signal-field-hint">Reload the page before recording. The current assessment could not be read.</p>}
       <div><Button variant="primary" disabled={!ready} onClick={ask}>Record result</Button></div>
       {confirming && decision !== null && (

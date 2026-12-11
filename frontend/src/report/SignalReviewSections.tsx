@@ -275,7 +275,7 @@ function SignalFindingCard({
           {!first.overridden && first.finding_confirmed && <span className="signal-resolution-state">Confirmed</span>}
           {first.confirmed_citation_source && <span className="signal-resolution-state">Source confirmed</span>}
         </div>
-        <h3 id={headingId} tabIndex={-1}>{problemLabel(first.problem_kind) ?? first.criterion_text ?? "Possible inconsistency"}</h3>
+        <h3 id={headingId} tabIndex={-1}>{first.title ?? problemLabel(first.problem_kind) ?? first.criterion_text ?? "Possible inconsistency"}</h3>
         {readinessExclusionLine(first) && <p className="signal-field-hint">{readinessExclusionLine(first)}</p>}
       {flags.some((flag) => flag.citation_metadata_review_warning) && <p className="signal-field-hint"><strong>{CITATION_HISTORY_TITLE}</strong></p>}
         {/* BUG-170: a whole-document/chapter/resubmission reuse flag's
@@ -320,7 +320,7 @@ function SignalFindingCard({
         )}
         {confirmedCount > 0 && <span className="signal-resolution-state">{confirmedCount} source-confirmed location{confirmedCount === 1 ? "" : "s"}</span>}
       </div>
-      <h3 id={headingId} tabIndex={-1}>{problemLabel(first.problem_kind) ?? first.criterion_text ?? "Possible inconsistency"}</h3>
+      <h3 id={headingId} tabIndex={-1}>{first.title ?? problemLabel(first.problem_kind) ?? first.criterion_text ?? "Possible inconsistency"}</h3>
       {readinessExclusionLine(first) && <p className="signal-field-hint">{readinessExclusionLine(first)}</p>}
       {flags.some((flag) => flag.citation_metadata_review_warning) && <p className="signal-field-hint"><strong>{CITATION_HISTORY_TITLE}</strong></p>}
       {first.check_kind === "originality_reuse" && first.matched_ref != null && (

@@ -97,7 +97,7 @@ describe("AuditLogPage", () => {
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("Instructor #5")).toBeVisible();
     expect(screen.queryByText("Automated:")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Instructor action:").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("By the instructor:").length).toBeGreaterThan(0);
     expect(within(dialog).getByText("The recorded revision clarifies the missing architecture evidence.")).toBeVisible();
     expect(within(dialog).getByText("The design evidence is missing.")).toBeVisible();
     expect(within(dialog).getByText("Technical record for reproducibility").parentElement).not.toHaveAttribute("open");
@@ -117,7 +117,7 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { route: "/audit?detail=399" });
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("Instructor #5")).toBeVisible();
-    expect(screen.getAllByText("Instructor action:").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("By the instructor:").length).toBeGreaterThan(0);
     expect(within(dialog).getByText("Original automated assessment")).toBeVisible();
     expect(within(dialog).getByText("Meets criterion")).toBeVisible();
     expect(within(dialog).getByText("Does not meet")).toBeVisible();
@@ -193,7 +193,7 @@ describe("AuditLogPage", () => {
     expect(await within(dialog).findByText("You")).toBeVisible();
     expect(within(dialog).queryByText("Not established by this entry.")).not.toBeInTheDocument();
     expect(screen.getAllByText("Finding confirmed").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Instructor or panel action:", { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("By the instructor or a panel member:", { exact: false }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Origin unavailable/)).not.toBeInTheDocument();
     expect(screen.queryByText("Flag finding confirmed")).not.toBeInTheDocument();
   });
@@ -414,8 +414,8 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": mixed }));
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     await screen.findAllByText("AI call");
-    expect(screen.getAllByText("Automated:", { exact: false }).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Instructor action:", { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("By the system:", { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("By the instructor:", { exact: false }).length).toBeGreaterThan(0);
   });
 
   it("BUG-188: does not invent a vote count from an agreement field with unknown provenance", async () => {
@@ -528,16 +528,16 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<AuditLogPage />, { route: "/audit?check_run_id=7&filter=Escalations", path: "/audit" });
     await screen.findAllByText("Criterion judgment recorded");
-    expect(screen.getByRole("button", { name: "Older history: criterion judgments" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Criterion judgments" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
     expect(new URL(String(fetchMock.mock.calls[0][0]), "http://localhost").searchParams.get("event_type")).toBe("escalation_resolved");
     fireEvent.click(screen.getByRole("button", { name: "All" }));
-    fireEvent.click(screen.getByRole("button", { name: "Older history: criterion judgments" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Older history: criterion judgments" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Criterion judgments" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Criterion judgments" })).toHaveAttribute("aria-pressed", "true"));
     expect(screen.queryByRole("button", { name: "Escalations" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Older history: assessed criteria" }));
+    fireEvent.click(screen.getByRole("button", { name: "Assessed criteria" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(call => new URL(String(call[0]), "http://localhost").searchParams.get("event_type") === "judgment_recorded")).toBe(true));
-    expect(screen.getByRole("button", { name: "Older history: assessed criteria" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Assessed criteria" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("BUG-463: the revision filter queries exact revisions, resets page and closes the previous detail", async () => {
@@ -545,9 +545,9 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<AuditLogPage />, { route: "/audit?check_run_id=7&filter=Escalations&page=2&detail=42", path: "/audit" });
     await screen.findByRole("dialog");
-    fireEvent.click(screen.getByRole("button", { name: "Older history: judgment revisions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Judgment revisions" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Older history: judgment revisions" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Judgment revisions" })).toHaveAttribute("aria-pressed", "true");
     const request = fetchMock.mock.calls.map(call => new URL(String(call[0]), "http://localhost"))
       .find(url => url.searchParams.get("event_type") === "judgment_revised");
     expect(request?.searchParams.get("check_run_id")).toBe("7");

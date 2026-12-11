@@ -24,7 +24,9 @@ export const BOARD_COPY = {
   totalsLabel: "Checked manuscripts by panel progress",
   withPanel: "With a panel",
   resultRecorded: "Result recorded",
-  noPanelOrChair: "No panel or chair yet",
+  noPanelOrChair: "Needs a panel or chair",
+  needsPanel: "Needs a panel",
+  needsChair: "Needs a chair",
   more: (shown: number, total: number) => `Showing ${shown} of ${total} groups. Open Panel for the rest.`,
 } as const;
 
@@ -57,8 +59,13 @@ export function boardRow(group: OverviewGroupOut): BoardRow {
   };
   const order: BoardStageId[] = ["set_up", "checked", "with_panel", "result"];
   const current = order.find((id) => !done[id]);
+  // Where the panel stage is not yet done it says what is missing, the same
+  // words the totals under the rows use for the same groups.
+  const missingPanel = active.length === 0 ? BOARD_COPY.needsPanel : BOARD_COPY.needsChair;
   const stages = order.map((id): BoardStage => ({
-    id, label: BOARD_COPY.stages[id], state: done[id] ? "done" : id === current ? "current" : "waiting",
+    id,
+    label: id === "with_panel" && check !== null && !done.with_panel ? missingPanel : BOARD_COPY.stages[id],
+    state: done[id] ? "done" : id === current ? "current" : "waiting",
   }));
   let step: PanelStep | null = null;
   if (check) {

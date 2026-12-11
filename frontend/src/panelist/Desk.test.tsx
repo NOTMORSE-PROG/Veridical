@@ -333,15 +333,19 @@ describe("the chair's Result tab", () => {
     expect(requests.some((request) => request.path === "/panel/check-runs/5/panel")).toBe(false);
   });
 
-  it("shows the sheets side by side and the system's reading as a suggestion", async () => {
+  it("shows the sheets side by side as one block per criterion, and the system's reading as a suggestion", async () => {
     renderDesk(chairRoutes());
     await openTab("Result");
-    expect(await screen.findByRole("table")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /Prof\. Ana Cruz/ })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /Prof\. Reyes/ })).toBeInTheDocument();
-    expect(screen.getAllByText("Not started").length).toBeGreaterThan(0);
+    const list = await screen.findByRole("list", { name: /sheets side by side/ });
+    expect(within(list).getByText("Criterion text 1")).toBeInTheDocument();
+    expect(within(list).getByText("Proficient, 3 of 4")).toBeInTheDocument();
+    expect(within(list).getByText("Exemplary, 4 of 4")).toBeInTheDocument();
+    expect(within(list).getAllByText(/Prof\. Ana Cruz/).length).toBeGreaterThan(0);
+    expect(within(list).getAllByText("Not started").length).toBeGreaterThan(0);
     expect(screen.getByText(/This is the system's suggestion only/)).toBeInTheDocument();
+    expect(screen.getByText(/Pass mark: 3 of 4 points/)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("%");
+    expect(document.body).not.toHaveTextContent("out of 100");
   });
 
   it("warns that a sheet is missing before the chair records the result", async () => {
@@ -373,7 +377,7 @@ describe("the chair's Result tab", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Approved for defense/ }));
     expect(screen.getByLabelText("Note (required, at least 10 characters)")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Record result" }));
-    expect(await screen.findByText(/Explain why in at least 10 characters/)).toBeInTheDocument();
+    expect(await screen.findByText("Write at least 10 characters before recording.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(requests.some((request) => request.path.endsWith("/decision"))).toBe(false);
   });

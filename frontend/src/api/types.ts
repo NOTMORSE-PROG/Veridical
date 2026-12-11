@@ -1837,7 +1837,7 @@ export interface ResultRecordOut {
   missing_sheet_count?: number | null;
 }
 
-export type FindingHistoryAction = "dismissed" | "confirmed" | "source_confirmed" | "reopened" | "values_corrected" | "annotated";
+export type FindingHistoryAction = "dismissed" | "confirmed" | "source_confirmed" | "reopened" | "values_corrected" | "annotated" | "restored";
 
 /** One step in a finding's history (GET /flags/{id}/history). */
 export interface FindingHistoryItemOut {

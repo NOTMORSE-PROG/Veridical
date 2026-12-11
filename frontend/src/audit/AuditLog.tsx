@@ -36,17 +36,29 @@ import { HistoryHeader } from "./HistorySections";
 import { hasPromptLabel, promptLabel } from "../domain/promptLabels";
 import { formatDateTime } from "../domain/localDate";
 
-const FILTERS: ReadonlyArray<{ label: string; value?: string; eventType?: string; eventTypePrefix?: string }> = [
+type AuditFilter = { label: string; value?: string; eventType?: string; eventTypePrefix?: string; older?: boolean };
+const FILTERS: ReadonlyArray<AuditFilter> = [
   { label: "All" },
   { label: "AI calls", eventTypePrefix: "llm_" },
   { label: "Routing", eventType: "criterion_routing" },
   { label: "Panel actions", eventTypePrefix: "panel_" },
   { label: "Results", value: "Results", eventTypePrefix: "report_" },
   { label: "Finding actions", eventTypePrefix: "flag_" },
-  { label: "Older history: criterion judgments", value: "Escalations", eventType: "escalation_resolved" },
-  { label: "Older history: assessed criteria", eventType: "judgment_recorded" },
-  { label: "Older history: judgment revisions", eventType: "judgment_revised" },
+  { label: "Criterion judgments", value: "Escalations", eventType: "escalation_resolved", older: true },
+  { label: "Assessed criteria", eventType: "judgment_recorded", older: true },
+  { label: "Judgment revisions", eventType: "judgment_revised", older: true },
 ];
+
+// Who did it, in plain words, for an entry that names no person.
+const ORIGIN_PREFIX: Record<ReturnType<typeof auditEventOrigin>, string> = {
+  instructor: "By the instructor: ",
+  shared: "By the instructor or a panel member: ",
+  automated: "By the system: ",
+  unknown: "By the system: ",
+};
+
+// Events about a group's panel read best with the group in the title.
+const GROUP_NAMED_EVENTS: ReadonlySet<string> = new Set(["panel_chair_changed", "panel_assignment_changed"]);
 
 const ACTOR_ROLE_WORD: Record<string, string> = { instructor: "instructor", panelist: "panel member", panel_chair: "panel chair" };
 
@@ -95,6 +107,8 @@ const EVENT_LABELS: Record<string, string> = {
   panel_assignment_changed: "Group panel changed",
   panel_sheet_reopened: "Score sheet reopened",
   panel_chair_changed: "Panel chair changed",
+  panel_sheet_override_set: "Panel member changed a level",
+  verdict_computed: "System reading computed",
   so_set_created: "Outcome set created",
   so_set_changed: "Outcome set changed",
   so_set_deleted: "Outcome set deleted",
@@ -373,12 +387,12 @@ function EventContent({ row }: { row: AuditLogSummary }) {
   return (
     <>
       <ActorIcon origin={origin} />{" "}
-      <span className="signal-visually-hidden">{origin === "instructor" ? "Instructor action: " : origin === "shared" ? "Instructor or panel action: " : origin === "automated" ? "Automated: " : "Recorded activity: "}</span>
-      <b>{eventLabel(row)}</b>
+      {!row.actor_name && <span className="signal-visually-hidden">{ORIGIN_PREFIX[origin]}</span>}
+      <b>{eventLabel(row)}{GROUP_NAMED_EVENTS.has(row.event_type) && (row.manuscript_group_label ?? row.subject_label) ? ` for ${row.manuscript_group_label ?? row.subject_label}` : ""}</b>
       {row.actor_name && <span className="signal-text-help"> · by {row.actor_name}{row.actor_role ? ` (${ACTOR_ROLE_WORD[row.actor_role] ?? row.actor_role})` : ""}</span>}
       <ExecutionModeTag mode={row.llm_execution_mode} />
       {summary && <span className="signal-text-help"> · {summary}</span>}
-      {(row.manuscript_group_label ?? row.subject_label) && (
+      {!GROUP_NAMED_EVENTS.has(row.event_type) && (row.manuscript_group_label ?? row.subject_label) && (
         <span className="signal-text-help"> · {row.manuscript_group_label ?? row.subject_label}</span>
       )}
     </>
@@ -513,6 +527,34 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
   }
 
   const activeFilter = FILTERS.find((f) => (f.value ?? f.label) === activeFilterLabel) ?? FILTERS[0];
+  const renderFilters = (list: ReadonlyArray<AuditFilter>) => list.map((f) => {
+            const isActive = activeFilter === f;
+            return (
+              <button
+                key={f.label}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setParam("filter", f.label === "All" ? null : (f.value ?? f.label))}
+              >
+                {isActive && (
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    width="12"
+                    height="12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M6 12.5l3.5 3.5L18 7" />
+                  </svg>
+                )}
+                {f.label}
+              </button>
+            );
+          });
   const listQuery = useAuditLogPage(
     {
       checkRunId,
@@ -587,34 +629,11 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
 
       <div className="signal-inline-row">
         <div role="group" aria-label="Filter by event type" className="signal-segmented">
-          {FILTERS.map((f) => {
-            const isActive = activeFilter === f;
-            return (
-              <button
-                key={f.label}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => setParam("filter", f.label === "All" ? null : (f.value ?? f.label))}
-              >
-                {isActive && (
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    width="12"
-                    height="12"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M6 12.5l3.5 3.5L18 7" />
-                  </svg>
-                )}
-                {f.label}
-              </button>
-            );
-          })}
+          {renderFilters(FILTERS.filter((f) => !f.older))}
+        </div>
+        <div role="group" aria-label="Older history" className="signal-segmented">
+          <span className="signal-text-help">Older history</span>
+          {renderFilters(FILTERS.filter((f) => f.older))}
         </div>
         {checkRunId !== undefined && (
           <div className="signal-inline-row">

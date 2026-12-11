@@ -34,7 +34,7 @@ import { Tabs } from "../ui/Tabs";
 import { tabPanelProps } from "../ui/tabIds";
 import { CommentsRail } from "./comments/CommentsRail";
 import { useCommentWorkspace } from "./comments/useCommentWorkspace";
-import { passMarkText } from "../rubric/rubricFacts";
+import { passMarkInPoints } from "../panelist/desk";
 import { points } from "./panelWords";
 import { SheetRow } from "./SheetRow";
 import { SignalIcon } from "../ui/icons";
@@ -653,7 +653,7 @@ function PassPositionText({ value, passMark, maxPoints, lead, unconfirmed = fals
         {unconfirmed && <SetupIcon name="warning" size={14} />}
         {lead}: {points(value)} of {points(maxPoints)} points{tail}
       </span>
-      <span className="signal-field-hint">{passMarkText(passMark, maxPoints)}</span>
+      <span className="signal-field-hint">{passMarkInPoints(passMark, maxPoints)}</span>
     </span>
   );
 }

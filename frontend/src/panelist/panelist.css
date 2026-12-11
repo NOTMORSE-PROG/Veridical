@@ -351,7 +351,7 @@
   /* The bars show points as a share of the points possible, in the words
      beside them; a 0 to 100 scale would read as a different quantity. */
   .signal-panelist-points .signal-vis-track__end,
-  .signal-score-sheet .signal-vis-pass-bars .signal-vis-track__end {
+  .signal-score-sheet .signal-vis-track__end {
     display: none;
   }
 
@@ -404,5 +404,50 @@
     fill: color-mix(in srgb, var(--color-signal-foundation) 45%, var(--color-signal-surface));
     stroke: none;
     stroke-dasharray: none;
+  }
+
+  /* The sheets side by side: a block per criterion, a line per panelist. */
+  .signal-panelist-sheets-list {
+    display: grid;
+    gap: var(--signal-rhythm-group);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signal-panelist-sheets-list > li {
+    display: grid;
+    gap: var(--signal-space-2);
+    border-block-end: var(--signal-border-hairline) solid var(--color-signal-border);
+    padding-block-end: var(--signal-rhythm-group);
+  }
+
+  .signal-panelist-sheets-list__criterion {
+    margin: 0;
+    font-weight: var(--signal-weight-semibold);
+  }
+
+  .signal-panelist-sheets-list__levels {
+    display: grid;
+    gap: var(--signal-space-1);
+    margin: 0;
+  }
+
+  .signal-panelist-sheets-list__levels > div {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--signal-space-3);
+  }
+
+  .signal-panelist-sheets-list__levels dt {
+    color: var(--color-signal-ink-secondary);
+  }
+
+  .signal-panelist-sheets-list__levels dd {
+    margin: 0;
+  }
+
+  .signal-panelist-sheets-list__total .signal-panelist-sheets-list__levels dd {
+    font-weight: var(--signal-weight-semibold);
   }
 }

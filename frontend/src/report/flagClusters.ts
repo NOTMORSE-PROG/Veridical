@@ -8,6 +8,9 @@ export interface FlagFindingCluster {
 
 export function findingIdentity(flag: FlagSummaryOut): string {
   if (isOptionalComparisonLead(flag)) return `comparison-record:${flag.id}`;
+  // The server numbers every finding once; a numbered finding stands alone so
+  // the list, the counts and the panel's own list all agree.
+  if ((flag.ordinal ?? 0) > 0) return `flag:${flag.id}`;
   if (!flag.problem_kind) return `flag:${flag.id}`;
 
   // V-092: the recency notes are one judgment about the reference list (the

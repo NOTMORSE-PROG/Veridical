@@ -19,7 +19,11 @@ export const FINDING_ACTION_WORDS: Record<FindingHistoryAction, string> = {
   reopened: "reopened this finding after a corrected value",
   values_corrected: "corrected the values it rests on",
   annotated: "added a note",
+  restored: "restored this finding",
 };
+
+// An action this screen has no words for still reads as plain text.
+const UNKNOWN_ACTION_WORDS = "acted on this finding";
 
 export type FindingStateKey = "open" | "dismissed" | "confirmed";
 
@@ -37,6 +41,7 @@ export const FINDING_STATE_LABEL: Record<FindingStateKey, string> = {
 
 /** "Maria Cruz (panel member) dismissed this finding", or the instructor's earlier action. */
 export function historyLine(item: FindingHistoryItemOut): string {
-  const who = item.actor_role === "panelist" ? `${item.actor_name} (panel member)` : `${item.actor_name} (instructor, earlier)`;
-  return `${who} ${FINDING_ACTION_WORDS[item.action]}`;
+  const name = item.actor_name?.trim() || "Someone";
+  const who = item.actor_role === "panelist" ? `${name} (panel member)` : `${name} (instructor, earlier)`;
+  return `${who} ${FINDING_ACTION_WORDS[item.action] ?? UNKNOWN_ACTION_WORDS}`;
 }

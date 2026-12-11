@@ -41,6 +41,7 @@ function reuseBaseKind(kind: string | null): string | null {
 // both screens count the same findings; reuse keeps its own variant merge.
 function findingIdentity(flag: FlagSummaryOut): string {
   if (isOptionalComparisonLead(flag)) return `comparison-record:${flag.id}`;
+  if ((flag.ordinal ?? 0) > 0) return `flag:${flag.id}`;
   if (flag.check_kind !== "originality_reuse") return reportFindingIdentity(flag);
   if (flag.matched_ref == null) return `flag:${flag.id}`;
   const baseKind = reuseBaseKind(flag.problem_kind);

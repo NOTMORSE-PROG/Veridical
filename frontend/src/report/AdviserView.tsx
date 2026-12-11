@@ -278,7 +278,7 @@ export function AdviserViewPage() {
           {findingGroups.length > 0 && selectedGroup && selectedFlag && (() => {
             const lead = isOptionalComparisonLead(selectedFlag);
             const noun = findingGroups.some(group => isOptionalComparisonLead(group.flags[0])) ? "Item" : "Finding";
-            const title = lead ? "Comparison lead" : problemLabel(selectedFlag.problem_kind) ?? selectedFlag.criterion_text ?? "Possible inconsistency";
+            const title = lead ? "Comparison lead" : selectedFlag.title ?? problemLabel(selectedFlag.problem_kind) ?? selectedFlag.criterion_text ?? "Possible inconsistency";
             const detail = details.find(saved => saved.id === selectedFlag.id);
             const flag = selectedFlag;
             return <>
@@ -289,7 +289,7 @@ export function AdviserViewPage() {
                   const next = new URLSearchParams(params);
                   next.set("finding", String(group.flags[0].id));
                   setParams(next, { replace: true });
-                }}>{findingGroups.map((group, index) => <option key={group.key} value={group.key}>{index + 1}. {isOptionalComparisonLead(group.flags[0]) ? "Comparison lead" : problemLabel(group.flags[0].problem_kind) ?? group.flags[0].criterion_text ?? "Possible inconsistency"}, {group.flags.length > 1 ? `${group.flags.length} locations` : instructorAnchor(group.flags[0].page_anchor ?? "") || "no recorded location"}</option>)}</select>
+                }}>{findingGroups.map((group, index) => <option key={group.key} value={group.key}>{index + 1}. {isOptionalComparisonLead(group.flags[0]) ? "Comparison lead" : group.flags[0].title ?? problemLabel(group.flags[0].problem_kind) ?? group.flags[0].criterion_text ?? "Possible inconsistency"}, {group.flags.length > 1 ? `${group.flags.length} locations` : instructorAnchor(group.flags[0].page_anchor ?? "") || "no recorded location"}</option>)}</select>
                 <span id="shared-finding-count" className="signal-field-hint">{findingGroups.length} review item{findingGroups.length === 1 ? "" : "s"} in this check, from {moduleFlags.length} saved record{moduleFlags.length === 1 ? "" : "s"}.</span>
               </div>
               {/* Announced from here, outside the item that is replaced on each move. */}
@@ -326,7 +326,7 @@ export function AdviserViewPage() {
                       <Button variant="secondary" disabled={selectedLocationIndex >= selectedGroup.flags.length - 1} onClick={() => selectLocation(selectedGroup.flags[selectedLocationIndex + 1].id)}>Next location</Button>
                     </nav></div>}
               <SharedEvidencePacket embedded token={token ?? ""} manifest={manifest} comparison={Boolean(detail?.agreement_pair || detail?.passage_pair)} references={manifest?.references.filter(ref => ref.flag_id === flag.id) ?? []}
-                context={{ title: problemLabel(flag.problem_kind) ?? flag.criterion_text ?? "Possible inconsistency", explanation: detail?.ai_reasoning ?? null, recordedNote: null }}
+                context={{ title: flag.title ?? problemLabel(flag.problem_kind) ?? flag.criterion_text ?? "Possible inconsistency", explanation: detail?.ai_reasoning ?? null, recordedNote: null }}
                 fallback={detail?.agreement_pair ? [{ quote: detail.agreement_pair.intent_text, anchor: detail.agreement_pair.intent_anchor ?? "" }, { quote: detail.agreement_pair.outcome_text, anchor: detail.agreement_pair.outcome_anchor ?? "" }]
                   : detail?.passage_pair ? [{ quote: detail.passage_pair.own_excerpt, anchor: flag.page_anchor }, { quote: detail.passage_pair.matched_excerpt, anchor: "Saved comparison excerpt" }]
                     : [{ quote: flag.evidence_excerpt, anchor: flag.page_anchor }]} />

@@ -482,7 +482,7 @@ describe("score sheet screen (V-109, 4.14)", () => {
     const points = document.querySelector(".signal-score-sheet__points") as HTMLElement;
     expect(points.querySelector(".signal-vis-track__tick")).toHaveAttribute("x1", "75%");
     expect(points.querySelector(".signal-vis-track__fill")).toHaveAttribute("width", "18.75%");
-    expect(within(points).getByText("Pass mark: 75 out of 100 (12 of 16 points)")).toBeInTheDocument();
+    expect(within(points).getByText("Pass mark: 12 of 16 points")).toBeInTheDocument();
     expect(within(points).getByText("So far: 3 of 16 points, below the pass mark")).toBeInTheDocument();
     expect(points.textContent).not.toContain("%");
   });
