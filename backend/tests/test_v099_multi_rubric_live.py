@@ -649,7 +649,8 @@ async def test_an_instructors_earlier_decision_keeps_its_recorded_pass_mark_resu
         # the check keeps reading as that recorded result, and says so.
         assert [s.rating_basis for s in sections] == ["recorded", "recorded"]
         assert (
-            sections[0].rating_basis_label == "Recorded by the instructor before panels were used"
+            sections[0].rating_basis_label
+            == "Recorded by the instructor before the panel recorded results"
         )
         assert sections[0].pass_mark == 80.0 and sections[0].meets_pass_mark is True
         assert sections[1].pass_mark == 80.0 and sections[1].meets_pass_mark is False
@@ -857,16 +858,16 @@ async def test_pdf_export_prints_each_rubrics_points_and_pass_mark(session_facto
 
         printed = _pdf_text(build_report_pdf(data))
 
-        assert "Recorded by the instructor before panels were used." in printed
+        assert "Recorded by the instructor before the panel recorded results." in printed
         assert "Rubric formula detail, Paper rubric: 7/8 points = 87.5%" in printed
         assert "Rubric formula detail, Outcomes rubric: 2/4 points = 50.0%" in printed
         assert (
             "Pass mark for this rubric: 80 out of 100 (6.4 of 8 points). "
-            "The recorded rating reaches it."
+            "The recorded points reach it."
         ) in printed
         assert (
             "Pass mark for this rubric: 80 out of 100 (3.2 of 4 points). "
-            "The recorded rating is below it."
+            "The recorded points are below it."
         ) in printed
         assert "4 points are still pending and are not part of this rating." in printed
         assert "Rubric: Outcomes rubric" in printed

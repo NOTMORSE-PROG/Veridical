@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import threading
+import time
 
 import pytest
 
@@ -742,9 +743,19 @@ def test_share_link_carries_panel_points_and_the_chairs_result_without_sheets(wo
     assert section["panel_points"] == 8.0 and section["panel_sheets"] == 1
     assert section["panel_assigned"] == 2 and section["panel_state"] == "below"
     record = report["result_record"]
-    assert record["recorded_by_name"] == "Dr. One" and record["decision"] == "approved"
-    assert record["missing_sheets"] == ["Dr. Two"]
+    # The link carries the recorder's role and a count, never a name.
+    assert record["recorded_by_name"] is None and record["recorded_by_role"] == "panel_chair"
+    assert record["decision"] == "approved"
+    assert record["missing_sheets"] is None and record["missing_sheet_count"] == 1
     assert report["panel_submitted"] == 1 and report["system_reading_note"]
+    # The system's reading is a labelled suggestion, never a recorded grade;
+    # recorded points on the link are the panel's mean.
+    assert section["achieved_points"] is None and section["rating_percent"] is None
+    assert section["suggested_points"] is not None and "suggestion" in section["suggestion_label"]
+    levelled = [row for row in section["criteria"] if row["level"] is not None]
+    assert levelled and all(row["level_label"] == "System suggestion" for row in levelled)
+    assert "recorded grade" not in shared.text.lower()
+    assert "Dr. One" not in shared.text and "Dr. Two" not in shared.text
     # Aggregates only: no sheet id, panelist id or address anywhere.
     text = shared.text
     assert "p1@tip.edu.ph" not in text and "sheet_id" not in text and "panelist_id" not in text
@@ -778,13 +789,31 @@ def test_dashboard_counts_panel_progress_and_keeps_its_old_counts(world):
     assert "needs_attention_count" in stats and "ready_to_decide_count" in stats
     progress = stats["panel_progress"]
     # Two finished checks, no panel anywhere.
-    assert progress == {"with_panel": 0, "result_recorded": 0, "no_panel_or_chair": 2}
+    assert progress == {
+        "with_panel": 0,
+        "result_recorded": 0,
+        "no_panel_or_chair": 2,
+        "panel_without_chair": 0,
+        "no_panel": 2,
+    }
     _assign(client, ids, "g1", ["p1"])
     progress = client.get("/stats", headers=headers).json()["panel_progress"]
     assert progress["no_panel_or_chair"] == 2  # a panel with no chair still cannot record
+    # ...but it is a panel: the split tells it apart from a group with none,
+    # and agrees with the Panel page's list of groups that have panelists.
+    assert (progress["panel_without_chair"], progress["no_panel"]) == (1, 1)
+    overview = client.get("/panel-overview", headers=headers).json()["items"]
+    assert sum(1 for g in overview if g["panelists"]) == 1
+    assert sum(1 for g in overview if g["panelists"] and g["chair_id"] is None) == 1
     _chair(client, ids, "g1", "p1")
     progress = client.get("/stats", headers=headers).json()["panel_progress"]
-    assert progress == {"with_panel": 1, "result_recorded": 0, "no_panel_or_chair": 1}
+    assert progress == {
+        "with_panel": 1,
+        "result_recorded": 0,
+        "no_panel_or_chair": 1,
+        "panel_without_chair": 0,
+        "no_panel": 1,
+    }
     _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
     assert _decide(client, ids, "p1").status_code == 200
     stats = client.get("/stats", headers=headers).json()
@@ -792,8 +821,89 @@ def test_dashboard_counts_panel_progress_and_keeps_its_old_counts(world):
         "with_panel": 0,
         "result_recorded": 1,
         "no_panel_or_chair": 1,
+        "panel_without_chair": 0,
+        "no_panel": 1,
     }
-    assert sum(stats["panel_progress"].values()) == stats["manuscripts_checked"]
+    overview = client.get("/panel-overview", headers=headers).json()["items"]
+    recorded = [g for g in overview if (g["latest_check"] or {}).get("result")]
+    assert len(recorded) == stats["panel_progress"]["result_recorded"]
+    counted = stats["panel_progress"]
+    assert (
+        counted["with_panel"] + counted["result_recorded"] + counted["no_panel_or_chair"]
+        == stats["manuscripts_checked"]
+    )
+    assert counted["panel_without_chair"] + counted["no_panel"] == counted["no_panel_or_chair"]
+
+
+# ---- opening a sheet is not starting it ---------------------------------------
+
+
+def _states(client, ids) -> dict:
+    overview = client.get("/panel-overview", headers=_as(ids["a"])).json()["items"]
+    group = next(g for g in overview if g["group_id"] == ids["g1"])
+    return {s["panelist_id"]: s["state"] for s in group["latest_check"]["sheets"]}
+
+
+def _home_state(client, ids, panelist) -> str:
+    home = client.get("/panel/home", headers=_as(ids[panelist])).json()
+    group = next(g for g in home["items"] if g["group_id"] == ids["g1"])
+    return next(c for c in group["checks"] if c["check_run_id"] == ids["run1"])["sheet_state"]
+
+
+def test_opening_a_sheet_does_not_start_it_until_something_is_saved(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    sheet = _sheet(client, ids, "p2").json()
+    assert sheet["state"] == "not_started"
+    assert _states(client, ids)[ids["p2"]] == "not_started"
+    assert _home_state(client, ids, "p2") == "not_started"
+    comparison = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"]))
+    seats = {p["panelist_id"]: p["state"] for p in comparison.json()["panelists"]}
+    assert seats[ids["p2"]] == "not_started"
+    assert _put(client, ids, "p2", "c_talk", "Proficient", sheet["revision"]).status_code == 200
+    assert _states(client, ids)[ids["p2"]] == "draft"
+    assert _home_state(client, ids, "p2") == "draft"
+
+
+def test_opening_a_sheet_after_a_result_is_recorded_leaves_no_draft(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    assert _decide(client, ids, "p1").status_code == 200
+    before = _count(url, "SELECT count(*) AS n FROM panel_sheet")
+    sheet = _sheet(client, ids, "p2")
+    assert sheet.status_code == 200
+    body = sheet.json()
+    assert body["state"] == "not_started" and body["editable"] is False
+    assert body["result_recorded"] is True and body["n_entries"] > 0
+    assert _count(url, "SELECT count(*) AS n FROM panel_sheet") == before
+    assert _states(client, ids)[ids["p2"]] == "not_started"
+
+
+# ---- History names who acted ----------------------------------------------------
+
+
+def test_history_entries_for_panel_actions_name_the_actor(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    assert _decide(client, ids, "p1").status_code == 200
+    rows = client.get("/audit?page_size=200", headers=_as(ids["a"])).json()["items"]
+    by_type: dict[str, list[dict]] = {}
+    for row in rows:
+        by_type.setdefault(row["event_type"], []).append(row)
+    named = {
+        "panel_chair_changed": ("Prof A", "instructor"),
+        "panel_assignment_changed": ("Prof A", "instructor"),
+        "panel_sheet_submitted": ("Dr. One", "panelist"),
+        "report_decided": ("Dr. One", "panel_chair"),
+    }
+    for event, (name, role) in named.items():
+        assert by_type.get(event), event
+        assert all(r["actor_name"] == name and r["actor_role"] == role for r in by_type[event])
 
 
 # ---- a recorded result rests on a fixed basis ---------------------------------
@@ -878,9 +988,10 @@ def test_a_recorded_result_keeps_the_points_it_was_recorded_with(world):
 # ---- a write that began before the result cannot land after it ----------------
 
 
-def _hold_report_then_record(url: str, run_id: int, locked, hold: float = 1.2) -> None:
-    """Stand in for a chair recording the result: take the report's row lock,
-    keep it a moment, write the decision, commit."""
+def _hold_then_write(url: str, statements, locked, release) -> None:
+    """Stand in for a request that is mid-write: run the statements in one
+    transaction, signal once its row locks are taken, wait to be told to go on,
+    then commit. The first statements lock rows the way the real paths do."""
     import asyncpg
 
     async def go():
@@ -888,16 +999,12 @@ def _hold_report_then_record(url: str, run_id: int, locked, hold: float = 1.2) -
         try:
             transaction = conn.transaction()
             await transaction.start()
-            await conn.execute(
-                "SELECT 1 FROM readiness_report WHERE check_run_id = $1 FOR UPDATE", run_id
-            )
-            locked.set()
-            await asyncio.sleep(hold)
-            await conn.execute(
-                "UPDATE readiness_report SET decision = 'approved', decided_at = now() "
-                "WHERE check_run_id = $1",
-                run_id,
-            )
+            for sql, args, last_lock in statements:
+                await conn.execute(sql, *args)
+                if last_lock:
+                    locked.set()
+                    while not release.is_set():
+                        await asyncio.sleep(0.05)
             await transaction.commit()
         finally:
             await conn.close()
@@ -905,15 +1012,53 @@ def _hold_report_then_record(url: str, run_id: int, locked, hold: float = 1.2) -
     asyncio.run(go())
 
 
-def _during_a_recording(call, url: str, run_id: int):
-    locked = threading.Event()
-    worker = threading.Thread(target=_hold_report_then_record, args=(url, run_id, locked))
-    worker.start()
+def _lock_waiters(url: str) -> int:
+    """Requests currently waiting on a row lock in this database."""
+    return _run_sql(
+        url,
+        "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() "
+        "AND wait_event_type = 'Lock' AND query ILIKE '%FOR UPDATE%' "
+        "AND pid <> pg_backend_pid()",
+    )[0]["n"]
+
+
+def _while_holding(statements, call, url: str):
+    """Run `call` (a request) while another connection holds the locks the
+    statements take, prove from a third connection that the request is waiting
+    on a lock, then let the holder go on and commit. Returns the response."""
+    locked, release = threading.Event(), threading.Event()
+    holder = threading.Thread(target=_hold_then_write, args=(url, statements, locked, release))
+    holder.start()
     assert locked.wait(10)
+    outcome: dict = {}
+    caller = threading.Thread(target=lambda: outcome.setdefault("response", call()))
+    caller.start()
     try:
-        return call()
+        deadline = time.monotonic() + 10
+        while _lock_waiters(url) == 0 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert _lock_waiters(url) >= 1, "the request did not wait on the lock"
+        assert "response" not in outcome, "the request finished without waiting"
     finally:
-        worker.join()
+        release.set()
+        holder.join()
+        caller.join()
+    return outcome["response"]
+
+
+def _during_a_recording(call, url: str, run_id: int):
+    statements = [
+        ("SELECT 1 FROM readiness_report WHERE check_run_id = $1 FOR UPDATE", (run_id,), True),
+        (
+            "UPDATE readiness_report SET decision = 'approved', decided_at = now() "
+            "WHERE check_run_id = $1",
+            (run_id,),
+            False,
+        ),
+    ]
+    try:
+        return _while_holding(statements, call, url)
+    finally:
         _run_sql(
             url,
             "UPDATE readiness_report SET decision = NULL, decided_at = NULL "
@@ -962,34 +1107,6 @@ def test_sheet_and_note_writes_that_start_before_a_recording_are_refused_after_i
     assert state[0]["status"] == "submitted"
 
 
-def _hold_sheet_then_submit(url: str, run_id: int, panelist_id: int, locked, hold: float = 1.2):
-    import asyncpg
-
-    async def go():
-        conn = await asyncpg.connect(url)
-        try:
-            transaction = conn.transaction()
-            await transaction.start()
-            await conn.execute(
-                "SELECT 1 FROM panel_sheet WHERE check_run_id = $1 AND panelist_id = $2 FOR UPDATE",
-                run_id,
-                panelist_id,
-            )
-            locked.set()
-            await asyncio.sleep(hold)
-            await conn.execute(
-                "UPDATE panel_sheet SET status = 'submitted', submitted_at = now() "
-                "WHERE check_run_id = $1 AND panelist_id = $2",
-                run_id,
-                panelist_id,
-            )
-            await transaction.commit()
-        finally:
-            await conn.close()
-
-    asyncio.run(go())
-
-
 def test_the_chairs_record_waits_for_sheets_being_written_and_then_counts_them(world):
     client, ids, url = world
     _assign(client, ids, "g1", ["p1", "p2"])
@@ -997,18 +1114,34 @@ def test_the_chairs_record_waits_for_sheets_being_written_and_then_counts_them(w
     _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
     _sheet(client, ids, "p2")  # a draft that is being submitted as the chair records
     revision = _revision(client, ids, "p1")
-    locked = threading.Event()
-    worker = threading.Thread(
-        target=_hold_sheet_then_submit, args=(url, ids["run1"], ids["p2"], locked)
+    # A submit in flight takes the report lock, then its sheet, and writes.
+    statements = [
+        (
+            "SELECT 1 FROM readiness_report WHERE check_run_id = $1 FOR UPDATE",
+            (ids["run1"],),
+            False,
+        ),
+        (
+            "SELECT 1 FROM panel_sheet WHERE check_run_id = $1 AND panelist_id = $2 FOR UPDATE",
+            (ids["run1"], ids["p2"]),
+            True,
+        ),
+        (
+            "UPDATE panel_sheet SET status = 'submitted', submitted_at = now() "
+            "WHERE check_run_id = $1 AND panelist_id = $2",
+            (ids["run1"], ids["p2"]),
+            False,
+        ),
+    ]
+    response = _while_holding(
+        statements,
+        lambda: client.post(
+            f"/panel/check-runs/{ids['run1']}/decision",
+            json={"decision": "approved", "note": NOTE, "expected_revision": revision},
+            headers=_as(ids["p1"]),
+        ),
+        url,
     )
-    worker.start()
-    assert locked.wait(10)
-    response = client.post(
-        f"/panel/check-runs/{ids['run1']}/decision",
-        json={"decision": "approved", "note": NOTE, "expected_revision": revision},
-        headers=_as(ids["p1"]),
-    )
-    worker.join()
     assert response.status_code == 200, response.text
     # The record was made from the sheets as they were once the lock was
     # free: the second sheet counts and nobody is named as missing.
@@ -1067,6 +1200,105 @@ def test_the_comparison_states_what_the_report_states(world):
         assert compared["meets_pass_mark_by_panel_mean"] is (expected == "met")
 
 
+def test_a_decision_without_a_snapshot_ignores_the_sheets_and_panel_changes(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    _decide_as_instructor(url, ids)
+    first = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    paper = _section(first, "Paper rubric")
+    outcomes = _section(first, "Outcomes rubric")
+    # Sheets exist, yet the rows rest on the instructor's recorded result.
+    assert paper["rating_basis"] == "recorded" and paper["panel_max_points"] is None
+    assert outcomes["meets_pass_mark"] is not None
+    _assign(client, ids, "g1", ["p1"])
+    _run_sql(url, "UPDATE instructor SET deactivated_at = now() WHERE id = $1", ids["p1"])
+    second = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert _section(second, "Outcomes rubric")["meets_pass_mark"] == outcomes["meets_pass_mark"]
+    assert _section(second, "Paper rubric")["rating_basis"] == "recorded"
+    # The comparison and the report's panel summary state no panel mean for it.
+    comparison = client.get(f"/check-runs/{ids['run1']}/panel", headers=_as(ids["a"])).json()
+    assert all(item["panel_mean_total"] is None for item in comparison["sections"])
+    assert all(item["panel_state"] == "waiting" for item in comparison["sections"])
+    summary = second["panel_summary"]
+    assert all(item["panel_mean_points"] is None for item in summary["sections"])
+
+
+def test_the_panel_summary_reads_the_recorded_basis_while_a_result_stands(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2", "p3"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    draft = _sheet(client, ids, "p3").json()
+    assert _put(client, ids, "p3", "c_talk", "Proficient", draft["revision"]).status_code == 200
+    assert _decide(client, ids, "p1").status_code == 200
+    headers = _as(ids["a"])
+    before = client.get(f"/check-runs/{ids['run1']}/report", headers=headers).json()[
+        "panel_summary"
+    ]
+    assert (before["assigned"], before["submitted"], before["drafts"]) == (3, 2, 1)
+    _assign(client, ids, "g1", ["p1"])
+    after = client.get(f"/check-runs/{ids['run1']}/report", headers=headers).json()["panel_summary"]
+    assert after == before
+    snapshot = json.loads(
+        _run_sql(
+            url,
+            "SELECT decision_panel_snapshot::text AS snap FROM readiness_report "
+            "WHERE check_run_id = $1",
+            ids["run1"],
+        )[0]["snap"]
+    )
+    assert all(item["pass_mark"] for item in snapshot["rubrics"].values())
+
+
+def test_the_chair_is_checked_again_under_the_lock_when_reopening(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    assert _decide(client, ids, "p1").status_code == 200
+    revision = _revision(client, ids, "p1")
+    # While the reopen waits, the instructor names someone else as chair.
+    statements = [
+        ("SELECT 1 FROM readiness_report WHERE check_run_id = $1 FOR UPDATE", (ids["run1"],), True),
+        (
+            "UPDATE panel_assignment SET is_chair = false WHERE group_id = $1",
+            (ids["g1"],),
+            False,
+        ),
+    ]
+    response = _while_holding(
+        statements,
+        lambda: client.post(
+            f"/panel/check-runs/{ids['run1']}/reopen",
+            json={"reason": "Looking again at it.", "expected_revision": revision},
+            headers=_as(ids["p1"]),
+        ),
+        url,
+    )
+    assert response.status_code == 403, response.text
+    stored = _run_sql(
+        url, "SELECT decision FROM readiness_report WHERE check_run_id = $1", ids["run1"]
+    )
+    assert stored[0]["decision"] is not None
+
+
+def test_panelists_and_the_instructor_still_read_names_in_the_result(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    assert _decide(client, ids, "p1").status_code == 200
+    seen = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p2"])).json()
+    result = seen["report"]["result"]
+    assert result["recorded_by_name"] == "Dr. One" and result["missing_sheets"] == []
+    mine = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert mine["result_record"]["recorded_by_name"] == "Dr. One"
+
+
 # ---- checks an instructor decided before panels -------------------------------
 
 PRIVATE_NOTE = "instructor-private-note-5521"
@@ -1090,7 +1322,9 @@ def test_an_earlier_instructor_decision_reads_as_recorded_not_waiting(world):
     _decide_as_instructor(url, ids)
     section = _paper(client, ids)
     assert section["rating_basis"] == "recorded"
-    assert section["rating_basis_label"].startswith("Recorded by the instructor before panels")
+    assert section["rating_basis_label"].startswith(
+        "Recorded by the instructor before the panel recorded results"
+    )
     assert section["panel_max_points"] is None
     report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
     outcomes = _section(report, "Outcomes rubric")
@@ -1125,6 +1359,8 @@ def test_the_chair_reopens_an_older_instructor_decision_and_the_sheets_open(worl
     )
     assert reopened.status_code == 200, reopened.text
     assert reopened.json()["result_recorded"] is False
+    # Nothing was saved while the result stood, so the sheet opens fresh now.
+    revision = _sheet(client, ids, "p2").json()["revision"]
     assert _put(client, ids, "p2", "c_talk", "Proficient", revision).status_code == 200
     assert _paper(client, ids)["rating_basis"] == "waiting"
 

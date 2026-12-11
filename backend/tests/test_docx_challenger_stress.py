@@ -463,7 +463,7 @@ def test_docx_reportlab_multipage_export_comprehensive_stress():
     full_text = "\n".join(p.get_text() for p in doc)
     assert "This manuscript was submitted as a DOCX" in full_text
     assert "BSIT Capstone Group 12" in full_text
-    assert "Final Decision" in full_text
+    assert "Panel chair's result" in full_text or "Instructor decision" in full_text
     assert "Decision reason" in full_text
 
 

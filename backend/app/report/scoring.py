@@ -13,11 +13,20 @@ an honest `needs_review` with NO score, never a fabricated number
 (charter rule 9).
 """
 
+import json
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.models.enums import FlagSeverity, ReadinessStatus, ResultOutcome
+
+
+@lru_cache
+def scoring_copy() -> dict[str, str]:
+    return json.loads((Path(__file__).parent / "data" / "scoring_copy.json").read_text("utf-8"))
+
 
 # Only these two outcomes represent an actual GRADE (pass/fail with a
 # 0-100 `score`) — every other outcome is a state about the CHECK itself,
@@ -304,10 +313,7 @@ def score_check_run(
         return ScoringResult(
             composite_score=None,
             status=ReadinessStatus.needs_review,
-            reason=(
-                "No criterion could be graded automatically, so there is nothing to add "
-                "up yet. Review the criteria yourself before deciding."
-            ),
+            reason=scoring_copy()["nothing_to_add_up"],
             thresholds=thresholds,
             flag_deduction=deduction,
             unresolved_high_flag_count=high_flag_count,

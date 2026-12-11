@@ -488,7 +488,8 @@ def test_overview_lists_groups_panelists_and_latest_sheet_states(world):
     g1 = next(item for item in body["items"] if item["group_id"] == ids["g1"])
     assert g1["latest_check"]["check_run_id"] == ids["run1"]
     states = {s["panelist_id"]: s["state"] for s in g1["latest_check"]["sheets"]}
-    assert states == {ids["p1"]: "draft", ids["p2"]: "not_started"}
+    # Opening a sheet is not starting it: both read as not started.
+    assert states == {ids["p1"]: "not_started", ids["p2"]: "not_started"}
 
 
 # ---- reach -------------------------------------------------------------------
@@ -1211,8 +1212,8 @@ def test_report_counts_confirmed_and_proposed_grades_in_one_vocabulary(world):
     # escalated row has an agreed verdict; the pass/fail row has neither.
     assert report["n_criteria_proposed"] == 3
     assert report["reason"] == (
-        "No criterion is confirmed yet. The system proposed grades for 3 of the 4 criteria; "
-        "confirm them to see recorded points."
+        "No criterion is confirmed yet. The system proposed grades for 3 of the 4 criteria. "
+        "These are suggestions; points come from the panel's score sheets."
     )
     empty = client.get(f"/check-runs/{ids['run2']}/report", headers=_as(ids["a"])).json()
     assert empty["reason"].startswith("No criterion is confirmed yet and the system proposed no")
@@ -1341,7 +1342,7 @@ def test_after_submitting_the_panelist_sees_points_and_no_percentage(world):
     assert regraded["level"]["name"] == "Exemplary" and regraded["resolved"] is True
     assert report["status"] is not None
     outcomes = report["rubric_sections"][1]
-    assert outcomes["achieved_points"] == 4.0 and outcomes["max_points"] == 4.0
+    assert outcomes["suggested_points"] == 4.0 and outcomes["max_points"] == 4.0
     assert report["levelled_rating"]["achieved_points"] == 3.0
     assert body["flags"][0]["overridden"] is True
     keys = _keys(body)

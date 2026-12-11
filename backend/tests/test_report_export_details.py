@@ -763,7 +763,7 @@ def test_reader_chapters_keep_every_grade_importance_and_actual_report_page_navi
             entry = next(item for item in outline if item[0] == 2 and item[1] == row.text)
             page_text = " ".join(document[entry[2] - 1].get_text().split())
             assert f"Grade {number}:" in page_text
-            assert "Recorded system outcome:" in page_text
+            assert "System suggestion:" in page_text
             assert {"high": "High", "med": "Medium", "low": "Low"}[
                 row.weight_importance
             ] + " importance" in page_text

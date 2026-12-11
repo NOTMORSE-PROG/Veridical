@@ -25,6 +25,7 @@ from app.audit.schemas import AuditLogDetail, AuditLogSummary, LLMExecutionMode,
 from app.errors import NotFoundError
 from app.models.audit import AuditLog
 from app.models.enums import LLMMode
+from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.run import CheckRun
 
@@ -73,9 +74,14 @@ def _llm_execution_mode(event_type: str, payload: dict[str, Any]) -> LLMExecutio
 
 
 def _summary(
-    row: AuditLog, group_label: str | None, subject_label: str | None = None
+    row: AuditLog,
+    group_label: str | None,
+    subject_label: str | None = None,
+    actor_names: dict[int, str] | None = None,
 ) -> AuditLogSummary:
     payload = row.payload or {}
+    actor_id = payload.get("actor_id") if isinstance(payload.get("actor_id"), int) else None
+    actor_name = payload.get("actor_name") or (actor_names or {}).get(actor_id)
     return AuditLogSummary(
         id=row.id,
         event_type=row.event_type,
@@ -83,6 +89,8 @@ def _summary(
         manuscript_id=row.manuscript_id,
         manuscript_group_label=group_label,
         subject_label=subject_label,
+        actor_name=actor_name,
+        actor_role=payload.get("actor_role") if actor_name else None,
         prompt_type=payload.get("prompt_type"),
         prompt_version=row.prompt_version,
         agreement_score=float(row.agreement_score) if row.agreement_score is not None else None,
@@ -125,8 +133,9 @@ async def list_audit_log(
         )
     ).all()
     labels = await subject_labels(session, instructor_id, (row for row, _, _ in rows))
+    names = await _actor_names(session, [row for row, _, _ in rows])
     items = [
-        _summary(row, group_label, labels.get(row.id))
+        _summary(row, group_label, labels.get(row.id), names)
         for row, group_label, _original_filename in rows
     ]
     return PaginatedAuditLog(items=items, total=total or 0, page=page, page_size=page_size)
@@ -142,7 +151,9 @@ async def get_audit_log_detail(
         raise NotFoundError(f"No audit log entry {audit_id}.")
     entry, group_label, original_filename = row
     labels = await subject_labels(session, instructor_id, [entry])
-    summary = _summary(entry, group_label, labels.get(entry.id))
+    summary = _summary(
+        entry, group_label, labels.get(entry.id), await _actor_names(session, [entry])
+    )
     group_selection = None
     if (
         entry.event_type == "manuscript_group_selected"
@@ -165,6 +176,32 @@ async def get_audit_log_detail(
         group_selection=group_selection,
         criterion_context=await get_criterion_context(session, entry, instructor_id),
     )
+
+
+async def actor_stamp(session: AsyncSession, account_id: int | None, role: str) -> dict[str, Any]:
+    """Who acted, for an audit payload: the account id, the role they acted
+    in and their display name at the time, so History can say who without a
+    lookup that would change if the account is renamed later."""
+    name = await session.scalar(select(Instructor.display_name).where(Instructor.id == account_id))
+    return {"actor_id": account_id, "actor_role": role, "actor_name": name}
+
+
+async def _actor_names(session: AsyncSession, rows: list[AuditLog]) -> dict[int, str]:
+    """Current display names of the accounts named as actors on these rows,
+    for older entries written before the name was stamped in."""
+    ids = {
+        row.payload["actor_id"]
+        for row in rows
+        if isinstance(row.payload, dict)
+        and isinstance(row.payload.get("actor_id"), int)
+        and not row.payload.get("actor_name")
+    }
+    if not ids:
+        return {}
+    found = await session.execute(
+        select(Instructor.id, Instructor.display_name).where(Instructor.id.in_(ids))
+    )
+    return {account_id: name for account_id, name in found}
 
 
 def _decimal_or_none(value: float | None) -> Decimal | None:

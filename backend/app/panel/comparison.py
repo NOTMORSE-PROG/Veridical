@@ -16,7 +16,7 @@ from fractions import Fraction
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.service import write_audit_event
+from app.audit.service import actor_stamp, write_audit_event
 from app.config import Settings
 from app.errors import ConflictError, NotFoundError, PanelSheetChangedError
 from app.models.enums import AccountRole, CheckRunStatus, CriterionScope, PanelSheetStatus
@@ -40,6 +40,7 @@ from app.panel.sheet_schemas import (
     LevelPointsOut,
     PanelComparisonOut,
 )
+from app.panel.sheet_state import has_started, sheet_state
 from app.panel.wording import panel_wording
 from app.report.schemas import PanelSummaryOut, PanelSummarySectionOut
 
@@ -186,7 +187,7 @@ def _section_totals(
             ComparisonTotalOut(
                 panelist_id=seat.panelist_id,
                 sheet_id=sheet.id,
-                state=sheet.status.value,
+                state=sheet_state(sheet.status, sheet.revision),
                 total_points=float(total),
                 max_points=float(part.max_points),
                 complete=complete,
@@ -284,7 +285,7 @@ async def comparison_for_run(
                     ComparisonEntryOut(
                         panelist_id=seat.panelist_id,
                         sheet_id=sheet.id,
-                        state=sheet.status.value,
+                        state=sheet_state(sheet.status, sheet.revision),
                         level_name=entry.level_name,
                         points=float(entry.points) if entry.points is not None else None,
                         override_reason=entry.override_reason,
@@ -351,7 +352,7 @@ async def comparison_for_run(
                 display_name=seat.display_name,
                 on_panel=seat.on_panel,
                 sheet_id=seat.sheet.id if seat.sheet else None,
-                state=seat.sheet.status.value
+                state=sheet_state(seat.sheet.status, seat.sheet.revision)
                 if seat.sheet
                 else ("not_submitted" if seat.panelist_id in hidden else "not_started"),
                 revision=seat.sheet.revision if seat.sheet else None,
@@ -403,6 +404,7 @@ async def reopen_sheet(
         event_type="panel_sheet_reopened",
         check_run_id=check_run_id,
         payload={
+            **await actor_stamp(session, instructor_id, "instructor"),
             "sheet_id": sheet.id,
             "panelist_id": sheet.panelist_id,
             "instructor_id": instructor_id,
@@ -422,7 +424,7 @@ async def reopen_sheet(
         display_name=account.display_name,
         on_panel=on_panel is not None and account.deactivated_at is None,
         sheet_id=sheet.id,
-        state=sheet.status.value,
+        state=sheet_state(sheet.status, sheet.revision),
         revision=sheet.revision,
         submitted_at=sheet.submitted_at,
     )
@@ -434,10 +436,12 @@ async def panel_summary_for_run(
     """The report's line about the panel, or None when the group has no
     panel and no sheet exists for this check."""
     state = await load_panel_state(session, check_run, manuscript, settings)
-    if not state.seats:
+    basis = (await panel_basis_for_runs(session, [check_run.id]))[check_run.id]
+    # While a result is recorded the summary reads the recorded basis alone,
+    # so it never mixes the panel as it was with the panel as it is.
+    if not state.seats and not basis.from_snapshot:
         return None
     on_panel_sheets = [seat.sheet for seat in state.seats if seat.on_panel and seat.sheet]
-    basis = (await panel_basis_for_runs(session, [check_run.id]))[check_run.id]
     sections = []
     for part in state.parts:
         points = rubric_panel_points(part.rubric, basis, part.pass_mark)
@@ -452,9 +456,18 @@ async def panel_summary_for_run(
                 meets_pass_mark_by_panel_mean={"met": True, "below": False}.get(points.state),
             )
         )
+    if basis.from_snapshot:
+        return PanelSummaryOut(
+            assigned=basis.assigned,
+            submitted=basis.submitted,
+            drafts=basis.drafts,
+            sections=sections,
+        )
     return PanelSummaryOut(
         assigned=sum(1 for seat in state.seats if seat.on_panel),
         submitted=sum(1 for s in on_panel_sheets if s.status == PanelSheetStatus.submitted),
-        drafts=sum(1 for s in on_panel_sheets if s.status != PanelSheetStatus.submitted),
+        drafts=sum(
+            1 for s in on_panel_sheets if has_started(s) and s.status != PanelSheetStatus.submitted
+        ),
         sections=sections,
     )

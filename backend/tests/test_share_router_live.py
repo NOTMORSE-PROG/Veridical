@@ -624,6 +624,8 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         "achieved_points",
         "max_points",
         "rating_percent",
+        "suggested_points",
+        "suggestion_label",
         "rating_basis",
         "rating_basis_label",
         "pass_mark",
@@ -702,6 +704,7 @@ def test_shared_report_public_schema_is_an_exact_allow_list(
         # a hand-resolved criterion had no signal at all on the public
         # view and fell through to "AI-graded."
         "resolved",
+        "level_label",
         # V-087: how an automatic grade was chosen and any caution about its
         # evidence, deliberately published to the adviser view. They describe
         # the system's grading, never the instructor's private reasoning.

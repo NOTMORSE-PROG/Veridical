@@ -24,6 +24,7 @@ from app.panel.basis import snapshot_for_run
 from app.panel.comparison import load_panel_state
 from app.panel.reach import resolve_assigned_run
 from app.panel.sheet_schemas import PanelChairOut
+from app.panel.sheet_state import has_started
 from app.panel.wording import panel_wording
 from app.report.schemas import ReportOut
 from app.report.service import decide_report, reopen_report
@@ -106,15 +107,18 @@ async def require_chair_to_compare(
 
 async def _panel_names(
     session: AsyncSession, check_run_id: int, settings: Settings
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], int]:
     """Names of the people on the panel now whose sheet is not submitted, and
-    of those whose sheet is."""
+    of those whose sheet is, and how many of the first have a draft."""
     run = await session.get(CheckRun, check_run_id)
     manuscript = await session.get(Manuscript, run.manuscript_id)
     state = await load_panel_state(session, run, manuscript, settings)
     missing = [seat.display_name for seat in state.seats if seat.on_panel and not seat.counted]
     submitted = [seat.display_name for seat in state.seats if seat.counted]
-    return missing, submitted
+    drafts = sum(
+        1 for seat in state.seats if seat.on_panel and has_started(seat.sheet) and not seat.counted
+    )
+    return missing, submitted, drafts
 
 
 async def record_result(
@@ -162,9 +166,9 @@ async def record_result(
         )
         if not own_submitted:
             raise PanelChairSheetRequiredError(panel_wording()["chair_sheet_required"])
-        missing, submitted_by = await _panel_names(locked, check_run_id, settings)
+        missing, submitted_by, drafts = await _panel_names(locked, check_run_id, settings)
         run = await locked.get(CheckRun, check_run_id)
-        return missing, await snapshot_for_run(locked, run, submitted_by)
+        return missing, await snapshot_for_run(locked, run, submitted_by, drafts)
 
     return await decide_report(
         session,
@@ -191,6 +195,11 @@ async def reopen_result(
 ) -> ReportOut:
     owner_id = await require_chair(session, chair_id, check_run_id)
     await session.rollback()
+
+    async def inside_lock(locked: AsyncSession) -> None:
+        # Still the chair, now that nothing else can move the panel.
+        await require_chair(locked, chair_id, check_run_id)
+
     return await reopen_report(
         session,
         check_run_id,
@@ -200,4 +209,5 @@ async def reopen_result(
         expected_revision=expected_revision,
         actor_id=chair_id,
         actor_role="panel_chair",
+        inside_lock=inside_lock,
     )

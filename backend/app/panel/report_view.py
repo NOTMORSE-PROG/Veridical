@@ -66,6 +66,8 @@ def panelist_report_view(public: PublicReportOut, submitted: bool) -> PanelistRe
         if submitted:
             recorded = {
                 "achieved_points": section.achieved_points,
+                "suggested_points": section.suggested_points,
+                "suggestion_label": section.suggestion_label,
                 "rating_basis": section.rating_basis,
                 "rating_basis_label": section.rating_basis_label,
                 "panel_points": section.panel_points,

@@ -234,4 +234,6 @@ def test_refreshed_note_only_when_the_refresh_came_after_the_decision():
     assert refreshed_note(None, decided) is None
     assert refreshed_note(later, None) is None
     assert refreshed_note(decided, later) is None
-    assert "refreshed on 2026-11-28, after the final decision" in refreshed_note(later, decided)
+    assert "refreshed on 2026-11-28, after the panel chair recorded the result" in refreshed_note(
+        later, decided
+    )

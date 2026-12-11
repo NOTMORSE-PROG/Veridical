@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import messages
-from app.audit.service import write_audit_event
+from app.audit.service import actor_stamp, write_audit_event
 from app.config import Settings
 from app.errors import ConflictError, NotFoundError, PanelAssignmentInvalidError
 from app.groups.service import UNSET_PROGRAM_FILTER
@@ -40,6 +40,7 @@ from app.panel.sheet_schemas import (
     PaginatedPanelOverview,
     PanelMemberOut,
 )
+from app.panel.sheet_state import sheet_state
 from app.panel.wording import panel_wording
 
 
@@ -159,6 +160,7 @@ async def set_group_panel(
             check_run_id=None,
             instructor_id=instructor_id,
             payload={
+                **await actor_stamp(session, instructor_id, "instructor"),
                 "group_id": group.id,
                 "instructor_id": instructor_id,
                 "added": added,
@@ -224,6 +226,7 @@ async def set_group_chair(
                 check_run_id=None,
                 instructor_id=instructor_id,
                 payload={
+                    **await actor_stamp(session, instructor_id, "instructor"),
                     "group_id": group.id,
                     "instructor_id": instructor_id,
                     "previous_chair_id": previous,
@@ -301,12 +304,15 @@ async def panel_overview(
     run_ids = [row[1] for row in latest.values()]
     states: dict[int, dict[int, str]] = {}
     if run_ids:
-        for run_id, panelist_id, status in await session.execute(
-            select(PanelSheet.check_run_id, PanelSheet.panelist_id, PanelSheet.status).where(
-                PanelSheet.check_run_id.in_(run_ids)
-            )
+        for run_id, panelist_id, status, revision in await session.execute(
+            select(
+                PanelSheet.check_run_id,
+                PanelSheet.panelist_id,
+                PanelSheet.status,
+                PanelSheet.revision,
+            ).where(PanelSheet.check_run_id.in_(run_ids))
         ):
-            states.setdefault(run_id, {})[panelist_id] = status.value
+            states.setdefault(run_id, {})[panelist_id] = sheet_state(status, revision)
     reports: dict[int, ReadinessReport] = {}
     if run_ids:
         reports = {

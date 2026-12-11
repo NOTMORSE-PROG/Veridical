@@ -1,0 +1,6 @@
+{
+  "_readme": "Wording for the readiness line when the system's own reading has nothing to add up, and for a result the panel chair already recorded. The system's band is a suggestion; the panel scores the criteria and its chair records the result. Plain words, no dashes.",
+  "nothing_to_add_up": "No criterion could be graded automatically, so there is nothing to add up yet. The panel scores the criteria on its own sheets.",
+  "band_kept_with_result": "The system's readiness band at the time the panel chair recorded the result is kept. Assessment rules may differ in a new check.",
+  "band_kept_no_breakdown": "The panel chair's recorded result is retained. The system's readiness band at that time was {band}. The original scoring breakdown is unavailable. The assessment detail shown here is recomputed under the current policy, not the calculation made when the result was recorded."
+}

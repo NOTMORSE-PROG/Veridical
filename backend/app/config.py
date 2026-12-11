@@ -763,22 +763,22 @@ class Settings(BaseSettings):
     pipeline_api_down_degraded_reason: str = (
         "Not graded by AI. The AI service was unavailable, so no completed grade "
         "was recorded for this criterion. AI grading of this criterion will not "
-        "retry automatically in this run. If a report is produced, review the "
-        "manuscript and record your own judgment there. You can also start a new check later."
+        "retry automatically in this run. If a report is produced, the "
+        "panel can score this criterion on its own sheet. You can also start a new check later."
     )
     pipeline_ai_not_configured_degraded_reason: str = (
         "Not graded by AI. No usable AI configuration was available for this check, "
         "so no completed AI grade was recorded for this criterion. AI grading of "
         "this criterion will not retry automatically in this run. If a report is "
-        "produced, review the manuscript and record your own judgment there. You "
+        "produced, the panel can score this criterion on its own sheet. You "
         "can also start a new check after AI configuration is available."
     )
     pipeline_ai_key_rejected_degraded_reason: str = (
         "Not graded by AI. The configured AI key was rejected during an AI request, "
         "and no applicable alternative completed that request. No completed AI "
         "grade was recorded for this criterion. AI grading of this criterion will "
-        "not retry automatically in this run. If a report is produced, review the "
-        "manuscript and record your own judgment there. You can also start a new "
+        "not retry automatically in this run. If a report is produced, the "
+        "panel can score this criterion on its own sheet. You can also start a new "
         "check after AI access is restored."
     )
     # The scheduler always waits for accepted-request wakeups. Production

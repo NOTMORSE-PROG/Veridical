@@ -1378,7 +1378,7 @@ async def test_refreshing_a_decided_check_needs_confirmation_and_the_report_says
         printed = _pdf_text(
             build_report_pdf(await get_report_export_data(session, run_id, instructor_id))
         )
-        assert f"refreshed on {date}, after the final decision was recorded" in printed
+        assert f"refreshed on {date}, after the panel chair recorded the result" in printed
         link = await create_share_link(session, run_id, instructor_id, None)
         shared = await get_shared_report(session, link.token)
         assert shared.report.so_tags_refreshed_note == report.so_tags_refreshed_note

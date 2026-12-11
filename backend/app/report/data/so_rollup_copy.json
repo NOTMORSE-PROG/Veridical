@@ -17,5 +17,5 @@
   "untagged_many": "{count} applied criteria are not tagged with any Student Outcome and appear under none.",
   "rating_percent_label": "Share of possible points",
   "reported_only_note": "{code} ({set_title}) includes points from a rubric that is reported only in this check and does not count toward the readiness band: {titles}.",
-  "refreshed_after_decision": "The Student Outcome tags of this check were refreshed on {date}, after the final decision was recorded. The outcome rows below use the refreshed tags; the decision was made before that."
+  "refreshed_after_decision": "The Student Outcome tags of this check were refreshed on {date}, after the panel chair recorded the result. The outcome rows below use the refreshed tags; the result was recorded before that."
 }

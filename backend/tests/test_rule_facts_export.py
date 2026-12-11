@@ -193,14 +193,14 @@ def test_pending_and_instructor_resolved_facts_retain_their_distinct_relationshi
     data.report.decision = None
     pdf = build_report_pdf(data)
     text = _text(pdf)
-    detail_text = text.split("Needs Your Review", 1)[1]
+    detail_text = text.split("Left for the panel to score", 1)[1]
     assert detail_text.count("PENDING_GLOSSARY") == 1
     assert 'The saved heading lookup searched for "glossary".' in text
     assert "Earlier recorded rule facts" in text
     assert "Grade 2: RESOLVED_ABSTRACT" in text
     assert 'The saved heading lookup matched "ABSTRACT" for "abstract".' in text
     assert "I reviewed the full manuscript and recorded a different grade." in text
-    assert "Not yet resolved" in text
+    assert "Left for the panel to score. This is why" in text
     with fitz.open(stream=pdf, filetype="pdf") as document:
         for page in document:
             page_text = page.get_text()

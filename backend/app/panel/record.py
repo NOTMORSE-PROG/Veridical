@@ -33,4 +33,9 @@ async def result_record(
         recorded_by_role=role,
         recorded_at=report.decided_at,
         missing_sheets=report.decision_missing_sheets,
+        missing_sheet_count=(
+            len(report.decision_missing_sheets)
+            if report.decision_missing_sheets is not None
+            else None
+        ),
     )

@@ -246,7 +246,7 @@ def select_resolution(
         if detail.get("support_withheld"):
             raise ConflictError(
                 "The evidence review did not establish this suggested grade. "
-                "Record your own criterion judgment and reason instead."
+                "The panel can score this criterion on its own sheet instead."
             )
         if majority_verdict is None:
             # Covers both "the vote genuinely tied" and "the AI never ran at

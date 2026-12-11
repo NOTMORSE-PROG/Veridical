@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.service import write_audit_event
+from app.audit.service import actor_stamp, write_audit_event
 from app.config import Settings
 from app.errors import (
     NotFoundError,
@@ -51,6 +51,7 @@ from app.panel.sheet_schemas import (
     SheetEntryOut,
     SheetSectionOut,
 )
+from app.panel.sheet_state import sheet_state
 from app.panel.wording import panel_wording
 
 
@@ -174,7 +175,8 @@ def sheet_out(
         sheet_id=sheet.id,
         check_run_id=sheet.check_run_id,
         status=sheet.status.value,
-        revision=sheet.revision,
+        state=sheet_state(sheet.status, sheet.revision),  # type: ignore[arg-type]
+        revision=sheet.revision or 0,
         submitted_at=sheet.submitted_at,
         reopened_at=sheet.reopened_at,
         editable=sheet.status != PanelSheetStatus.submitted
@@ -232,12 +234,60 @@ async def _create_entries(
             )
 
 
+async def _unsaved_sheet(
+    session: AsyncSession, panelist_id: int, check_run: CheckRun, parts: list[SheetPart]
+) -> PanelSheetOut:
+    """The sheet as it would open, built without writing a row. The entries
+    are plain objects the session never sees, so nothing is persisted."""
+    results = await stored_results(session, check_run.id)
+    entries: dict[int, PanelSheetEntry] = {}
+    for part in parts:
+        for row in part.rows:
+            proposal = None
+            if row.criterion.scope != CriterionScope.presentation:
+                result = results.get(row.criterion.id)
+                if result is not None:
+                    proposal = ai_proposal(result.detail, result.outcome.value, row.scale)
+            prefilled = proposal if proposal is not None and proposal.decided else None
+            entries[row.criterion.id] = PanelSheetEntry(
+                criterion_id=row.criterion.id,
+                rubric_position=part.position,
+                scope=row.criterion.scope,
+                ai_level_name=proposal.level_name if proposal else None,
+                ai_points=proposal.points if proposal else None,
+                ai_snapshot=proposal.snapshot if proposal else None,
+                level_name=prefilled.level_name if prefilled else None,
+                points=prefilled.points if prefilled else None,
+                updated_at=check_run.finished_at or datetime.now(UTC),
+            )
+    sheet = PanelSheet(
+        id=0,
+        check_run_id=check_run.id,
+        panelist_id=panelist_id,
+        status=PanelSheetStatus.draft,
+        revision=0,
+    )
+    reference = await reference_proposals(session, check_run.id, parts, entries)
+    roles = await _roles(session, panelist_id, check_run.id)
+    return sheet_out(sheet, parts, entries, reference, roles=roles)
+
+
 async def open_sheet(
     session: AsyncSession, panelist_id: int, check_run_id: int, settings: Settings
 ) -> PanelSheetOut:
     await resolve_assigned_run(session, panelist_id, check_run_id)
     check_run = await session.get(CheckRun, check_run_id)
     parts = await sheet_layout(session, check_run, settings)
+    if await result_is_recorded(session, check_run_id):
+        existing = await session.scalar(
+            select(PanelSheet).where(
+                PanelSheet.check_run_id == check_run_id, PanelSheet.panelist_id == panelist_id
+            )
+        )
+        if existing is None:
+            # The sheet is frozen and nothing was started, so reading it must
+            # not leave a draft behind: show it from the layout, unsaved.
+            return await _unsaved_sheet(session, panelist_id, check_run, parts)
     # Two first opens at once (two tabs) must make one sheet: the unique
     # pair decides, and the loser reads the winner's sheet.
     created = await session.scalar(
@@ -355,6 +405,7 @@ async def set_entry(
             event_type="panel_sheet_override_set",
             check_run_id=check_run_id,
             payload={
+                **await actor_stamp(session, panelist_id, "panelist"),
                 "sheet_id": sheet.id,
                 "panelist_id": panelist_id,
                 "criterion_id": criterion_id,
@@ -399,7 +450,12 @@ async def accept_all(
             session,
             event_type="panel_sheet_suggestions_accepted",
             check_run_id=check_run_id,
-            payload={"sheet_id": sheet.id, "panelist_id": panelist_id, "count": accepted},
+            payload={
+                **await actor_stamp(session, panelist_id, "panelist"),
+                "sheet_id": sheet.id,
+                "panelist_id": panelist_id,
+                "count": accepted,
+            },
         )
     return await _finish(session, sheet, check_run_id, settings)
 
@@ -431,6 +487,11 @@ async def submit_sheet(
         session,
         event_type="panel_sheet_submitted",
         check_run_id=check_run_id,
-        payload={"sheet_id": sheet.id, "panelist_id": panelist_id, "revision": sheet.revision},
+        payload={
+            **await actor_stamp(session, panelist_id, "panelist"),
+            "sheet_id": sheet.id,
+            "panelist_id": panelist_id,
+            "revision": sheet.revision,
+        },
     )
     return await _finish(session, sheet, check_run_id, settings)

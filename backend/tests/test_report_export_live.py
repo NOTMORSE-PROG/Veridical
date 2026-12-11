@@ -431,7 +431,7 @@ def test_export_never_drops_a_pending_criterion_from_a_decided_report(client, ap
     assert "Chapter 1 states the research problem clearly enough to defend" in full_text
     # A decided report is not a draft -- must not claim to be one.
     assert "Needs Your Review" not in full_text
-    assert "Unresolved At Time Of Decision" in full_text
+    assert "Not scored by the panel when the result was recorded" in full_text
     assert "No grade has been accepted for this criterion." in full_text
 
 
@@ -654,7 +654,7 @@ def test_export_marks_an_undecided_report_draft_with_the_watermark_and_footer_li
     doc = fitz.open(stream=resp.content, filetype="pdf")
     full_text = "\n".join(page.get_text() for page in doc)
     assert "DRAFT" in full_text
-    assert "no final decision yet" in full_text
+    assert "has not recorded a result yet" in full_text
     assert "not an automated grade" in full_text
 
 

@@ -24,6 +24,11 @@ class PanelProgress(BaseModel):
     with_panel: int = 0
     result_recorded: int = 0
     no_panel_or_chair: int = 0
+    # `no_panel_or_chair` split the way the Panel page shows it: a group with
+    # people on its panel but nobody named chair yet, and a group with no
+    # active panelist at all. The two add up to `no_panel_or_chair`.
+    panel_without_chair: int = 0
+    no_panel: int = 0
 
 
 class DashboardStats(BaseModel):

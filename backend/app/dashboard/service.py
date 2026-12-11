@@ -54,8 +54,12 @@ async def panel_progress(session: AsyncSession, latest_run_ids) -> PanelProgress
     active_seat = (
         select(PanelAssignment.id)
         .join(Instructor, Instructor.id == PanelAssignment.panelist_id)
+        .join(Group, Group.id == PanelAssignment.group_id)
         .where(
             PanelAssignment.group_id == Manuscript.group_id,
+            # A manuscript filed under another instructor's group does not
+            # count that group's panel (the same rule as the report's points).
+            Group.instructor_id == Manuscript.instructor_id,
             Instructor.role == AccountRole.panelist,
             Instructor.deactivated_at.is_(None),
         )
@@ -77,6 +81,12 @@ async def panel_progress(session: AsyncSession, latest_run_ids) -> PanelProgress
                 func.count()
                 .filter(ReadinessReport.decision.is_(None), ~(has_panel & has_chair))
                 .label("no_panel_or_chair"),
+                func.count()
+                .filter(ReadinessReport.decision.is_(None), has_panel, ~has_chair)
+                .label("panel_without_chair"),
+                func.count()
+                .filter(ReadinessReport.decision.is_(None), ~has_panel)
+                .label("no_panel"),
             )
             .select_from(CheckRun)
             .join(Manuscript, Manuscript.id == CheckRun.manuscript_id)
@@ -88,6 +98,8 @@ async def panel_progress(session: AsyncSession, latest_run_ids) -> PanelProgress
         with_panel=row.with_panel,
         result_recorded=row.result_recorded,
         no_panel_or_chair=row.no_panel_or_chair,
+        panel_without_chair=row.panel_without_chair,
+        no_panel=row.no_panel,
     )
 
 

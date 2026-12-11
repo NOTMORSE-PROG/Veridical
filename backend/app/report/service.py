@@ -21,7 +21,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit.service import write_audit_event
+from app.audit.service import actor_stamp, write_audit_event
 from app.checks.citations.history_review import citation_metadata_review_warning
 from app.checks.escalation import (
     NEEDS_REVIEW_OUTCOMES,
@@ -133,6 +133,7 @@ from app.report.scoring import (
     ScoringResult,
     flag_ai_verdict_summary,
     score_check_run,
+    scoring_copy,
     scoring_result_as_dict,
 )
 from app.report.so_rollup import OutcomeTag, build_so_rollup, refreshed_note
@@ -967,19 +968,12 @@ async def report_out_for_check_run(
                 composite_score=float(report.composite_score)
                 if report.composite_score is not None
                 else None,
-                reason=(
-                    "The readiness band recorded with the instructor's decision is preserved. "
-                    "Assessment rules may differ in a new check."
-                ),
+                reason=scoring_copy()["band_kept_with_result"],
             )
         else:
             assessment_provenance = "recomputed_without_recorded_breakdown"
-            scoring_payload["reason"] = (
-                "The instructor's decision is retained. Its recorded readiness band was "
-                f"{report.status.value.replace('_', ' ')}. "
-                "The original scoring breakdown is unavailable. "
-                "The assessment detail shown here is "
-                "recomputed under the current policy, not the original decision's calculation."
+            scoring_payload["reason"] = scoring_copy()["band_kept_no_breakdown"].format(
+                band=report.status.value.replace("_", " ")
             )
     pending_review_count = await session.scalar(
         select(func.count())
@@ -2352,7 +2346,7 @@ async def decide_report(
         raise ConflictError(
             panel_wording()["choose_result"]
             if panel_chair
-            else "Choose an available instructor decision."
+            else panel_wording()["choose_instructor_decision"]
         ) from error
     actor = instructor_id if actor_id is None else actor_id
     async with assessment_write(session, check_run_id, instructor_id, expected_revision) as report:
@@ -2432,8 +2426,7 @@ async def decide_report(
             created_at=report.decided_at,
             payload={
                 "instructor_id": actor,
-                "actor_id": actor,
-                "actor_role": actor_role,
+                **await actor_stamp(session, actor, actor_role),
                 "decision": decision,
                 "note": stripped_note,
                 "missing_sheets": missing_sheets,
@@ -2469,8 +2462,11 @@ async def reopen_report(
     expected_revision: int,
     actor_id: int | None = None,
     actor_role: str = "instructor",
+    inside_lock: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> ReportOut:
-    """Explicitly reopen the reviewed decision without erasing its audit history."""
+    """Explicitly reopen the reviewed decision without erasing its audit history.
+    `inside_lock` runs once the report row is locked, so a check made there
+    (the chair is still the chair) cannot go stale before the change."""
     actor = instructor_id if actor_id is None else actor_id
     minimum = (settings or get_settings()).resolution_reason_min_length
     if not reason or len(reason.strip()) < minimum:
@@ -2478,6 +2474,8 @@ async def reopen_report(
     async with assessment_write(
         session, check_run_id, instructor_id, expected_revision, allow_decided=True
     ) as report:
+        if inside_lock is not None:
+            await inside_lock(session)
         if report.decision is None:
             raise ConflictError("This report hasn't been decided yet. There's nothing to reopen.")
         prior_decision = report.decision.value
@@ -2499,8 +2497,7 @@ async def reopen_report(
             created_at=await session.scalar(select(func.clock_timestamp())),
             payload={
                 "instructor_id": actor,
-                "actor_id": actor,
-                "actor_role": actor_role,
+                **await actor_stamp(session, actor, actor_role),
                 "reason": reason.strip(),
                 "prior_missing_sheets": prior_missing,
                 "prior_decision": prior_decision,

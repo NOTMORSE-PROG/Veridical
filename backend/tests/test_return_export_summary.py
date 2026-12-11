@@ -75,7 +75,7 @@ def test_return_is_on_the_first_page_before_the_distinct_system_band():
         assert "Returning did not grade or exclude them" in first
         assert "Composite detail: not available" not in first
         assert "Composite detail: not available" in text(document)
-        assert "Reopen the report before recording or changing their judgments" in text(document)
+        assert "The panel chair can reopen the result" in text(document)
 
 
 def test_mixed_composite_and_rubric_formula_keep_their_actual_partial_coverage():
@@ -144,15 +144,19 @@ def test_front_summary_link_reaches_the_complete_decision_note(note):
         summary_links = [
             link
             for link in links
-            if "See decision reason and full decision record."
+            if "See the result's reason and full record."
             in " ".join(document[0].get_textbox(fitz.Rect(link["from"]) + (-2, -2, 2, 2)).split())
         ]
         assert len(summary_links) == 1, (
             "the visible decision summary must have one real destination"
         )
         destination = summary_links[0]["page"]
-        assert any(title == "Final Decision" for _, title, _ in document.get_toc())
-        assert "Final Decision" in document[destination].get_text()
+        assert any(
+            title in ("Panel chair's result", "Instructor decision")
+            for _, title, _ in document.get_toc()
+        )
+        page_text = document[destination].get_text()
+        assert "Panel chair's result" in page_text or "Instructor decision" in page_text
         assert " ".join(note.split()) in " ".join(text(document).split())
 
 
@@ -195,7 +199,9 @@ def test_ungraded_export_preserves_only_the_recorded_cause(decision, kind, outco
         if reason and reason.strip():
             assert " ".join(reason.split()) in content
         assert (
-            "Needs Your Review" if decision is None else "Unresolved At Time Of Decision"
+            "Left for the panel to score"
+            if decision is None
+            else "Not scored by the panel when the result was recorded"
         ) in content
         if kind == "semantic" and outcome == "escalated":
             assert "No AI explanation is available for this review item." in content

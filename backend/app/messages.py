@@ -256,7 +256,7 @@ SO_OUTCOME_IN_USE = (
     "criterion to one outcome). Confirm to remove them anyway."
 )
 SO_REFRESH_AFTER_DECISION = (
-    "The final decision for this check is already recorded. Refreshing its Student "
+    "The panel chair has already recorded the result for this check. Refreshing its Student "
     "Outcome tags changes what its report shows, and the report will say so. "
     "Confirm to refresh anyway."
 )

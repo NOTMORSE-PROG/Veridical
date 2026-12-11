@@ -344,7 +344,7 @@ async def test_a_link_without_saved_detail_still_says_whether_each_check_ran(mon
     session = SimpleNamespace(
         get=AsyncMock(side_effect=lambda model, key: link if key == "tok" else run)
     )
-    public = SimpleNamespace(integrity_modules=[], subject=None)
+    public = SimpleNamespace(integrity_modules=[], subject=None, result_record=None)
     monkeypatch.setattr(share, "lock_assessment", AsyncMock())
     monkeypatch.setattr(share, "report_out_for_check_run", AsyncMock(return_value=report))
     monkeypatch.setattr(share, "flags_for_check_run", AsyncMock(return_value=[]))

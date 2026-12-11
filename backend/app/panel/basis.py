@@ -9,9 +9,10 @@ the sheet offers; the pass mark is then read against that mean.
 Once the panel's chair records a result, the basis is written down with it
 (`snapshot_for_run`) and every reader takes that snapshot while the result
 stands, so a later change to the panel or to an account cannot move the
-official points. A check an instructor decided before panels existed, with no
-submitted sheet to speak of, keeps reading as that instructor's recorded
-result (`legacy_recorded`).
+official points. A decision with no snapshot (recorded before the panel
+recorded results) rests on the instructor's recorded basis whatever sheets
+exist, and reads as that recorded result (`legacy_recorded`); no panel or
+account change can move it.
 
 The report's rubric sections, the share link, the PDF and the Overview's pass
 counts all take their numbers from here, so one manuscript never reads
@@ -28,14 +29,15 @@ from typing import Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.enums import AccountRole, PanelSheetStatus
 from app.models.group import Group
 from app.models.instructor import Instructor
 from app.models.manuscript import Manuscript
 from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
 from app.models.rubric import Criterion, Rubric
-from app.models.run import CheckRun, ReadinessReport
-from app.pipeline.applied_rubrics import applied_rubrics
+from app.models.run import CheckRun, CheckRunRubric, ReadinessReport
+from app.pipeline.applied_rubrics import applied_rubrics, effective_pass_mark
 from app.report.judgments import criterion_scale
 
 PanelState = Literal["met", "below", "waiting"]
@@ -53,9 +55,11 @@ class PanelBasis:
     # offered then, and who had submitted. Live bases work these out.
     max_points: dict[int, Decimal] = field(default_factory=dict)
     submitted_by: list[str] = field(default_factory=list)
+    drafts: int = 0
+    pass_marks: dict[int, Decimal] = field(default_factory=dict)
     from_snapshot: bool = False
-    # Decided by an instructor before panels and no sheet submitted since:
-    # that decision's own recorded points are what the check reads as.
+    # A decision with no snapshot: its own recorded points are what the check
+    # reads as, and the live panel's sheets are not consulted for them.
     legacy_recorded: bool = False
 
 
@@ -102,12 +106,15 @@ def sheet_max_points(rubric: Rubric) -> Decimal:
 def rubric_panel_points(rubric: Rubric, basis: PanelBasis, pass_mark: Decimal) -> RubricPanelPoints:
     totals = basis.totals.get(rubric.id, [])
     mean = sum(totals, Fraction(0)) / len(totals) if totals else None
+    # A snapshot carries the points on offer and the pass mark it was recorded
+    # with; both are read back as stored, even when the stored points are 0.
+    max_points = basis.max_points.get(rubric.id)
     return RubricPanelPoints(
         mean=mean,
-        max_points=basis.max_points.get(rubric.id) or sheet_max_points(rubric),
+        max_points=max_points if max_points is not None else sheet_max_points(rubric),
         sheets=len(totals),
         assigned=basis.assigned,
-        pass_mark=pass_mark,
+        pass_mark=basis.pass_marks.get(rubric.id, pass_mark),
     )
 
 
@@ -184,11 +191,18 @@ async def panel_basis_for_runs(session: AsyncSession, run_ids: list[int]) -> dic
         if decision is not None and snapshot is not None:
             bases[run_id] = basis_from_snapshot(snapshot)
             continue
+        if decision is not None:
+            # Decided without a snapshot: the sheets play no part in its points.
+            bases[run_id] = PanelBasis(
+                assigned=assigned.get(run_id, 0),
+                submitted=len(sheets[run_id]),
+                legacy_recorded=True,
+            )
+            continue
         bases[run_id] = PanelBasis(
             assigned=assigned.get(run_id, 0),
             submitted=len(sheets[run_id]),
             totals=totals[run_id],
-            legacy_recorded=decision is not None and not sheets[run_id],
         )
     return bases
 
@@ -205,13 +219,19 @@ def basis_from_snapshot(snapshot: dict) -> PanelBasis:
         max_points={
             int(rubric_id): Decimal(item["max_points"]) for rubric_id, item in rubrics.items()
         },
+        pass_marks={
+            int(rubric_id): Decimal(item["pass_mark"])
+            for rubric_id, item in rubrics.items()
+            if item.get("pass_mark") is not None
+        },
         submitted_by=list(snapshot.get("submitted_by", [])),
+        drafts=int(snapshot.get("drafts", 0)),
         from_snapshot=True,
     )
 
 
 async def snapshot_for_run(
-    session: AsyncSession, check_run: CheckRun, submitted_by: list[str]
+    session: AsyncSession, check_run: CheckRun, submitted_by: list[str], drafts: int = 0
 ) -> dict:
     """The panel's points on every rubric of the check as they are right now,
     in the form stored with a recorded result: per rubric the mean, the points
@@ -219,12 +239,26 @@ async def snapshot_for_run(
     fractions), and the names of the people who had submitted."""
     basis = (await panel_basis_for_runs(session, [check_run.id]))[check_run.id]
     rubrics: dict[str, dict] = {}
+    recorded_marks = dict(
+        (
+            await session.execute(
+                select(CheckRunRubric.rubric_id, CheckRunRubric.pass_mark).where(
+                    CheckRunRubric.check_run_id == check_run.id
+                )
+            )
+        ).all()
+    )
+    settings = get_settings()
     for rubric in await applied_rubrics(session, check_run, with_criteria=True):
+        mark = recorded_marks.get(rubric.id)
+        if mark is None:
+            mark = effective_pass_mark(rubric, settings)
         totals = basis.totals.get(rubric.id, [])
         mean = sum(totals, Fraction(0)) / len(totals) if totals else None
         rubrics[str(rubric.id)] = {
             "points": str(mean) if mean is not None else None,
             "max_points": str(sheet_max_points(rubric)),
+            "pass_mark": str(mark),
             "sheets": len(totals),
             "totals": [str(total) for total in totals],
         }
@@ -232,6 +266,7 @@ async def snapshot_for_run(
         "assigned": basis.assigned,
         "submitted": basis.submitted,
         "submitted_by": submitted_by,
+        "drafts": drafts,
         "rubrics": rubrics,
     }
 

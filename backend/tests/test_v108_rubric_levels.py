@@ -174,8 +174,7 @@ def test_the_pass_mark_is_printed_out_of_100_with_the_rubrics_own_points():
     )
     notes = section_notes(section)
     assert notes[1] == (
-        "Pass mark for this rubric: 75 out of 100 (12 of 16 points). "
-        "The recorded rating reaches it."
+        "Pass mark for this rubric: 75 out of 100 (12 of 16 points). The recorded points reach it."
     )
     assert not any("%" in note for note in notes)
 

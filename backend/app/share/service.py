@@ -19,6 +19,7 @@ from app.models.share import ShareLink
 from app.pipeline.service import get_check_run
 from app.report.assessment import lock_assessment
 from app.report.module_scope import module_states, public_coverage, public_modules
+from app.report.rubric_sections import rubric_section_copy
 from app.report.schemas import (
     CriterionResultOut,
     PublicCriterionResultOut,
@@ -263,6 +264,32 @@ def _automatic_grade_fields(row: CriterionResultOut) -> dict:
     }
 
 
+def _level_label(row: CriterionResultOut) -> str | None:
+    if row.level is None:
+        return None
+    copy = rubric_section_copy()
+    return copy[
+        "level_label_recorded_before_panels" if row.resolution else "level_label_suggestion"
+    ]
+
+
+def _to_public_section_points(section) -> dict:
+    """Points a person recorded stay `achieved_points`; the system's own
+    reading is `suggested_points` with a label, so a suggestion is never
+    published under the name of a recorded grade."""
+    if section.rating_basis == "recorded":
+        return {
+            "achieved_points": section.achieved_points,
+            "rating_percent": section.rating_percent,
+        }
+    return {
+        "suggested_points": section.achieved_points,
+        "suggestion_label": rubric_section_copy()["suggestion_label"]
+        if section.achieved_points is not None
+        else None,
+    }
+
+
 def _to_public_row(r: CriterionResultOut) -> PublicCriterionResultOut:
     """One criterion row as the public link shows it. The report's flat list
     and its per-rubric sections both use this, so a field kept private in
@@ -296,6 +323,7 @@ def _to_public_row(r: CriterionResultOut) -> PublicCriterionResultOut:
         # showing the AI's own superseded evidence as if it were
         # final.
         resolved=r.resolution is not None,
+        level_label=_level_label(r),
         **_automatic_grade_fields(r),
     )
 
@@ -371,9 +399,8 @@ def _to_public_report(report: ReportOut) -> PublicReportOut:
                 kind=section.kind,
                 position=section.position,
                 counts_toward_readiness=section.counts_toward_readiness,
-                achieved_points=section.achieved_points,
                 max_points=section.max_points,
-                rating_percent=section.rating_percent,
+                **_to_public_section_points(section),
                 rating_basis=section.rating_basis,
                 rating_basis_label=section.rating_basis_label,
                 # Aggregates only: the mean, how many sheets it comes from
@@ -448,6 +475,12 @@ async def get_shared_report(session: AsyncSession, token: str) -> SharedReportOu
     flags = await flags_for_check_run(session, check_run.id)
     snapshot, state = await _public_details(session, link, report)
     public = _to_public_report(report)
+    # Anyone holding the link sees the recorder's role, not a person's name,
+    # and how many sheets were missing, not whose.
+    if public.result_record is not None:
+        public.result_record = public.result_record.model_copy(
+            update={"recorded_by_name": None, "missing_sheets": None}
+        )
     if snapshot is not None:
         public.subject = snapshot.subject
         # Filtered again on read: links saved before a field was withheld

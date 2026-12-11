@@ -212,6 +212,9 @@ class PanelSheetOut(BaseModel):
     sheet_id: int
     check_run_id: int
     status: SheetStatus
+    # Where the sheet stands for everyone else: a sheet that was only opened
+    # is "not_started" until something on it is saved.
+    state: SheetState = "not_started"
     revision: int
     submitted_at: datetime | None
     reopened_at: datetime | None
@@ -275,7 +278,7 @@ class AiProposalOut(LevelPointsOut):
 class ComparisonEntryOut(BaseModel):
     panelist_id: int | None
     sheet_id: int
-    state: SheetStatus
+    state: SheetState
     level_name: str | None
     points: float | None
     override_reason: str | None
@@ -303,7 +306,7 @@ class ComparisonCriterionOut(BaseModel):
 class ComparisonTotalOut(BaseModel):
     panelist_id: int | None
     sheet_id: int
-    state: SheetStatus
+    state: SheetState
     total_points: float
     max_points: float
     complete: bool
@@ -320,7 +323,7 @@ class ComparisonSectionOut(BaseModel):
     criteria: list[ComparisonCriterionOut]
     totals: list[ComparisonTotalOut]
     panel_mean_total: float | None
-    # Null unless everyone on the panel has submitted.
+    # True or False once one sheet is in (the report's rule); null while waiting.
     meets_pass_mark_by_panel_mean: bool | None
     # The report's own met / below / waiting for this rubric.
     panel_state: Literal["met", "below", "waiting"] = "waiting"
@@ -399,6 +402,9 @@ class PanelistSectionOut(BaseModel):
     needs_review: bool
     # Withheld (null) until this panelist's sheet is submitted.
     achieved_points: float | None = None
+    # The system's own reading, labelled as a suggestion.
+    suggested_points: float | None = None
+    suggestion_label: str | None = None
     rating_basis: RatingBasisName | None = None
     rating_basis_label: str | None = None
     # The panel's mean on this rubric, the sheets it comes from and how it

@@ -15,6 +15,7 @@ from app.models.run import CheckRun, ReadinessReport
 from app.panel.chair import chair_of_group, chair_out
 from app.panel.reach import reachable_runs
 from app.panel.sheet_schemas import HomeCheckOut, HomeGroupOut, PanelHomeOut
+from app.panel.sheet_state import sheet_state
 
 
 async def panel_home(
@@ -55,7 +56,7 @@ async def panel_home(
         )
         rows = list(
             await session.execute(
-                select(ranked, PanelSheet.status, ReadinessReport.decision)
+                select(ranked, PanelSheet.status, PanelSheet.revision, ReadinessReport.decision)
                 .outerjoin(
                     PanelSheet,
                     (PanelSheet.check_run_id == ranked.c.check_run_id)
@@ -73,7 +74,7 @@ async def panel_home(
                     check_run_id=row.check_run_id,
                     manuscript_original_filename=row.filename,
                     finished_at=row.finished_at,
-                    sheet_state=row.status.value if row.status is not None else "not_started",
+                    sheet_state=sheet_state(row.status, row.revision),
                     result_recorded=row.decision is not None,
                 )
             )

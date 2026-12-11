@@ -1225,8 +1225,7 @@ def _report_footer_parts(report, styles, font, generated_at):
             footer_mode_style,
         ),
         Paragraph(
-            "This report reflects the instructor's own review and decisions. "
-            "It is not an automated grade.",
+            escape(rubric_section_copy()["footer_basis"]),
             footer_style,
         ),
         Paragraph(
@@ -1718,13 +1717,11 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             )
             if report.decision == "returned":
                 flow.append(Paragraph("Returning did not grade or exclude them.", styles["body"]))
-            flow.append(
-                Paragraph("Reopen the report before changing their judgments.", styles["body"])
-            )
+            flow.append(Paragraph(rubric_section_copy()["pending_reopen_line"], styles["body"]))
         flow.append(
             Paragraph(
                 '<link href="#instructor-decision-record">'
-                "See decision reason and full decision record.</link>",
+                f"{escape(rubric_section_copy()['record_link'])}</link>",
                 styles["caption"],
             )
         )
@@ -2031,16 +2028,17 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     if pending:
         flow.append(
             Paragraph(
-                "Needs Your Review" if is_draft else "Unresolved At Time Of Decision", styles["h2"]
+                escape(
+                    rubric_section_copy()[
+                        "pending_heading_draft" if is_draft else "pending_heading_recorded"
+                    ]
+                ),
+                styles["h2"],
             )
         )
         if not is_draft:
             flow.append(
-                Paragraph(
-                    "These criteria remain unresolved. Reopen the report before recording "
-                    "or changing their judgments.",
-                    styles["body"],
-                )
+                Paragraph(escape(rubric_section_copy()["pending_note_recorded"]), styles["body"])
             )
         for row in pending:
             criterion_start = len(flow)
@@ -2060,9 +2058,11 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
                     else []
                 ),
                 Paragraph(
-                    "Not yet resolved. This is why this export is marked DRAFT."
-                    if is_draft
-                    else "Not yet resolved when the instructor recorded this decision.",
+                    escape(
+                        rubric_section_copy()[
+                            "pending_row_draft" if is_draft else "pending_row_recorded"
+                        ]
+                    ),
                     styles["body_bold"],
                 ),
             ]
@@ -2872,7 +2872,10 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
     decision_start = len(flow)
     flow.append(
         _navigation_heading(
-            "Final Decision", styles["h2"], "instructor-decision-record", "Final Decision"
+            escape(_result_heading(report)),
+            styles["h2"],
+            "instructor-decision-record",
+            _result_heading(report),
         )
     )
     if report.decision:
@@ -2912,27 +2915,35 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
             flow.append(note_table)
         # BUG-081: this used to be silent for a decided report -- the
         # undecided branch below always said so, the decided branch never
-        # did, even though "Unresolved At Time Of Decision" above can be
+        # did, even though the "not scored by the panel" heading above can be
         # non-empty for a decided report too.
         if pending:
             flow.append(Spacer(1, 4))
             flow.append(
                 Paragraph(
-                    f"{len(pending)} criteri{'on' if len(pending) == 1 else 'a'} "
-                    f"{'was' if len(pending) == 1 else 'were'} still unresolved when this "
-                    "decision was recorded. See Unresolved At Time Of Decision above.",
+                    escape(
+                        rubric_section_copy()["pending_count_recorded"].format(
+                            count=len(pending),
+                            noun="criterion was" if len(pending) == 1 else "criteria were",
+                            heading=rubric_section_copy()["pending_heading_recorded"],
+                        )
+                    ),
                     styles["body"],
                 )
             )
     else:
-        undecided = Paragraph("This manuscript has no final decision yet.", styles["body"])
+        undecided = Paragraph(escape(rubric_section_copy()["no_result_yet"]), styles["body"])
         undecided.keepWithNext = bool(pending)
         flow.append(undecided)
         if pending:
             flow.append(
                 Paragraph(
-                    f"{len(pending)} criteri{'on' if len(pending) == 1 else 'a'} still needed the "
-                    "instructor's review at the time this document was generated.",
+                    escape(
+                        rubric_section_copy()["pending_count_draft"].format(
+                            count=len(pending),
+                            noun="criterion was" if len(pending) == 1 else "criteria were",
+                        )
+                    ),
                     styles["body"],
                 )
             )
@@ -2968,7 +2979,12 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
         *[(label, f"module-{kind}") for kind, label in _CHECK_KIND_LABEL.items()],
         *([("Comments on the manuscript", "manuscript-comments")] if comment_section else []),
         ("Source and review details", "report-source-details"),
-        ("Full instructor decision", "instructor-decision-record"),
+        (
+            rubric_section_copy()[
+                "destination_chair" if _result_by_chair(report) else "destination_instructor"
+            ],
+            "instructor-decision-record",
+        ),
     ]
     for label, key in destinations:
         contents.extend(
@@ -3010,12 +3026,13 @@ def _build_report_pdf(data: ReportExportData, image_path) -> bytes:
                     parts[part_index] = replacement
                     status, _tone = _result_display(row)
                     grade_copy = (
-                        "Instructor-recorded grade: "
-                        if row.resolution
-                        else "Recorded system outcome: "
-                    ) + status
+                        rubric_section_copy()[
+                            "grade_by_instructor" if row.resolution else "grade_system_suggestion"
+                        ]
+                        + status
+                    )
                     if row.outcome in NEEDS_REVIEW_OUTCOMES and not row.resolution:
-                        grade_copy = "No grade accepted. This criterion needs your review."
+                        grade_copy = rubric_section_copy()["grade_not_proposed"]
                     grade = Paragraph(
                         "<b>"
                         + escape(grade_copy)

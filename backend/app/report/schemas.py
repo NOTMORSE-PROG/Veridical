@@ -560,6 +560,8 @@ class ResultRecordOut(BaseModel):
     recorded_by_role: Literal["panel_chair", "instructor"] | None = None
     recorded_at: datetime | None = None
     missing_sheets: list[str] | None = None
+    # How many were missing: all a public share link carries of them.
+    missing_sheet_count: int | None = None
 
 
 class PanelSummarySectionOut(BaseModel):
@@ -815,6 +817,9 @@ class PublicCriterionResultOut(BaseModel):
     # fact, not the reasoning) — safe to publish, same boundary BUG-052
     # already drew for `rubric_needs_review`.
     resolved: bool = False
+    # Says whose level `level` is: the system's suggestion, or one an
+    # instructor recorded before panels. Never a panel score.
+    level_label: str | None = None
 
 
 class PublicCoverageOut(BaseModel):
@@ -863,9 +868,14 @@ class PublicRubricSectionOut(BaseModel):
     counts_toward_readiness: bool = True
     # None when the rubric has no levelled paper criteria: it has no points
     # formula to transcribe, and no rating is invented for it.
+    # Only points recorded by a person (an instructor's earlier record).
+    # The panel's mean is `panel_points`; the system's own reading is
+    # `suggested_points`, labelled as a suggestion, never as a recorded grade.
     achieved_points: float | None = None
     max_points: float | None = None
     rating_percent: float | None = None
+    suggested_points: float | None = None
+    suggestion_label: str | None = None
     rating_basis: Literal["recorded", "automatic", "panel", "waiting"] | None = None
     rating_basis_label: str | None = None
     panel_points: float | None = None

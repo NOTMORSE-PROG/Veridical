@@ -35,6 +35,10 @@ class AuditLogSummary(BaseModel):
     # plain words say so ("a group that no longer exists"). None for events
     # reached through a manuscript, which name their group above.
     subject_label: str | None = None
+    # Who did it, by display name, and in which role (instructor, panelist or
+    # panel chair). None for events with no person behind them.
+    actor_name: str | None = None
+    actor_role: str | None = None
     prompt_type: str | None
     prompt_version: str | None
     agreement_score: float | None
