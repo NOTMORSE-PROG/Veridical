@@ -44,16 +44,22 @@ The output is a **Readiness Report** with one of three statuses:
 ### 🟢 Capstone Instructor (core)
 - Uploads the required format/rubric (PDF, Word, or other document)
 - Uploads manuscripts to check
-- Reviews parsed criteria, flagged items, and readiness reports
-- Annotates flags, overrides AI verdicts, and makes the final readiness decision
+- Reviews parsed criteria and reads flagged items, panel scores and readiness reports
+- Facilitates rather than grades (D-043, 2026-12-03): sets up rubrics, groups and checks, assigns each group's panel and names its chair, and reads every judgment; does not set levels, act on findings or record the result
 - Supplies the rubrics and manuscripts, manages groups, panel members and the Library, and controls the review workflow; there is no student submission gate.
-- Invites panel members, assigns them to a capstone group's panel, and compares their score sheets with the system's suggestions and their own grades (F10).
+- Invites panel members, assigns them to a capstone group's panel, names one of them chair, follows each group's progress, and may let a panel member revise a submitted sheet before the result is recorded (F10).
 
 ### 🟢 Panel member (invited account, added 2026-11-27, D-039)
 - A faculty member on a capstone group's defense panel, added by the instructor who owns the group and invited with a one-time link (no email is sent; the instructor passes the link on)
 - Sees only the checks of the groups they are assigned to: the manuscript, the evidence, and a score sheet pre-filled with the system's suggested level for each paper criterion
 - Confirms or changes every row (a changed level needs a reason), scores the presentation criteria the system cannot see, comments on places in the paper, and submits
-- Does not see the instructor's recorded grades until their own sheet is submitted, never sees other panel members' sheets or comments, and has no Library, settings, history or decision rights
+- Acts on the check's findings together with the rest of the panel: confirm, dismiss with a reason, restore, or add a note; each finding has one shared state with a named history (D-043)
+- Does not see the other panel members' levels until their own sheet is submitted, never sees another panel member's comments, and has no Library, settings or history pages
+
+### 🟢 Panel chair (one panel member per group, added 2026-12-03, D-043)
+- Named by the instructor; records the group's result (approved for defense / returned for revision / rejected) once their own sheet is submitted, and may reopen it
+- Sees everyone's submitted sheets side by side, the panel's points against each pass mark, the findings summary, and the system's reading labelled as a suggestion
+- Must write a note when the result goes against the panel's own pass-mark reading or the system's suggestion; sheets still missing are named in the record
 
 ### 🟡 Adviser (read-only report links)
 - The proposal says reports are "shared down to the student's individual adviser" (§1.4)
@@ -185,15 +191,15 @@ Combines everything into one explainable output (Objective 4, Fig. 3.12).
 |---|---|---|---|
 | F8.1 | Composite score + three-way status (Ready / Conditionally Ready / Not Ready) | 🟢 | Thresholds visible, not a black box |
 | F8.2 | Flag list with **severity**, **confidence**, **evidence excerpt**, and **page anchor** per flag | 🟢 | Every flag clickable to its evidence |
-| F8.3 | Escalated-items panel ("AI wasn't sure — review these") | 🟢 | Always shown first |
-| F8.4 | Instructor annotation + AI-verdict override per flag | 🟢 | Overrides recorded in audit log |
-| F8.5 | Final decision recording (approve / return for revision / reject) | 🟢 | Terminal decision gate per Fig. 3.12 |
+| F8.3 | Escalated-items panel ("AI wasn't sure — review these") | 🟢 | Always shown first; since D-043 these are criteria the system left for the panel to score, not instructor tasks |
+| F8.4 | Annotation + AI-verdict override per flag | 🟢 | Done by the assigned panel (D-043), one shared state per finding, every action recorded in the audit log with who acted; the instructor reads them |
+| F8.5 | Final decision recording (approve / return for revision / reject) | 🟢 | Recorded by the group's panel chair (D-043); the official rubric points are fixed at that moment; results an instructor recorded before panels keep their record |
 | F8.6 | PDF export of the report | 🟢 | For handing to the group/adviser |
 | F8.7 | Read-only shareable report link (adviser view) | 🟡 | Tokenized URL, revocable |
 | F8.8 | Multi-manuscript overview (all groups at a glance, status per group) | 🟡 | The "faster first check across every group" promise of §1.4 |
 | F8.9 | Instructor-configurable readiness thresholds | ⚪ | Pending adviser input (§10) |
 | F8.10 | Audit log (every check, AI call, override — immutable) | 🟢 | Security requirement Table 3.6 ("immutable audit logs") |
-| F8.11 | **Per-rubric sections with points and pass mark** (V-099, D-038) | 🟢 | One section per applied rubric with its role, points achieved and possible, rating and pass mark; met or not met is stated only for recorded points; a sentence names the rubrics the readiness band is based on |
+| F8.11 | **Per-rubric sections with points and pass mark** (V-099, D-038) | 🟢 | One section per applied rubric with its role, points achieved and possible, rating and pass mark; the official points are the mean of the panel's submitted sheets against the pass mark (Waiting for the panel until a sheet is in), with the system's points shown only as a suggestion; a sentence names the rubrics the readiness band is based on |
 | F8.12 | **Student Outcome roll-up** (V-101) | 🟢 | Points per outcome across every applied rubric, labelled as the share of possible points, with no pass or fail word per outcome; untagged criteria and criteria counted under two outcomes are stated |
 | F8.13 | **Comments pinned to places in the manuscript** (V-104) | 🟢 | The instructor and assigned panel members comment on selected text or a marked area of a PDF page, or on a Word paragraph; a quote not found in the manuscript is shown as the commenter's marking; comments appear in the PDF export, never in the read-only share link |
 | F8.14 | **Overview dashboard** (V-110) | 🟢 | The signed-in landing page: queue counts, readiness distribution, originality and reuse (F7.5) and the AI request meter, each chart with a one-line takeaway, a legend with counts and a table equivalent |
@@ -216,9 +222,11 @@ Combines everything into one explainable output (Objective 4, Fig. 3.12).
 |---|---|---|---|
 | F10.1 | Panel assignment to capstone groups | 🟢 | The instructor puts their own active panel members on a group's panel; every finished check of that group's manuscripts reaches them |
 | F10.2 | Pre-filled score sheet with explicit confirmation | 🟢 | Each paper criterion arrives with the system's suggested level, reasoning and evidence; every row must be confirmed by the panel member, one by one or with one recorded "accept all suggestions" action; changing a level needs a reason; presentation and escalated rows start empty; the sheet cannot be submitted until every row is confirmed. The product never submits a sheet itself (ground rule 1) |
-| F10.3 | Independent panel grading | 🟢 | Until their own sheet is submitted, a panel member does not see the instructor's recorded levels, points, readiness band or finding decisions; they never see another panel member's sheet or comments, and never see a percentage in the interface (pass marks are shown in points) |
-| F10.4 | Instructor comparison | 🟢 | Per criterion: the system's proposal, the instructor's level, each panel member's level and reason, the panel average and spread with a disagreement marker; per rubric: each panel member's total against the pass mark in points. Panel numbers never feed the readiness band |
-| F10.5 | Reopen a submitted sheet | 🟢 | Only the owning instructor can reopen a sheet; recorded in the history |
+| F10.3 | Independent panel grading | 🟢 | Until their own sheet is submitted, a panel member does not see the other members' levels or the panel's points (finding states are shared from the start, D-043); they never see another panel member's comments, and never see a percentage in the interface (pass marks are shown in points) |
+| F10.4 | Panel comparison | 🟢 | Per criterion: the system's proposal, each panel member's level and reason, the panel's levels with an agree or differ marker; per rubric: each panel member's total and the panel mean against the pass mark in points. Read by the instructor; the chair sees it once their own sheet is in. The panel mean is the official rubric result (D-043, replacing "panel numbers never feed the result"); the readiness band stays the system's suggestion |
+| F10.5 | Let a panel member revise a submitted sheet | 🟢 | Only the owning instructor, only before a result is recorded; recorded in the history |
+| F10.6 | Panel chair records the result | 🟢 | One chair per group; the chair's own sheet must be submitted first; missing sheets are named; the panel basis is stored with the result; after recording, sheets and findings are frozen until the chair reopens (D-043) |
+| F10.7 | Shared findings for the panel | 🟢 | Panel members confirm, dismiss (with a reason), restore and annotate findings with the same evidence the instructor sees; one shared state with who acted and when; a warning before changing another member's action |
 
 ---
 
@@ -238,12 +246,12 @@ Combines everything into one explainable output (Objective 4, Fig. 3.12).
 4. On completion → opens the manuscript-first review workspace, with the full Readiness Report available as a secondary destination
 5. (Runs are queued; a second manuscript can be uploaded while one is processing)
 
-### Flow C — Flag review & final decision 🟢
-1. Open a report → summary header: status, composite score, flag counts by severity, **escalated-items count**
-2. Escalated items shown first ("AI wasn't sure") → instructor resolves each (accept AI suggestion / mark pass / mark fail)
+### Flow C — Flag review & final decision 🟢 *(roles changed 2026-12-03, D-043)*
+1. Open a report → summary header: the system's reading (labelled a suggestion), flag counts by severity, criteria left for the panel, and the panel's progress
+2. Criteria the system could not grade are left for the panel to score on their sheets
 3. Filter flags by check type, severity, confidence; click a flag → evidence excerpt with page anchor
-4. Annotate any flag; override any AI verdict (override reasons logged)
-5. Set final decision: **Approve for defense / Return for revision / Reject**
+4. Panel members annotate, confirm, dismiss or restore flags as one shared state (reasons logged with who acted); the instructor reads them
+5. The panel chair records the result: **Approve for defense / Return for revision / Reject**
 6. Export PDF or copy read-only share link for the group's adviser
 
 ### Flow D — Student submission *(withdrawn 2026-10-15)*
@@ -261,7 +269,8 @@ No student login, submission gate, queue, or student resubmission step is requir
 1. Instructor opens Panel, adds a panel member and passes on the one-time invite link, then puts them on a group's panel
 2. The panel member opens the link, sets a password and lands on their own score sheets
 3. On a finished check: the manuscript beside the score sheet; the panel member confirms or changes each suggested level (a reason for each change), scores the presentation criteria, comments on places in the paper, and submits
-4. The instructor compares the panel's sheets with the system's suggestions and their own grades, may reopen a sheet, and records the final decision as before (Flow C)
+4. The instructor names a chair and follows progress; panel members act on the shared findings; the instructor may let a member revise a sheet before the result
+5. The chair, after submitting their own sheet, compares everyone's sheets, writes a note where required, and records the result (Flow C); the instructor reads it
 ---
 
 ## 5. Tech Stack (Final) — with changes from the proposal
@@ -425,7 +434,7 @@ the instructor product. This decision does not waive its separate validation gat
 | Objective 1: Rubric Parsing module | F2 (Flow A, E) |
 | Objective 2: Hybrid Checking Engine + escalation | F3 |
 | Objective 3: four integrity checks | F4, F5, F6, F7 |
-| Objective 4: Readiness Report + Dashboard, instructor decides | F8 (Flows B, C) |
+| Objective 4: Readiness Report + Dashboard, a human decides (the panel chair since D-043) | F8, F10 (Flows B, C, F) |
 | DFD P1–P9 (Fig. 3.5) | P1→F2, P2→F3.1, P3→F3.2, P4→F3.3–3.6, P5→F4, P6→F5, P7→F6, P8→F7, P9→F8.1 |
 | Limitations §1.5 (recommendation-only, narrow contradiction scope, books existence-only, Library coverage depends on instructors adding manuscripts) | F8.5 (final decision human), F4 scope note, F5.5, F7 intro, F7.3 |
 | Security Table 3.6 | F9, F8.10 |

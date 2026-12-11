@@ -1,11 +1,12 @@
 # VERIDICAL
 
-**An AI-assisted quality and integrity assurance platform for academic research** — it checks a CS/IT capstone manuscript against *whatever required format the Capstone Instructor uploads*, runs four integrity checks on the paper itself (internal agreement, citation integrity, statistical forensics, originality/reuse), and produces a readiness report: **Ready / Conditionally Ready / Not Ready**. The Capstone Instructor always makes the final call — VERIDICAL is a decision-support system, never an auto-approver.
+**An AI-assisted quality and integrity assurance platform for academic research** — it checks a CS/IT capstone manuscript against *whatever required format the Capstone Instructor uploads*, runs four integrity checks on the paper itself (internal agreement, citation integrity, statistical forensics, originality/reuse), and produces a readiness report: **Ready / Conditionally Ready / Not Ready**. A human always makes the final call: the group's defense panel scores the manuscript and the panel chair records the result, while the Capstone Instructor sets everything up and reads every judgment. VERIDICAL is a decision-support system, never an auto-approver.
 
 A capstone project of the Technological Institute of the Philippines (BSIT), by Condino · Concepcion · Munoz.
 
-**Instructor-only scope:** instructors upload rubrics and manuscripts, run checks,
-manage the Library, and review reports. Student accounts, a student submission
+**Scope:** instructors upload rubrics and manuscripts, run checks,
+manage the Library, assign each group's panel and read reports; invited panel
+members score the manuscripts they are assigned and the panel chair records the result. Student accounts, a student submission
 gate/queue, and student resubmission screens are outside the product scope.
 Instructors may still share read-only report links; recipients do not get upload,
 review, or decision rights.
