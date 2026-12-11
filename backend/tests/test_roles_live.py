@@ -906,6 +906,156 @@ def test_history_entries_for_panel_actions_name_the_actor(world):
         assert all(r["actor_name"] == name and r["actor_role"] == role for r in by_type[event])
 
 
+# ---- the desk reads findings, levels and totals the way the instructor does ----
+
+
+def test_panelist_findings_carry_the_instructors_evidence_and_numbering(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    flag_id = _flag_id(url, ids)
+    desk = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"])).json()
+    card = next(f for f in desk["flags"] if f["id"] == flag_id)
+    instructor = client.get(f"/check-runs/{ids['run1']}/flags", headers=_as(ids["a"])).json()
+    own = next(f for f in instructor if f["id"] == flag_id)
+    # Finding N is the same finding for both roles.
+    assert card["ordinal"] == own["ordinal"] >= 1
+    assert [f["ordinal"] for f in sorted(desk["flags"], key=lambda f: f["id"])] == sorted(
+        f["ordinal"] for f in desk["flags"]
+    ) or len({f["ordinal"] for f in desk["flags"]}) == len(desk["flags"])
+    detail = client.get(f"/flags/{flag_id}", headers=_as(ids["a"])).json()
+    assert detail["ordinal"] == card["ordinal"] and detail["title"] == card["title"]
+    assert own["title"] == card["title"]
+    assert card["title"] and card["check_family"] == "Originality and reuse check"
+    assert card["what_to_check"] and card["location"] == "p. 1"
+
+
+def test_a_split_panel_is_not_shown_as_one_confirmed_level(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    _fill_and_submit(client, ids, "p2", OTHER_LEVELS)
+    assert _decide(client, ids, "p1").status_code == 200
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    row = next(r for r in report["results"] if r["criterion_id"] == ids["c_escalated"])
+    levels = row["panel_levels"]
+    assert levels["n_scored"] == 2 and levels["agree"] is False
+    assert {item["level_name"]: item["count"] for item in levels["levels"]} == {
+        "Developing": 1,
+        "Exemplary": 1,
+    }
+    # The chair's result confirms nothing on the system's levels: only the
+    # row an instructor resolved earlier counts as confirmed.
+    assert report["n_criteria_confirmed"] == 1
+    agreeing = next(r for r in report["results"] if r["criterion_id"] == ids["c_decided"])
+    assert agreeing["panel_levels"]["agree"] is True
+
+
+def test_the_rubric_states_what_each_total_covers(world):
+    client, ids, url = world
+    rubric_id = _run_sql(url, "SELECT id FROM rubric WHERE title = 'Paper rubric'")[0]["id"]
+    rubric = client.get(f"/rubrics/{rubric_id}", headers=_as(ids["a"])).json()
+    points = rubric["points_summary"]
+    assert (
+        points["panel_max_points"] == points["paper_max_points"] + points["presentation_max_points"]
+    )
+    assert points["presentation_max_points"] > 0
+    assert "written paper" in points["note"] and "presentation" in points["note"]
+    # The same total the panel's sheet and the report state.
+    _assign(client, ids, "g1", ["p1"])
+    sheet = _sheet(client, ids, "p1").json()
+    section = next(s for s in sheet["sections"] if s["title"] == "Paper rubric")
+    assert section["max_points"] == points["panel_max_points"]
+    report = client.get(f"/check-runs/{ids['run1']}/report", headers=_as(ids["a"])).json()
+    assert _section(report, "Paper rubric")["panel_max_points"] == points["panel_max_points"]
+
+
+def test_a_result_against_the_panels_pass_mark_needs_a_note(world):
+    client, ids, _ = world
+    _assign(client, ids, "g1", ["p1"])
+    _chair(client, ids, "g1", "p1")
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    desk = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p1"])).json()
+    rules = desk["decision_note_rules"]
+    assert rules["panel_state"] == "below" and rules["min_length"] >= 1
+    by_decision = rules["by_decision"]
+    assert by_decision["approved"]["note_required"] is True
+    assert "panel_pass_mark" in by_decision["approved"]["because"]
+    assert "pass mark" in by_decision["approved"]["reason"]
+    assert "panel_pass_mark" not in by_decision["returned"]["because"]
+    refused = _decide(client, ids, "p1", "approved", note="ok")
+    assert refused.status_code == 409 and "pass mark" in refused.text
+    assert _decide(client, ids, "p1", "approved", note=NOTE).status_code == 200
+
+
+def test_a_dismissed_finding_can_be_restored_until_a_result_is_recorded(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    _chair(client, ids, "g1", "p1")
+    flag_id = _flag_id(url, ids)
+    first = _finding(
+        client,
+        ids,
+        "p1",
+        flag_id,
+        "override",
+        {"reason": "Quoted material, cited.", "expected_revision": _revision(client, ids, "p1")},
+    )
+    assert first.status_code == 200
+    card = first.json()["flags"][0]
+    assert card["overridden"] is True and card["last_action"] == "dismissed"
+    # Another panelist is told the last action was not theirs.
+    other = client.get(f"/panel/check-runs/{ids['run1']}/report", headers=_as(ids["p2"])).json()
+    seen = next(f for f in other["flags"] if f["id"] == flag_id)
+    assert seen["last_actor_is_you"] is False and seen["last_actor_name"] == "Dr. One"
+    restored = _finding(
+        client,
+        ids,
+        "p2",
+        flag_id,
+        "restore",
+        {"reason": "The quote is not cited.", "expected_revision": _revision(client, ids, "p2")},
+    )
+    assert restored.status_code == 200, restored.text
+    card = restored.json()["flags"][0]
+    assert card["overridden"] is False and card["last_action"] == "restored"
+    assert card["last_actor_is_you"] is True
+    history = client.get(
+        f"/panel/check-runs/{ids['run1']}/findings/{flag_id}/history", headers=_as(ids["p2"])
+    ).json()
+    assert [item["action"] for item in history["items"]] == ["dismissed", "restored"]
+    # Only a dismissed finding can be restored.
+    again = _finding(
+        client,
+        ids,
+        "p2",
+        flag_id,
+        "restore",
+        {"reason": "Once more.", "expected_revision": _revision(client, ids, "p2")},
+    )
+    assert again.status_code == 409
+    _fill_and_submit(client, ids, "p1", LEVELS_FOR_SUBMIT)
+    dismissed = _finding(
+        client,
+        ids,
+        "p1",
+        flag_id,
+        "override",
+        {"reason": "Fine after all.", "expected_revision": _revision(client, ids, "p1")},
+    )
+    assert dismissed.status_code == 200
+    assert _decide(client, ids, "p1").status_code == 200
+    after = _finding(
+        client,
+        ids,
+        "p2",
+        flag_id,
+        "restore",
+        {"reason": "Too late.", "expected_revision": _revision(client, ids, "p2")},
+    )
+    assert after.status_code == 409
+
+
 # ---- a recorded result rests on a fixed basis ---------------------------------
 
 OTHER_LEVELS = {"escalated": "Exemplary", "talk": "Proficient", "talk2": "Exemplary"}

@@ -26,5 +26,11 @@
   "former_account": "Former account",
   "chair_comparison_withheld": "Submit your own score sheet for this check before reading the other panel members' sheets.",
   "choose_result": "Choose an available result.",
-  "choose_instructor_decision": "Choose an available instructor decision."
+  "choose_instructor_decision": "Choose an available instructor decision.",
+  "result_note_not_approved_met": "The panel's mean reaches the pass mark, and this result is not an approval. Explain why in at least {minimum} characters, so the record shows the reason.",
+  "result_note_approved_below": "The panel's mean is below the pass mark, and this result is an approval. Explain why in at least {minimum} characters, so the record shows the reason.",
+  "result_note_panel_met": "The panel's mean reaches the pass mark.",
+  "result_note_panel_below": "The panel's mean is below the pass mark.",
+  "result_note_system_reading": "This result disagrees with VERIDICAL's own {band} reading. Explain why in at least {minimum} characters, so the record shows the disagreement.",
+  "finding_not_dismissed": "Only a dismissed finding can be restored. This one is not dismissed."
 }

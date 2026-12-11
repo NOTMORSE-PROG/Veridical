@@ -40,7 +40,8 @@ from app.checks.reuse.embed import split_context
 from app.config import get_settings
 from app.errors import ConflictError, NotFoundError, StatCorrectionUnavailableError
 from app.external import cache
-from app.findings.policy import exclusion_reason, reuse_excerpt, reuse_reasoning
+from app.findings.policy import exclusion_reason, problem_kind_of, reuse_excerpt, reuse_reasoning
+from app.flags.finding_copy import finding_title
 from app.flags.schemas import (
     AgreementPairOut,
     BulkResolveFlagsOut,
@@ -62,11 +63,13 @@ from app.models.manuscript import Manuscript
 from app.models.rubric import Criterion
 from app.models.run import CheckResult, CheckRun, Flag, FlagStatCorrection
 from app.panel.freeze import lock_open_result
+from app.panel.wording import panel_wording
 from app.report.assessment import assessment_write, lock_assessment
 from app.report.cited_work import cited_work
 from app.report.scoring import flag_ai_verdict_summary
 from app.report.service import (
     aggregate_and_score,
+    finding_ordinals,
     flags_for_check_run,
     get_report,
     matched_refs,
@@ -330,6 +333,7 @@ async def _to_flag_out(
     *,
     assessment_revision: int | None = None,
     with_stat_values: bool = False,
+    with_ordinal: bool = False,
 ) -> FlagOut:
     criterion_text = None
     if result.criterion_id is not None:
@@ -347,6 +351,12 @@ async def _to_flag_out(
     ) or "supporting_passage" in detail
     return FlagOut(
         id=flag.id,
+        ordinal=(
+            (await finding_ordinals(session, result.check_run_id)).get(flag.id, 0)
+            if with_ordinal
+            else 0
+        ),
+        title=finding_title(result.kind.value, problem_kind_of(detail), criterion_text),
         assessment_revision=assessment_revision,
         check_result_id=result.id,
         check_run_id=result.check_run_id,
@@ -435,6 +445,7 @@ async def get_flag(
         check_run,
         assessment_revision=report.assessment_revision if report is not None else None,
         with_stat_values=True,
+        with_ordinal=True,
     )
 
 
@@ -590,6 +601,94 @@ async def override_flag(
             check_run,
             assessment_revision=report.assessment_revision,
             with_stat_values=True,
+            with_ordinal=True,
+        )
+        out = OverrideFlagOut(
+            **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
+        )
+    return out
+
+
+def _restore_finding(
+    flag: Flag,
+    result: CheckResult,
+    instructor_id: int,
+    reason: str,
+    *,
+    revision_before: int,
+    revision: int,
+    who: dict | None = None,
+) -> AuditLog:
+    """Put a dismissed finding back to open and return its audit entry. The
+    dismissal stays in the history; this is a later entry beside it."""
+    previous_reason = flag.override_reason
+    flag.overridden = False
+    flag.override_reason = None
+    payload = {
+        "flag_id": flag.id,
+        "check_result_id": result.id,
+        "instructor_id": instructor_id,
+        "reason": reason.strip(),
+        "dismissed_reason": previous_reason,
+        "severity": flag.severity.value,
+        "assessment_revision_before": revision_before,
+        "assessment_revision": revision,
+    }
+    payload.update(who or {})
+    return AuditLog(
+        event_type="flag_restored",
+        check_run_id=result.check_run_id,
+        agreement_score=flag.confidence,
+        payload=payload,
+    )
+
+
+async def restore_flag(
+    session: AsyncSession,
+    flag_id: int,
+    instructor_id: int,
+    reason: str,
+    *,
+    expected_revision: int,
+    actor_id: int | None = None,
+    actor_role: str = "instructor",
+    check_run_id: int | None = None,
+) -> OverrideFlagOut:
+    """Bring a dismissed finding back to open, with a reason, in one audit,
+    rescore and revision. Refused once a result is recorded (the assessment
+    write refuses a decided check) and for a finding that is not dismissed."""
+    _flag, initial_result, _manuscript, _run = await _scoped_flag(
+        session, flag_id, instructor_id, check_run_id
+    )
+    run_id = initial_result.check_run_id
+    async with assessment_write(session, run_id, instructor_id, expected_revision) as report:
+        flag, result, manuscript, check_run = await _scoped_flag(
+            session, flag_id, instructor_id, check_run_id
+        )
+        if not flag.overridden:
+            raise ConflictError(panel_wording()["finding_not_dismissed"])
+        session.add(
+            _restore_finding(
+                flag,
+                result,
+                instructor_id,
+                reason,
+                revision_before=expected_revision,
+                revision=report.assessment_revision,
+                who=_who(instructor_id, actor_id, actor_role),
+            )
+        )
+        await session.flush()
+        await aggregate_and_score(session, run_id, commit=False)
+        flag_out = await _to_flag_out(
+            session,
+            flag,
+            result,
+            manuscript,
+            check_run,
+            assessment_revision=report.assessment_revision,
+            with_stat_values=True,
+            with_ordinal=True,
         )
         out = OverrideFlagOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
@@ -646,6 +745,7 @@ async def confirm_finding(
             check_run,
             assessment_revision=report.assessment_revision,
             with_stat_values=True,
+            with_ordinal=True,
         )
         out = ConfirmFindingOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
@@ -709,6 +809,7 @@ async def confirm_citation_source(
             check_run,
             assessment_revision=report.assessment_revision,
             with_stat_values=True,
+            with_ordinal=True,
         )
         out = ConfirmCitationSourceOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)
@@ -893,6 +994,7 @@ async def correct_flag_values(
             check_run,
             assessment_revision=report.assessment_revision,
             with_stat_values=True,
+            with_ordinal=True,
         )
         out = CorrectStatValuesOut(
             **flag_out.model_dump(), report=await get_report(session, run_id, instructor_id)

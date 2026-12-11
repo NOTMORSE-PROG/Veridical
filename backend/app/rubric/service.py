@@ -40,7 +40,10 @@ from app.models.group import Program
 from app.models.instructor import Instructor
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckRun, CheckRunRubric
-from app.pipeline.applied_rubrics import effective_pass_mark
+from app.panel.basis import sheet_max_points
+from app.pipeline.applied_rubrics import effective_pass_mark, paper_criteria
+from app.report.judgments import criterion_scale
+from app.report.rubric_sections import rubric_section_copy
 from app.rubric.issues import (
     acknowledge,
     initial_details,
@@ -51,6 +54,7 @@ from app.rubric.issues import (
 from app.rubric.schemas import (
     CitationRecencySettingsOut,
     RubricListItem,
+    RubricPointsSummaryOut,
     UpdateCriteriaRequest,
 )
 from app.rubric.source import build_decomposition_source
@@ -455,6 +459,7 @@ async def get_rubric(
     rubric.citation_recency_settings = _recency_view(rubric.citation_recency)  # type: ignore[attr-defined]
     rubric.effective_pass_mark = float(effective_pass_mark(rubric, get_settings()))  # type: ignore[attr-defined]
     rubric.source_summary = source_summary(rubric)  # type: ignore[attr-defined]
+    rubric.points_summary = _points_summary(rubric)  # type: ignore[attr-defined]
     tags = await tags_by_criterion(session, [c.id for c in rubric.criteria])
     for criterion in rubric.criteria:
         criterion.student_outcomes = tags.get(criterion.id, [])  # type: ignore[attr-defined]
@@ -497,6 +502,39 @@ async def _program_name(session: AsyncSession, program_id: int | None) -> str | 
     if program_id is None:
         return None
     return await session.scalar(select(Program.name).where(Program.id == program_id))
+
+
+def _points_summary(rubric: Rubric) -> RubricPointsSummaryOut | None:
+    """What the rubric's points add up to, stated for both readers: the
+    panel's sheets (presentation included) and the written paper alone."""
+    panel = sheet_max_points(rubric)
+    if panel <= 0:
+        return None
+    paper = sum(
+        (
+            max(Decimal(str(level.points)) for level in scale)
+            for criterion in paper_criteria(rubric)
+            if (scale := criterion_scale(criterion)) is not None
+        ),
+        Decimal(0),
+    )
+    mark = effective_pass_mark(rubric, get_settings())
+    pass_panel = round(panel * mark / 100, 2)
+    pass_paper = round(paper * mark / 100, 2)
+    copy = rubric_section_copy()
+    return RubricPointsSummaryOut(
+        panel_max_points=float(panel),
+        paper_max_points=float(paper),
+        presentation_max_points=float(panel - paper),
+        pass_points_panel=float(pass_panel),
+        pass_points_paper=float(pass_paper) if paper > 0 else None,
+        note=copy["rubric_points_note" if panel != paper else "rubric_points_note_same"].format(
+            panel=f"{panel:g}",
+            paper=f"{paper:g}",
+            presentation=f"{panel - paper:g}",
+            pass_points=f"{pass_panel:g}",
+        ),
+    )
 
 
 def _stored_pass_mark(value: Decimal | None) -> Decimal | None:

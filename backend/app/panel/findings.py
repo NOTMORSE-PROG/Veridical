@@ -32,6 +32,7 @@ from app.flags.service import (
     confirm_finding,
     correct_flag_values,
     override_flag,
+    restore_flag,
 )
 from app.models.run import CheckResult, Flag
 from app.panel.findings_read import finding_history
@@ -115,6 +116,25 @@ async def dismiss(
 ) -> PanelistFindingActionOut:
     owner_id = await _reach(session, panelist_id, check_run_id, flag_id)
     await override_flag(
+        session,
+        flag_id,
+        owner_id,
+        body.reason,
+        expected_revision=body.expected_revision,
+        actor_id=panelist_id,
+        actor_role=ROLE,
+        check_run_id=check_run_id,
+    )
+    return await _answer(session, panelist_id, check_run_id, [flag_id])
+
+
+async def restore(
+    session: AsyncSession, panelist_id: int, check_run_id: int, flag_id: int, body: OverrideFlagIn
+) -> PanelistFindingActionOut:
+    """Put a dismissed finding back to open, with a reason. Only while no
+    result is recorded; the history keeps the dismissal and this entry."""
+    owner_id = await _reach(session, panelist_id, check_run_id, flag_id)
+    await restore_flag(
         session,
         flag_id,
         owner_id,

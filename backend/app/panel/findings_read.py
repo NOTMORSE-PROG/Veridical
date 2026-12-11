@@ -13,9 +13,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.flags.finding_copy import family_label, finding_title, what_to_check
 from app.models.audit import AuditLog
 from app.models.instructor import Instructor
-from app.panel.sheet_schemas import FindingHistoryItemOut, FindingHistoryOut, PanelistFlagOut
+from app.panel.sheet_schemas import (
+    FindingArithmeticOut,
+    FindingHistoryItemOut,
+    FindingHistoryOut,
+    PanelistFlagOut,
+)
 from app.panel.wording import panel_wording
 from app.report.schemas import FlagSummaryOut
 
@@ -25,12 +31,20 @@ _EVENT_ACTIONS = {
     "flag_overridden": ("dismissed", "reason"),
     "flag_finding_confirmed": ("confirmed", "note"),
     "citation_source_confirmed": ("source_confirmed", "reason"),
+    "flag_restored": ("restored", "reason"),
     "flag_reopened_by_correction": ("reopened", None),
     "flag_values_corrected": ("values_corrected", "note"),
     "flag_annotated": ("annotated", "annotation"),
 }
 # Actions that change the finding's state; an annotation is a note beside it.
-_STATE_ACTIONS = {"dismissed", "confirmed", "source_confirmed", "reopened", "values_corrected"}
+_STATE_ACTIONS = {
+    "dismissed",
+    "confirmed",
+    "source_confirmed",
+    "reopened",
+    "restored",
+    "values_corrected",
+}
 
 
 async def _events(session: AsyncSession, check_run_id: int) -> list[dict[str, Any]]:
@@ -104,6 +118,7 @@ def panelist_flag_fields(state: dict[str, Any] | None) -> dict[str, Any]:
             last_action=last["action"],
             last_actor_name=last["name"],
             last_actor_role=last["actor_role"],
+            last_actor_id=last["actor_id"],
             last_action_at=last["at"],
             state_note=_shown_text(last),
         )
@@ -117,6 +132,7 @@ def panelist_flag_fields(state: dict[str, Any] | None) -> dict[str, Any]:
                 last_action="annotated",
                 last_actor_name=note["name"],
                 last_actor_role=note["actor_role"],
+                last_actor_id=note["actor_id"],
                 last_action_at=note["at"],
             )
     return fields
@@ -144,14 +160,68 @@ async def finding_history(
     return FindingHistoryOut(flag_id=flag_id, items=items)
 
 
-def with_state(card: PanelistFlagOut, state: dict[str, Any] | None) -> PanelistFlagOut:
-    return card.model_copy(update=panelist_flag_fields(state))
+def with_state(
+    card: PanelistFlagOut, state: dict[str, Any] | None, reader_id: int | None = None
+) -> PanelistFlagOut:
+    fields = panelist_flag_fields(state)
+    actor_id = fields.pop("last_actor_id", None)
+    if "last_action" in fields:
+        fields["last_actor_is_you"] = (
+            actor_id == reader_id if actor_id is not None and reader_id is not None else None
+        )
+    return card.model_copy(update=fields)
+
+
+def _reading(flag: FlagSummaryOut, private: Any) -> dict[str, Any]:
+    """The title, family, location, what to check and the arithmetic of one
+    finding, from the instructor's own record of it."""
+    comparison = getattr(private, "p_value_comparison", None)
+    stat_values = getattr(private, "stat_values", None)
+    values = (
+        [{"label": f.label, "value": f.value} for f in stat_values.fields] if stat_values else []
+    )
+    arithmetic = None
+    if comparison is not None or values:
+        arithmetic = FindingArithmeticOut(
+            reported=comparison.reported if comparison else None,
+            recalculated=comparison.recalculated if comparison else None,
+            values=values,
+        )
+    return {
+        "ordinal": flag.ordinal,
+        "title": finding_title(flag.check_kind, flag.problem_kind, flag.criterion_text),
+        "check_family": family_label(flag.check_kind),
+        "what_to_check": what_to_check(
+            flag.check_kind,
+            flag.problem_kind,
+            has_pair=bool(
+                flag.is_passage_level or getattr(private, "agreement_pair", None) is not None
+            ),
+            has_citation_comparison=getattr(private, "citation_metadata_comparison", None)
+            is not None,
+        ),
+        "location": flag.page_anchor,
+        "arithmetic": arithmetic,
+    }
 
 
 async def panelist_cards(
-    session: AsyncSession, check_run_id: int, flags: list[FlagSummaryOut], submitted: bool
+    session: AsyncSession,
+    check_run_id: int,
+    flags: list[FlagSummaryOut],
+    submitted: bool,
+    records: list[Any] | None = None,
+    reader_id: int | None = None,
 ) -> list[PanelistFlagOut]:
+    """`records` are the instructor's own finding records (see
+    `share.service.finding_flag_outs`): the cards read their evidence from
+    them, so the panelist and the instructor are shown the same thing."""
     from app.panel.report_view import panelist_flag
 
     states = await finding_states(session, check_run_id)
-    return [with_state(panelist_flag(flag, submitted), states.get(flag.id)) for flag in flags]
+    by_id = {record.id: record for record in records or []}
+    cards = []
+    for flag in flags:
+        card = panelist_flag(flag, submitted).model_copy(update=_reading(flag, by_id.get(flag.id)))
+        cards.append(with_state(card, states.get(flag.id), reader_id))
+    return cards

@@ -183,6 +183,10 @@ class StatValuesOut(BaseModel):
 
 class FlagOut(BaseModel):
     id: int
+    # The finding's number in the check and its title: the same ones the
+    # report's list and the panelist's desk show.
+    ordinal: int = 0
+    title: str | None = None
     assessment_revision: int | None = None
     check_result_id: int
     check_run_id: int

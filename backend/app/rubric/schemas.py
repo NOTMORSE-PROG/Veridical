@@ -271,6 +271,17 @@ class IssueAcknowledgement(BaseModel):
         return value.strip()
 
 
+class RubricPointsSummaryOut(BaseModel):
+    panel_max_points: float
+    paper_max_points: float
+    presentation_max_points: float
+    # Pass mark as points of each total (null when the rubric has no scale).
+    pass_points_panel: float | None = None
+    pass_points_paper: float | None = None
+    # One plain sentence saying which total is which.
+    note: str | None = None
+
+
 class RubricOut(BaseModel):
     id: int
     rubric_family_id: uuid.UUID
@@ -313,6 +324,10 @@ class RubricOut(BaseModel):
     kind: Literal["general", "student_outcome"] = "general"
     pass_mark: float | None = None
     effective_pass_mark: float = 0.0
+    # The points this rubric offers, and what each total covers: the panel's
+    # score sheets include the presentation criteria, the system's reading of
+    # the written paper does not. The pass mark is the same share of either.
+    points_summary: "RubricPointsSummaryOut | None" = None
     criteria: list[CriterionOut]
     # V-101: for a re-uploaded version, the earlier criteria whose Student
     # Outcome tags could not be copied over. None for a first version.

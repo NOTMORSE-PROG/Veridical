@@ -50,6 +50,7 @@ from app.comments.service import comments_for_export, count_live_comments
 from app.config import Settings, get_settings
 from app.errors import ConflictError, GoneError, NotFoundError
 from app.findings.policy import exclusion_reason, problem_kind_of, reuse_excerpt
+from app.flags.finding_copy import finding_title
 from app.ingest.figures import saved_figure_readings
 from app.ingest.references import REFERENCE_LOCATION_UNKNOWN
 from app.ingest.regions import recover_region
@@ -77,10 +78,11 @@ from app.models.manuscript import Manuscript, ManuscriptPassageArchive
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, CheckRunRubric, Flag, ReadinessReport
 from app.models.student_outcome import CheckRunOutcomeTag
-from app.panel.basis import panel_basis_for_runs, run_has_chair
+from app.panel.basis import panel_basis_for_runs, panel_pass_state, run_has_chair, snapshot_for_run
 from app.panel.comparison import panel_summary_for_run
+from app.panel.criterion_levels import criterion_panel_levels
 from app.panel.record import result_record
-from app.panel.wording import panel_wording
+from app.panel.wording import panel_wording, result_note_reason
 from app.pipeline.applied_rubrics import (
     applied_family_ids,
     applied_rubrics,
@@ -108,6 +110,8 @@ from app.report.schemas import (
     COVERAGE_REASONS,
     CriterionLevelOut,
     CriterionResultOut,
+    DecisionNoteRuleOut,
+    DecisionNoteRulesOut,
     DocumentParagraphsOut,
     EscalatedItemOut,
     EvidenceItem,
@@ -776,7 +780,8 @@ async def get_report(session: AsyncSession, check_run_id: int, instructor_id: in
     # the share link and the evidence builders never compute it.
     manuscript = await session.get(Manuscript, check_run.manuscript_id)
     summary = await panel_summary_for_run(session, check_run, manuscript, get_settings())
-    return report.model_copy(update={"panel_summary": summary})
+    rules = await decision_note_rules(session, check_run, report.status, get_settings())
+    return report.model_copy(update={"panel_summary": summary, "decision_note_rules": rules})
 
 
 async def attach_report_figures(
@@ -1290,6 +1295,16 @@ async def report_out_for_check_run(
     )
     reported_only = await _reported_only_rubric_ids(session, check_run_id)
     panel_basis = (await panel_basis_for_runs(session, [check_run_id]))[check_run_id]
+    panel_levels = await criterion_panel_levels(session, check_run_id)
+    results = [
+        row.model_copy(update={"panel_levels": panel_levels.get(row.criterion_id)})
+        for row in results
+    ]
+    # Only an instructor's own record from before panels confirms the
+    # system's levels; a chair's result does not (a split panel stays split).
+    levels_confirmed = (
+        report is not None and report.decision is not None and (panel_basis.legacy_recorded)
+    )
     rubric_sections = build_rubric_sections(
         rubrics,
         results_by_criterion_id,
@@ -1297,19 +1312,18 @@ async def report_out_for_check_run(
         settings,
         pass_marks=await recorded_pass_marks(session, check_run),
         reported_only=reported_only,
-        decision_recorded=report is not None and report.decision is not None,
+        decision_recorded=levels_confirmed,
         panel=panel_basis,
     )
     so_rollup = build_so_rollup(
         rubrics,
         results_by_criterion_id,
         await _outcome_tags(session, check_run_id),
-        decision_recorded=report is not None and report.decision is not None,
+        decision_recorded=levels_confirmed,
         reported_only=reported_only,
     )
     states = [
-        grade_state(result, decision_recorded=report is not None and report.decision is not None)
-        for result, _criterion in rows
+        grade_state(result, decision_recorded=levels_confirmed) for result, _criterion in rows
     ]
     n_confirmed = states.count("confirmed")
     n_proposed = states.count("proposed")
@@ -1485,6 +1499,27 @@ async def list_flags_for_run(
     return await flags_for_check_run(session, check_run_id)
 
 
+async def finding_ordinals(session: AsyncSession, check_run_id: int) -> dict[int, int]:
+    """Each finding's number in the check, by the order every reader uses:
+    check family, severity, then id."""
+    rows = (
+        await session.execute(
+            select(Flag.id, Flag.severity, CheckResult.kind)
+            .join(CheckResult, CheckResult.id == Flag.check_result_id)
+            .where(CheckResult.check_run_id == check_run_id)
+        )
+    ).all()
+    ordered = sorted(
+        rows,
+        key=lambda r: (
+            _CHECK_KIND_ORDER.get(r.kind, len(_CHECK_KIND_ORDER)),
+            _SEVERITY_ORDER.get(r.severity, len(_SEVERITY_ORDER)),
+            r.id,
+        ),
+    )
+    return {row.id: number for number, row in enumerate(ordered, start=1)}
+
+
 async def flags_for_check_run(session: AsyncSession, check_run_id: int) -> list[FlagSummaryOut]:
     """V-040: split out of `list_flags_for_run` for the same reason as
     `report_out_for_check_run` -- the public share-link view needs the
@@ -1535,6 +1570,13 @@ async def flags_for_check_run(session: AsyncSession, check_run_id: int) -> list[
             first_upload_context=bool((flag.detail or {}).get("first_upload_context")),
             confirmed_citation_source=flag.confirmed_citation_source,
             problem_kind=problem_kind_of(flag.detail),
+            title=finding_title(
+                result.kind.value,
+                problem_kind_of(flag.detail),
+                criteria_by_id[result.criterion_id].text
+                if result.criterion_id in criteria_by_id
+                else None,
+            ),
             matched_ref=(flag.detail or {}).get("matched_manuscript_id"),
             matched_refs=matched_refs(flag.detail),
             finding_confirmed=bool(getattr(flag, "finding_confirmed", False)),
@@ -1542,6 +1584,20 @@ async def flags_for_check_run(session: AsyncSession, check_run_id: int) -> list[
         )
         for flag, result in rows
     ]
+    # The number a finding keeps whatever is done to it, so people reading
+    # the same check call finding N the same thing.
+    for number, summary in enumerate(
+        sorted(
+            summaries,
+            key=lambda f: (
+                _CHECK_KIND_ORDER.get(CheckKind(f.check_kind), len(_CHECK_KIND_ORDER)),
+                _SEVERITY_ORDER.get(FlagSeverity(f.severity), len(_SEVERITY_ORDER)),
+                f.id,
+            ),
+        ),
+        start=1,
+    ):
+        summary.ordinal = number
     return sorted(
         summaries,
         key=lambda f: (
@@ -2312,6 +2368,47 @@ DECISIONS_REQUIRING_A_REASON: frozenset[tuple[ReportDecision, ReadinessStatus]] 
 )
 
 
+async def decision_note_rules(
+    session: AsyncSession,
+    check_run: CheckRun,
+    system_status: str | ReadinessStatus,
+    settings: Settings,
+) -> DecisionNoteRulesOut:
+    """Which results need a note right now, from the panel's own pass-mark
+    reading and the system's suggested band."""
+    wording = panel_wording()
+    snapshot = await snapshot_for_run(session, check_run, [], 0)
+    state = panel_pass_state(snapshot)
+    minimum = settings.resolution_reason_min_length
+    status = ReadinessStatus(system_status)
+    by_decision: dict[str, DecisionNoteRuleOut] = {}
+    for decision in ReportDecision:
+        because: list[str] = []
+        reasons: list[str] = []
+        panel_reason = result_note_reason(decision.value, state)
+        if panel_reason is not None:
+            because.append("panel_pass_mark")
+            reasons.append(panel_reason.format(minimum=minimum))
+        if (decision, status) in DECISIONS_REQUIRING_A_REASON:
+            because.append("system_reading")
+            reasons.append(
+                wording["result_note_system_reading"].format(
+                    band=status.value.replace("_", " "), minimum=minimum
+                )
+            )
+        by_decision[decision.value] = DecisionNoteRuleOut(
+            note_required=bool(because),
+            because=because,
+            reason=" ".join(reasons) or None,
+        )
+    return DecisionNoteRulesOut(
+        min_length=minimum,
+        panel_state=state,
+        panel_reading=wording.get(f"result_note_panel_{state}"),
+        by_decision=by_decision,
+    )
+
+
 async def decide_report(
     session: AsyncSession,
     check_run_id: int,
@@ -2375,13 +2472,29 @@ async def decide_report(
         current_status = ReadinessStatus(current_scoring["status"])
         stripped_note = note.strip() if note and note.strip() else None
         minimum = settings.resolution_reason_min_length
+        panel_reason = (
+            result_note_reason(decision_enum.value, panel_pass_state(panel_snapshot))
+            if panel_chair and panel_snapshot is not None
+            else None
+        )
         requires_reason = (
             decision_enum == ReportDecision.returned and bool(pending_rows) and not panel_chair
         ) or (
             decision_enum,
             current_status,
         ) in DECISIONS_REQUIRING_A_REASON
-        if requires_reason and (stripped_note is None or len(stripped_note) < minimum):
+        short_note = stripped_note is None or len(stripped_note) < minimum
+        if panel_reason is not None and short_note and not requires_reason:
+            raise ConflictError(panel_reason.format(minimum=minimum))
+        if requires_reason and short_note:
+            if panel_reason is not None:
+                raise ConflictError(
+                    panel_reason.format(minimum=minimum)
+                    + " "
+                    + panel_wording()["result_note_system_reading"].format(
+                        band=current_status.value.replace("_", " "), minimum=minimum
+                    )
+                )
             if decision_enum == ReportDecision.returned:
                 raise ConflictError(
                     "Explain why this report is being returned for revision "

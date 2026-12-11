@@ -142,17 +142,41 @@ async def create_share_link(
 _SHARE_SNAPSHOT_EVENT = "public_report_details_recorded"
 
 
+def public_detail_of(private) -> PublicFindingDetailOut:
+    return PublicFindingDetailOut(
+        id=private.id,
+        ai_verdict_summary=private.ai_verdict_summary,
+        ai_reasoning=private.ai_reasoning,
+        agreement_pair=private.agreement_pair,
+        passage_pair=private.passage_pair,
+        p_value_comparison=private.p_value_comparison,
+        citation_metadata_comparison=private.citation_metadata_comparison,
+        citation_source_locator=private.citation_source_locator,
+        citation_metadata_review_warning=private.citation_metadata_review_warning,
+    )
+
+
 async def public_finding_details(
     session: AsyncSession, run: CheckRun, assessment_revision: int
 ) -> list[PublicFindingDetailOut]:
     """Each finding's detail at the share-link level: the saved system
     evidence a link may show, never the instructor's own review actions.
     A share link stores these when it is made; the panel reads them live."""
+    return [
+        public_detail_of(private)
+        for private in await finding_flag_outs(session, run, assessment_revision)
+    ]
+
+
+async def finding_flag_outs(session: AsyncSession, run: CheckRun, assessment_revision: int) -> list:
+    """The instructor's own finding records for a check, in finding order.
+    Readers that must show less (the share link, the panel) project from
+    these, so every role reads the same evidence."""
     # Local import preserves the report/flag assembly dependency order.
     from app.flags.service import _to_flag_out
 
     manuscript = await session.get(Manuscript, run.manuscript_id)
-    details = []
+    outs = []
     rows = (
         await session.execute(
             select(Flag, CheckResult)
@@ -165,23 +189,12 @@ async def public_finding_details(
         )
     ).all()
     for flag, result in rows:
-        private = await _to_flag_out(
-            session, flag, result, manuscript, run, assessment_revision=assessment_revision
-        )
-        details.append(
-            PublicFindingDetailOut(
-                id=private.id,
-                ai_verdict_summary=private.ai_verdict_summary,
-                ai_reasoning=private.ai_reasoning,
-                agreement_pair=private.agreement_pair,
-                passage_pair=private.passage_pair,
-                p_value_comparison=private.p_value_comparison,
-                citation_metadata_comparison=private.citation_metadata_comparison,
-                citation_source_locator=private.citation_source_locator,
-                citation_metadata_review_warning=private.citation_metadata_review_warning,
+        outs.append(
+            await _to_flag_out(
+                session, flag, result, manuscript, run, assessment_revision=assessment_revision
             )
         )
-    return details
+    return outs
 
 
 async def _record_public_details(session: AsyncSession, link: ShareLink) -> None:

@@ -84,6 +84,7 @@ PANELIST_ONLY = {
     ("GET", "/panel/check-runs/{check_run_id}/document/images/{image_index}"),
     ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/annotate"),
     ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/override"),
+    ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/restore"),
     ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/confirm-finding"),
     ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/confirm-source"),
     ("POST", "/panel/check-runs/{check_run_id}/findings/{flag_id}/correct-values"),

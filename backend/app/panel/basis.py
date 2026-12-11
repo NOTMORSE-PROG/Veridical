@@ -230,6 +230,24 @@ def basis_from_snapshot(snapshot: dict) -> PanelBasis:
     )
 
 
+def panel_pass_state(snapshot: dict) -> str:
+    """Where the panel's mean stands against the pass mark over every rubric
+    with a scale and at least one submitted sheet: "met" when it reaches it on
+    all of them, "below" when it misses it on any, "waiting" when no rubric has
+    a mean yet."""
+    states = []
+    for item in snapshot.get("rubrics", {}).values():
+        totals = [Fraction(total) for total in item.get("totals", [])]
+        possible = Fraction(str(item.get("max_points", 0)))
+        if not totals or possible <= 0 or item.get("pass_mark") is None:
+            continue
+        mean = sum(totals, Fraction(0)) / len(totals)
+        states.append(mean * 100 >= Fraction(str(item["pass_mark"])) * possible)
+    if not states:
+        return "waiting"
+    return "met" if all(states) else "below"
+
+
 async def snapshot_for_run(
     session: AsyncSession, check_run: CheckRun, submitted_by: list[str], drafts: int = 0
 ) -> dict:

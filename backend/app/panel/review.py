@@ -19,7 +19,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.models.enums import PanelSheetStatus
 from app.models.panel import PanelSheet
 from app.models.run import CheckRun
@@ -38,6 +38,7 @@ from app.report.evidence_service import (
 from app.report.module_scope import public_modules
 from app.report.schemas import DocumentParagraphsOut, ManuscriptViewerOut
 from app.report.service import (
+    decision_note_rules,
     flags_for_check_run,
     get_manuscript_docx_image,
     get_manuscript_file_path,
@@ -45,7 +46,7 @@ from app.report.service import (
     get_manuscript_viewer,
     get_report,
 )
-from app.share.service import public_finding_details, public_report
+from app.share.service import finding_flag_outs, public_detail_of, public_report
 
 
 async def panelist_report(
@@ -71,13 +72,20 @@ async def panelist_report(
     submitted = status == PanelSheetStatus.submitted
     run = await session.get(CheckRun, check_run_id)
     chair = chair_out(await chair_for_run(session, check_run_id), panelist_id)
+    records = await finding_flag_outs(session, run, report.assessment_revision or 0)
     return PanelistReportOut(
         withheld_until_submitted=not submitted,
         report=panelist_report_view(public, submitted),
         flags=await panelist_cards(
-            session, run.id, await flags_for_check_run(session, run.id), submitted
+            session,
+            run.id,
+            await flags_for_check_run(session, run.id),
+            submitted,
+            records,
+            panelist_id,
         ),
-        finding_details=await public_finding_details(session, run, report.assessment_revision or 0),
+        finding_details=[public_detail_of(record) for record in records],
+        decision_note_rules=await decision_note_rules(session, run, report.status, get_settings()),
         chair=chair,
         is_chair=chair is not None and chair.is_you,
         result_recorded=await result_is_recorded(session, check_run_id),

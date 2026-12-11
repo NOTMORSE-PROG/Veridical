@@ -86,6 +86,43 @@ class AiSuggestionOut(BaseModel):
     proposed_only: bool
 
 
+class PanelLevelCountOut(BaseModel):
+    level_name: str
+    count: int
+
+
+class DecisionNoteRuleOut(BaseModel):
+    """Whether recording one result value needs a written note, and why."""
+
+    note_required: bool
+    # Which reading the result goes against: the panel's own pass-mark state,
+    # the system's suggested band, or both.
+    because: list[Literal["panel_pass_mark", "system_reading"]] = Field(default_factory=list)
+    # The plain reason(s), ready to show; null when no note is required.
+    reason: str | None = None
+
+
+class DecisionNoteRulesOut(BaseModel):
+    """When the chair's result needs a note, stated per result value before
+    the chair chooses. `panel_state` is where the panel's mean stands against
+    the pass mark across the rubrics."""
+
+    min_length: int
+    panel_state: Literal["met", "below", "waiting"]
+    panel_reading: str | None = None
+    by_decision: dict[Literal["approved", "returned", "rejected"], DecisionNoteRuleOut]
+
+
+class PanelCriterionLevelsOut(BaseModel):
+    """The panel's levels for one criterion: how many submitted sheets chose
+    each, best first, and whether they all chose the same one. `agree` is
+    null until two sheets have scored it. Counts only, never names."""
+
+    n_scored: int
+    levels: list[PanelLevelCountOut]
+    agree: bool | None = None
+
+
 class CriterionResultOut(BaseModel):
     """One row of screen 4h's results table. `basis`/`anchor`/`reasoning`/
     `reason`/`evidence` all come straight from `check_result.detail` — the
@@ -123,6 +160,9 @@ class CriterionResultOut(BaseModel):
     reason: str | None
     evidence: list[EvidenceItem]
     resolution: ResolutionOut | None
+    # How the panel's submitted sheets scored this criterion (D-043). Null
+    # until a sheet is submitted; never published to a share link.
+    panel_levels: PanelCriterionLevelsOut | None = None
     # V-069 AC2: present only for a levelled criterion's decided result —
     # the judgment the instructor reads for that row (owner-approved
     # treatment). `None` for every ordinary pass/fail criterion, unchanged.
@@ -712,6 +752,8 @@ class ReportOut(BaseModel):
     # the group's panel and no sheet exists. Instructor only: the share
     # payload and the panelist's view never carry it.
     panel_summary: PanelSummaryOut | None = None
+    # When the chair's note is required, and why (D-043). Instructor only.
+    decision_note_rules: DecisionNoteRulesOut | None = None
     # D-043: the result as recorded for this check, with who recorded it and
     # the sheets still missing then. `decision`, `decided_at` and
     # `decision_note` above stay as they were; this adds the person.
@@ -1106,6 +1148,12 @@ class FlagSummaryOut(BaseModel):
     not alongside `ai_reasoning`."""
 
     id: int
+    # The finding's number in the check, the same for every reader (the
+    # instructor and each panelist): its place by check family, severity and
+    # then id, not moved by a dismissal. 1-based.
+    ordinal: int = 0
+    # What the finding is called, the same wording on every screen.
+    title: str | None = None
     check_kind: str
     severity: str
     criterion_text: str | None

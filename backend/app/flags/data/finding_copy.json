@@ -1,0 +1,55 @@
+{
+  "_readme": "How a finding is named and what to check about it, for every reader of a finding: the instructor's detail screen and the panelist's desk read the same words from here. Plain words, no accusation: findings are possible inconsistencies.",
+  "families": {
+    "internal_agreement": {
+      "label": "Internal agreement check",
+      "title": "Possible internal contradiction",
+      "check": "Compare each objective with the result it was matched to, and decide whether the result answers it."
+    },
+    "citation_integrity": {
+      "label": "Citation integrity check",
+      "title": "Possible citation issue",
+      "check": "Open the cited source and confirm that its author, title, year, and attached claim match the manuscript."
+    },
+    "statistical_forensics": {
+      "label": "Statistical checks",
+      "title": "Possible statistical inconsistency",
+      "check": "Check the recorded numbers and calculation against the original analysis output. This check does not verify the raw data."
+    },
+    "originality_reuse": {
+      "label": "Originality and reuse check",
+      "title": "Possible content overlap",
+      "check": "Compare the passages and decide whether the shared wording is expected citation, common phrasing, or possible reuse.",
+      "check_without_comparison": "Review the recorded scope and technical details, then decide whether the possible overlap has a legitimate source or explanation."
+    }
+  },
+  "unknown_family": {
+    "title": "Possible inconsistency",
+    "check": "Check the recorded evidence against the manuscript before deciding whether this finding needs action."
+  },
+  "by_problem": {
+    "possible_metadata_mismatch": {
+      "with_comparison": "Compare the reference with the saved provider metadata. Open the DOI source to check which work the identifier names, then decide whether the reference needs correction. This comparison does not verify support for a manuscript claim.",
+      "without_comparison": "This historical finding has no saved provider comparison. Check the original reference and DOI independently, or run a new check to create a new evidence record. Source existence does not establish support for a manuscript claim."
+    },
+    "agreement_unmatched_intent": {
+      "any": "Check whether this statement is this study's objective. Read the results and surrounding text to see whether it was addressed; no paired result was recorded by the check."
+    },
+    "outside_recency_window": {
+      "any": "Check the year in the reference entry, then decide whether an older source suits the claim it supports. This note describes the source's age, not whether the source is correct."
+    },
+    "orphan_in_text_citation": {
+      "any": "Check the manuscript's reference list for this author and year. Confirm whether the entry is missing or uses different spelling or a different year."
+    },
+    "uncited_reference": {
+      "any": "Check whether this reference is cited in the manuscript text, tables, or captions. Citation spelling and style may differ. If you cannot find a matching citation, decide whether the reference should be cited or removed."
+    },
+    "p_value_mismatch": {
+      "any": "Compare the reported p-value with the saved recalculation. Check the original analysis output for the test value, degrees of freedom, and whether the test was one-sided or two-sided. This check does not verify the raw data."
+    },
+    "p_value_decision_error": {
+      "any": "Compare the reported p-value with the saved recalculation. Check the original analysis output for the test value, degrees of freedom, and whether the test was one-sided or two-sided. This check does not verify the raw data."
+    }
+  },
+  "agreement_default": "Check that both statements describe this study and refer to the same objective. Read the surrounding text before deciding whether the result addresses the objective."
+}

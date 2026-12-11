@@ -249,6 +249,17 @@ async def dismiss_finding_route(
     return await findings.dismiss(session, panelist.id, check_run_id, flag_id, body)
 
 
+@router.post(_RUN + "/findings/{flag_id}/restore", response_model=PanelistFindingActionOut)
+async def restore_finding_route(
+    check_run_id: DbInt,
+    flag_id: DbInt,
+    body: OverrideFlagIn,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    panelist: Annotated[Instructor, Depends(get_current_panelist)],
+) -> PanelistFindingActionOut:
+    return await findings.restore(session, panelist.id, check_run_id, flag_id, body)
+
+
 @router.post(_RUN + "/findings/{flag_id}/confirm-finding", response_model=PanelistFindingActionOut)
 async def confirm_finding_route(
     check_run_id: DbInt,

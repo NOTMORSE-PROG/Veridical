@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.db import DbInt, DbText
 from app.report.rule_facts import RuleFacts
 from app.report.schemas import (
+    DecisionNoteRulesOut,
     EvidenceItem,
     IntegrityModuleOut,
     OriginalityScopeOut,
@@ -465,8 +466,27 @@ class PanelistReportViewOut(BaseModel):
     system_reading_note: str | None = None
 
 
+class FindingArithmeticOut(BaseModel):
+    """The numbers a finding rests on, as the instructor's detail shows them:
+    what the manuscript reported, what the check recalculated, and the values
+    it used."""
+
+    reported: str | None = None
+    recalculated: str | None = None
+    values: list[dict[str, str | float | int]] = Field(default_factory=list)
+
+
 class PanelistFlagOut(BaseModel):
     id: int
+    # The finding's number in the check: the same one the instructor sees.
+    ordinal: int = 0
+    # What it is called, which check it comes from, where it sits and what
+    # to check, from the same wording the instructor's detail uses.
+    title: str | None = None
+    check_family: str | None = None
+    what_to_check: str | None = None
+    location: str | None = None
+    arithmetic: FindingArithmeticOut | None = None
     check_kind: str
     severity: str
     criterion_text: str | None
@@ -495,6 +515,9 @@ class PanelistFlagOut(BaseModel):
     last_action: str | None = None
     last_actor_name: str | None = None
     last_actor_role: Literal["panelist", "instructor"] | None = None
+    # True when the last action was this reader's own, so the desk can warn
+    # before they overturn someone else's.
+    last_actor_is_you: bool | None = None
     last_action_at: datetime | None = None
     state_note: str | None = None
     annotation: str | None = None
@@ -514,6 +537,9 @@ class PanelistReportOut(BaseModel):
     report: PanelistReportViewOut
     flags: list[PanelistFlagOut]
     finding_details: list[PublicFindingDetailOut]
+    # When the chair's note is required, and why; the same rule the instructor
+    # reads. The chair's desk shows it before a result is chosen.
+    decision_note_rules: DecisionNoteRulesOut | None = None
     chair: PanelChairOut | None = None
     # True when the panelist reading is the group's chair.
     is_chair: bool = False
@@ -526,7 +552,13 @@ class FindingHistoryItemOut(BaseModel):
     """One step in a finding's history: what was done, by whom, and when."""
 
     action: Literal[
-        "dismissed", "confirmed", "source_confirmed", "reopened", "values_corrected", "annotated"
+        "dismissed",
+        "confirmed",
+        "source_confirmed",
+        "reopened",
+        "restored",
+        "values_corrected",
+        "annotated",
     ]
     actor_name: str
     actor_role: Literal["panelist", "instructor"]
