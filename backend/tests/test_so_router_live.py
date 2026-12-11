@@ -184,6 +184,8 @@ def test_create_get_list_update_and_delete_round_trip(seeded):
         "title",
         "program_id",
         "program",
+        "program_ids",
+        "programs",
         "created_at",
         "updated_at",
         "outcomes",
@@ -405,3 +407,104 @@ def test_tags_endpoint_and_refresh_endpoint(seeded):
         ).status_code
         == 404
     )
+
+
+# --- sets and formats for several programs -----------------------------------
+
+
+def _program_ids(client):
+    return {p["name"]: p["id"] for p in client.get("/programs").json()}
+
+
+def test_a_set_can_be_for_several_programs_and_back_to_every_program(seeded):
+    client, _, _ = seeded
+    ids = _program_ids(client)
+    both = sorted(ids.values())
+
+    created = client.post(
+        "/so-sets",
+        json={"title": "Both", "program_ids": both, "outcomes": [{"code": "A", "title": "One"}]},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["program_ids"] == both
+    assert sorted(body["programs"]) == sorted(ids)
+    assert body["program_id"] == both[0]
+    listed = client.get("/so-sets").json()["items"][0]
+    assert (listed["program_ids"], sorted(listed["programs"])) == (both, sorted(ids))
+
+    cleared = client.patch(f"/so-sets/{body['id']}", json={"program_ids": []}).json()
+    assert (cleared["program_ids"], cleared["programs"], cleared["program_id"]) == ([], [], None)
+    one = client.patch(f"/so-sets/{body['id']}", json={"program_id": both[1]}).json()
+    assert one["program_ids"] == [both[1]]
+
+    unknown = client.patch(f"/so-sets/{body['id']}", json={"program_ids": [999_999]})
+    assert unknown.status_code == 404
+
+
+def test_an_import_takes_several_programs_or_the_old_single_one(seeded):
+    client, _, _ = seeded
+    both = sorted(_program_ids(client).values())
+    data = FIXTURE.read_bytes()
+
+    several = client.post(
+        "/so-sets/import",
+        files={"file": ("a.csv", data, "text/csv")},
+        data={"program_ids": [str(p) for p in both]},
+    )
+    single = client.post(
+        "/so-sets/import",
+        files={"file": ("b.csv", data, "text/csv")},
+        data={"program_id": str(both[0])},
+    )
+
+    assert several.status_code == 201, several.text
+    assert several.json()["program_ids"] == both
+    assert single.json()["program_ids"] == [both[0]]
+
+
+def test_a_format_for_both_programs_accepts_tags_from_either_programs_set(seeded):
+    client, rubric_id, _ = seeded
+    ids = _program_ids(client)
+    first, second = sorted(ids.values())
+    family = client.get(f"/rubrics/{rubric_id}").json()["rubric_family_id"]
+    only_second = client.post(
+        "/so-sets",
+        json={
+            "title": "Second",
+            "program_ids": [second],
+            "outcomes": [{"code": "S", "title": "S"}],
+        },
+    ).json()
+    tag = only_second["outcomes"][0]["id"]
+    rubric = client.get(f"/rubrics/{rubric_id}").json()
+    criteria = [
+        {k: c[k] for k in ("id", "type", "text", "evidence", "weight")} for c in rubric["criteria"]
+    ]
+    criteria[0]["so_outcome_ids"] = [tag]
+
+    client.put(f"/rubric-families/{family}/program", json={"program_ids": [first]})
+    refused = client.put(f"/rubrics/{rubric_id}/criteria", json={"criteria": criteria})
+    assert refused.status_code == 422
+    assert refused.json()["error"]["details"]["reason"] == "program_mismatch"
+
+    widened = client.put(
+        f"/rubric-families/{family}/program", json={"program_ids": [first, second]}
+    )
+    assert widened.status_code == 200, widened.text
+    assert widened.json()[0]["program_ids"] == [first, second]
+    assert sorted(widened.json()[0]["programs"]) == sorted(ids)
+    saved = client.put(f"/rubrics/{rubric_id}/criteria", json={"criteria": criteria})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["program_ids"] == [first, second]
+
+    # Narrowing to a program the tagged set does not cover is refused until
+    # the tag is removed; an empty list (every program) is always allowed.
+    conflict = client.put(f"/rubric-families/{family}/program", json={"program_ids": [first]})
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "outcome_program_conflict"
+    every = client.put(f"/rubric-families/{family}/program", json={"program_ids": []})
+    assert every.status_code == 200 and every.json()[0]["programs"] == []
+    old_form = client.put(f"/rubric-families/{family}/program", json={"program_id": second})
+    assert old_form.json()[0]["program_ids"] == [second]
+    assert client.put(f"/rubric-families/{family}/program", json={}).status_code == 422

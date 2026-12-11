@@ -2,6 +2,7 @@
 
 import json
 import re
+from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -9,6 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.checks.levels import match_level
+from app.checks.rules.sections import identify_target_section
 from app.config import Settings, get_settings
 from app.errors import ApiDownError, InvalidApiKeyError, QuotaExhaustedError
 from app.llm.resolution import AIUnavailableError
@@ -60,6 +62,81 @@ def context_limitation(batch: Any, settings: Any) -> dict[str, Any] | None:
         "context_chars": len(batch.context_text),
         "context_limit_chars": settings.semantic_context_max_chars,
     }
+
+
+_POLICY_WORDING = Path(__file__).parent / "data" / "grading_policy_wording.json"
+SUGGEST_SUPPORTED = "suggest_supported"
+# Stored as the evidence check's status when no review was run for the level.
+NOT_REVIEWED = "not_reviewed"
+
+
+def decides(settings: Settings) -> bool:
+    """Policies that give every verified grade a suggestion instead of
+    sending each disagreement to the instructor."""
+    return settings.grading_decision_policy in ("decide", SUGGEST_SUPPORTED)
+
+
+def withholds_unsure(settings: Settings) -> bool:
+    """Policy that leaves a criterion without a suggestion when the evidence
+    review rejected the level or a grading pass was unsure."""
+    return settings.grading_decision_policy == SUGGEST_SUPPORTED
+
+
+@lru_cache
+def grading_policy_wording() -> dict:
+    return json.loads(_POLICY_WORDING.read_text(encoding="utf-8"))
+
+
+def _anchor_number(anchor: str) -> int | None:
+    found = re.search(r"\d+", anchor)
+    return int(found.group()) if found else None
+
+
+def distinct_chapters(batch: Any, detail: dict[str, Any]) -> int | None:
+    """How many body chapters the grade's quotes come from, or None when the
+    batch does not know where the chapters start. Front and back matter, and
+    anything before the first heading, are not chapters."""
+    starts = getattr(batch, "chapter_starts", None) or ()
+    non_body = getattr(batch, "non_body_chapter_starts", None) or frozenset()
+    if not [start for start in starts if start not in non_body]:
+        return None
+    places = set()
+    for item in detail.get("evidence", []):
+        number = _anchor_number(item.get("anchor") or "")
+        if number is None:
+            continue
+        at = bisect_right(starts, number) - 1
+        if at >= 0 and starts[at] not in non_body:
+            places.add(at)
+    return len(places)
+
+
+def quote_cannot_verify(batch: Any, settings: Settings, criterion: Any, detail: dict[str, Any]):
+    """For a whole-paper level that quotes can never confirm (policy
+    suggest_supported): the stored evidence check for it without asking the
+    evidence review, and the reason there is no suggestion when the quotes do
+    not span enough chapters. None when the review should run: the level is
+    something a quote can show, the criterion is about one section of the
+    paper, or a source-scope rule already guards it."""
+    failure = _capability_failure(batch, criterion, detail)
+    wording = grading_policy_wording()
+    if failure is None or not set(failure["missing_capabilities"]) & set(
+        wording["chapter_spread_capabilities"]
+    ):
+        return None
+    if identify_target_section(criterion) is not None or _scope_failure(batch, criterion, detail):
+        return None
+    failure = {**failure, "review_skipped": True}
+    minimum = settings.semantic_whole_paper_min_chapters
+    found = distinct_chapters(batch, detail)
+    if found is not None and found >= minimum:
+        return failure, None
+    reason = (
+        wording["chapters_unknown"]
+        if found is None
+        else wording["too_few_chapters"].format(minimum=minimum)
+    )
+    return {**failure, "status": NOT_REVIEWED}, reason
 
 
 def _incomplete(reason: str) -> dict[str, Any]:
@@ -550,6 +627,24 @@ def locatable_subclaim(criterion: Any, detail: dict[str, Any], patterns_file: An
     return False
 
 
+def withhold(
+    detail: dict[str, Any], support: dict[str, Any], reason: str
+) -> tuple[ResultOutcome, dict[str, Any]]:
+    """Leaves the criterion for the panel: the proposed level is moved aside
+    (so no sheet row is pre-filled from it) and `reason` is what is stored."""
+    updated = {**detail, "support_check": support}
+    for key in ("verdict", "level", "reasoning"):
+        if key in updated:
+            updated[f"proposed_{key}"] = updated.pop(key)
+    updated.pop("score", None)
+    updated["reason"] = reason
+    updated["support_withheld"] = True
+    # The reason above is the policy's own wording, not the scope wording a
+    # report would otherwise put in its place.
+    updated["no_suggestion"] = True
+    return ResultOutcome.escalated, updated
+
+
 def apply_support(
     outcome: ResultOutcome,
     detail: dict[str, Any],
@@ -558,6 +653,7 @@ def apply_support(
     decide: bool = False,
     adverse: bool = False,
     strict: bool = False,
+    rejection_reason: str | None = None,
 ) -> tuple[ResultOutcome, dict[str, Any]]:
     """Keep location-verified passages, but remove any withheld accepted rating.
 
@@ -571,13 +667,26 @@ def apply_support(
     passage can show, so an unconfirmed check sends it to the instructor
     rather than keeping it with a caution. A rating that also depends on a
     whole-document or external assessment keeps the caution, because no quote
-    could confirm it either way."""
+    could confirm it either way.
+
+    `rejection_reason` (policy suggest_supported): a review that rejected the
+    level, with no scope rule behind it, leaves the criterion without a
+    suggestion and stores this text as the reason."""
     updated = {**detail, "support_check": support}
     if support["status"] == "supported":
         updated["support_basis"] = support["reason"]
         updated["grading_reasoning"] = updated.get("reasoning")
         updated["reasoning"] = support["reason"]
         return outcome, updated
+    rejected = (
+        rejection_reason is not None
+        and support.get("status") in ("unsupported", "uncertain")
+        and support.get("scope_guard") is None
+        and support.get("failure_outcome") != ResultOutcome.api_down.value
+        and outcome in (ResultOutcome.passed, ResultOutcome.failed)
+    )
+    if rejected:
+        return withhold(detail, support, rejection_reason)
     keepable = (
         decide
         and not adverse
@@ -605,3 +714,85 @@ def apply_support(
         updated["failure_phase"] = support["failure_phase"]
         return ResultOutcome.api_down, updated
     return ResultOutcome.escalated, updated
+
+
+async def support_for_policy(
+    batch: Any,
+    candidates: list[tuple[Any, dict[str, Any]]],
+    llm: Any,
+    *,
+    check_run_id: int | None,
+    settings: Settings,
+) -> tuple[dict[int, dict[str, Any]], dict[int, str]]:
+    """The evidence check for each candidate, and the reason a criterion is
+    left without a suggestion where the policy says so before any review.
+
+    Under suggest_supported a level that quotes can never confirm skips the
+    review (no tokens spent) and gets the stored scope check instead; it is
+    left for the panel when its quotes span too few chapters."""
+    review = candidates
+    preset: dict[int, dict[str, Any]] = {}
+    no_suggestion: dict[int, str] = {}
+    if withholds_unsure(settings):
+        review = []
+        for criterion, detail in candidates:
+            found = quote_cannot_verify(batch, settings, criterion, detail)
+            if found is None:
+                review.append((criterion, detail))
+                continue
+            preset[criterion.id], reason = found
+            if reason:
+                no_suggestion[criterion.id] = reason
+    support = (
+        await check_support_available(
+            batch, review, llm, check_run_id=check_run_id, settings=settings
+        )
+        if review
+        else {}
+    )
+    support = {**support, **preset}
+    # A quote may serve two criteria, but a level the review rejected on a
+    # shared quote is never kept with a caution.
+    owners: dict[str, set[int]] = {}
+    for criterion, detail in candidates:
+        for item in detail.get("evidence", []):
+            owners.setdefault(" ".join(item["quote"].split()).casefold(), set()).add(criterion.id)
+    for criterion, detail in candidates:
+        answer = support.get(criterion.id) or {}
+        if (
+            criterion.id not in no_suggestion
+            and answer.get("status") in ("unsupported", "uncertain")
+            and not answer.get("scope_guard")
+            and any(
+                len(owners[" ".join(item["quote"].split()).casefold()]) > 1
+                for item in detail.get("evidence", [])
+            )
+        ):
+            no_suggestion[criterion.id] = grading_policy_wording()["shared_quote_rejected"]
+    return support, no_suggestion
+
+
+def apply_policy_support(
+    outcome: ResultOutcome,
+    detail: dict[str, Any],
+    support: dict[str, Any],
+    *,
+    settings: Settings,
+    criterion: Any,
+    batch: Any,
+    no_suggestion_reason: str | None = None,
+) -> tuple[ResultOutcome, dict[str, Any]]:
+    """`apply_support` with everything the grading policy adds to it."""
+    if no_suggestion_reason is not None:
+        return withhold(detail, support, no_suggestion_reason)
+    return apply_support(
+        outcome,
+        detail,
+        support,
+        decide=decides(settings),
+        adverse=adverse_rating(criterion, outcome, detail),
+        strict=locatable_subclaim(criterion, detail, getattr(batch, "scope_patterns_file", None)),
+        rejection_reason=(
+            grading_policy_wording()["evidence_rejected"] if withholds_unsure(settings) else None
+        ),
+    )

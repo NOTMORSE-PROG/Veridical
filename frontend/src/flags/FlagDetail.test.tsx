@@ -412,6 +412,40 @@ describe("FlagDetailPage", () => {
     }
   });
 
+  it("lists every panelist's note, oldest first, read only", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/flags/5": { ...FLAG, notes: [
+        { author_name: "Ana", at: "2026-12-01T08:00:00Z", text: "Check the table." },
+        { author_name: "Cora", at: "2026-12-01T09:00:00Z", text: "Agree, page 3." },
+      ] },
+    }));
+    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
+    const notes = await screen.findByRole("region", { name: "Notes to the panel" });
+    expect(within(notes).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Ana: Check the table."), expect.stringContaining("Cora: Agree, page 3."),
+    ]);
+    expect(within(notes).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("names what the author did beside the words they wrote", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/flags/5": { ...FLAG, notes: [{ author_name: "Cora", action: "restored", at: "2026-12-01T08:00:00Z", text: "Second look." }] },
+    }));
+    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
+    expect(await screen.findByText("Cora, kept it open:")).toBeInTheDocument();
+  });
+
+  it("does not repeat a panelist's note in the history list", async () => {
+    vi.stubGlobal("fetch", stubFetchByPath({
+      "/flags/5": { ...FLAG, notes: [{ author_name: "Ana", at: "2026-12-01T08:00:00Z", text: "Check the table." }] },
+      "/flags/5/history": { flag_id: 5, items: [{ action: "annotated", actor_name: "Ana", actor_role: "panelist", at: "2026-12-01T08:00:00Z", note: "Check the table." }] },
+    }));
+    renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });
+    await screen.findByRole("region", { name: "Notes to the panel" });
+    await screen.findByRole("list", { name: "History" });
+    expect(screen.getAllByText(/Check the table\./)).toHaveLength(1);
+  });
+
   it("no Dismissed chip in the header for a live, unresolved flag", async () => {
     vi.stubGlobal("fetch", stubFetchByPath({ "/flags/5": FLAG }));
     renderWithProviders(<FlagDetailPage />, { route: "/flags/5", path: "/flags/:flagId" });

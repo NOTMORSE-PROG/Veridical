@@ -1,0 +1,22 @@
+{
+  "_note": "What the instructor reads when the suggest_supported policy leaves a criterion without a suggested level. Read by support.grading_policy_wording().",
+  "evidence_rejected": "The evidence did not show this level, so no level is suggested. Score this criterion from the manuscript.",
+  "reading_unsure": "One reading of this criterion was unsure, so no level is suggested. Score this criterion from the manuscript.",
+  "too_few_chapters": "This level describes the whole paper, and a quote cannot verify it alone. The quotes came from fewer than {minimum} chapters, so no level is suggested. Score this criterion from the manuscript.",
+  "chapters_unknown": "This level describes the whole paper, and a quote cannot verify it alone. The paper's chapters could not be told apart, so no level is suggested. Score this criterion from the manuscript.",
+  "chapter_spread_capabilities": [
+    "whole_paper_assessment_required"
+  ],
+  "_chapter_spread_capabilities": "Capabilities (from semantic_evidence_scopes.json) whose levels are suggested only when the quotes come from enough chapters.",
+  "shared_quote_rejected": "This quote is also used for another criterion, and the evidence did not show this level, so no level is suggested. Score this criterion from the manuscript.",
+  "accept_not_reviewed": "This level was not checked by the evidence review, because quotes cannot show it on their own. The panel can score this criterion on its own sheet instead.",
+  "non_body_roles": [
+    "table_of_contents",
+    "front_matter",
+    "abstract",
+    "biography",
+    "references",
+    "appendix"
+  ],
+  "_non_body_roles": "Section roles (from section_roles.json) that are not chapters of the study and so do not count toward the chapter spread."
+}

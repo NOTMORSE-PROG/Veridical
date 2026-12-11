@@ -93,7 +93,7 @@ def test_prose_ellipsis_cannot_hide_a_real_second_quote_location(first_page):
     assert _verify_quotes([quote], blocks, "page") is None
 
 
-async def test_generated_omission_mark_cannot_create_a_second_evidence_owner():
+async def test_a_generated_omission_mark_is_not_resolved_as_evidence():
     from app.checks.semantic import SemanticBatch, grade_batch_verdicts
     from tests.test_checks_semantic import FakeCriterion
     from tests.test_semantic_partial_recovery import Scripted
@@ -224,7 +224,7 @@ async def test_grading_stores_the_resolved_excerpt_not_the_proposal():
     assert len(llm.calls) == 1
 
 
-async def test_resolved_excerpt_cannot_become_a_second_evidence_owner():
+async def test_two_excerpts_resolving_to_one_passage_may_serve_two_criteria():
     from app.checks.semantic import SemanticBatch, grade_batch_verdicts
     from tests.test_checks_semantic import FakeCriterion
     from tests.test_semantic_partial_recovery import Scripted
@@ -263,7 +263,7 @@ async def test_resolved_excerpt_cannot_become_a_second_evidence_owner():
         "page",
     )
     assert out[1].verdict == "pass"
-    assert out[2].verdict is None and out[2].anchors is None
+    assert out[2].verdict == "pass" and out[2].anchors == out[1].anchors
 
 
 LIGATURE_SOURCE = (

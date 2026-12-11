@@ -15,6 +15,8 @@ const ACTIVE_FAMILY = [
     is_active: true,
     created_at: "2026-01-01T00:00:00Z",
     criteria_count: 24,
+    program_ids: [],
+    programs: [],
     report_count: 1,
   },
 ];

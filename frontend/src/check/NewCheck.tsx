@@ -150,7 +150,7 @@ export function NewCheckModal({
   // V-064: once a manuscript is chosen, only rubrics eligible for its program
   // are offered; the others are counted and explained below.
   const eligibleFamilies = selectedManuscript
-    ? activeFamilies.filter((f) => isRubricEligibleForProgram(selectedManuscript.program, f.program))
+    ? activeFamilies.filter((f) => isRubricEligibleForProgram(selectedManuscript.program, f.programs))
     : activeFamilies;
   const noEligibleRubricForProgram =
     selectedManuscript?.program != null && activeFamilies.length > 0 && eligibleFamilies.length === 0;
@@ -172,7 +172,7 @@ export function NewCheckModal({
     ? [eligibleFamilies[0].id]
     : (() => {
       const tied = selectedManuscript?.program
-        ? eligibleFamilies.filter((f) => f.program === selectedManuscript.program) : [];
+        ? eligibleFamilies.filter((f) => f.programs.includes(selectedManuscript.program!)) : [];
       return tied.length === 1 ? [tied[0].id] : [];
     })();
   const selected = (chosenRubricIds ?? defaultSelection).filter((id) => eligibleFamilies.some((f) => f.id === id));

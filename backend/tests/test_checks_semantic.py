@@ -372,74 +372,53 @@ async def test_out_of_range_verdict_index_is_rejected():
     assert len(llm.calls) == 2
 
 
-async def test_a_quote_already_claimed_by_an_earlier_criterion_is_not_reused():
-    """BUG-176/BUG-155: `_verify_quotes` only checks provenance (does this
-    text exist in the manuscript), never relevance -- at whole-document
-    scope a real sentence verifies identically for every criterion. The
-    minimum-viable fix: the SAME quote can't honestly be the evidence for
-    two different criteria in one batch. Criterion B's only offered quote
-    was already claimed by criterion A, so it must retry -- and if the
-    retry ALSO reoffers the same borrowed quote, it escalates honestly
-    rather than silently keeping someone else's evidence."""
+async def test_a_quote_may_serve_two_criteria_in_one_batch():
+    """The same sentence can bear on two criteria, so one criterion's quote
+    never blocks another's. A quote listed twice for one criterion counts
+    once."""
     tree = SectionTree(source="heuristics", nodes=[])
     blocks = [
         TextBlock(page=1, text="The one real sentence here.", max_font_size=11, bold_ratio=0.0)
     ]
     extraction = _extraction(blocks=blocks, tree=tree)
     criteria = [FakeCriterion(id=1, text="A"), FakeCriterion(id=2, text="B")]
-
+    sentence = "The one real sentence here."
     batch_response = {
         "verdicts": [
             {
                 "index": 0,
                 "verdict": "pass",
                 "reasoning": "A is satisfied.",
-                "evidence_quotes": ["The one real sentence here."],
+                "evidence_quotes": [sentence, sentence],
             },
             {
                 "index": 1,
                 "verdict": "pass",
-                "reasoning": "B is also satisfied, apparently.",
-                "evidence_quotes": ["The one real sentence here."],  # borrowed from A
+                "reasoning": "B is satisfied too.",
+                "evidence_quotes": [sentence],
             },
         ]
     }
-    # Criterion B's single-criterion retry re-offers the SAME borrowed quote.
-    retry_response = {
-        "verdicts": [
-            {
-                "index": 0,
-                "verdict": "pass",
-                "reasoning": "Still B, still this quote.",
-                "evidence_quotes": ["The one real sentence here."],
-            }
-        ]
-    }
-    llm = ScriptedLLM([batch_response, retry_response])
+    llm = ScriptedLLM([batch_response])
     session = FakeSession()
     results = await run_semantic_checks(session, 1, criteria, extraction, llm)
-    assert results[0].outcome == ResultOutcome.passed  # A keeps the quote it claimed first
-    assert results[0].detail["evidence"][0]["quote"] == "The one real sentence here."
-    assert results[1].outcome == ResultOutcome.escalated  # B never gets to borrow it
-    # BUG-515: the quote is in the source; the reason says it was already used.
-    assert "already used for a different criterion" in results[1].detail["reason"]
-    assert len(llm.calls) == 2  # batch + exactly one single-criterion retry, no more
+    assert [r.outcome for r in results] == [ResultOutcome.passed, ResultOutcome.passed]
+    assert [item["quote"] for item in results[0].detail["evidence"]] == [sentence]
+    assert results[1].detail["evidence"][0]["quote"] == sentence
+    assert len(llm.calls) == 1
 
 
-async def test_a_retry_with_a_genuinely_new_quote_still_succeeds():
-    """The anti-reuse guard must not over-reject: a criterion whose batch
-    quote was borrowed can still succeed normally if its retry offers
-    real, DIFFERENT evidence."""
-    tree = SectionTree(source="heuristics", nodes=[])
+async def test_a_retry_with_a_real_quote_succeeds_after_an_unlocatable_one():
+    """A criterion whose batch quote is not in the manuscript still succeeds
+    if its retry offers a real quote."""
     blocks = [
         TextBlock(page=1, text="The first real sentence.", max_font_size=11, bold_ratio=0.0),
         TextBlock(
             page=2, text="A second, different real sentence.", max_font_size=11, bold_ratio=0.0
         ),
     ]
-    extraction = _extraction(blocks=blocks, tree=tree)
+    extraction = _extraction(blocks=blocks, tree=SectionTree(source="heuristics", nodes=[]))
     criteria = [FakeCriterion(id=1, text="A"), FakeCriterion(id=2, text="B")]
-
     batch_response = {
         "verdicts": [
             {
@@ -451,8 +430,8 @@ async def test_a_retry_with_a_genuinely_new_quote_still_succeeds():
             {
                 "index": 1,
                 "verdict": "pass",
-                "reasoning": "B, borrowing A's quote.",
-                "evidence_quotes": ["The first real sentence."],  # borrowed from A
+                "reasoning": "B, with a quote that is not in the source.",
+                "evidence_quotes": ["A sentence the manuscript never contains."],
             },
         ]
     }
@@ -467,8 +446,7 @@ async def test_a_retry_with_a_genuinely_new_quote_still_succeeds():
         ]
     }
     llm = ScriptedLLM([batch_response, retry_response])
-    session = FakeSession()
-    results = await run_semantic_checks(session, 1, criteria, extraction, llm)
+    results = await run_semantic_checks(FakeSession(), 1, criteria, extraction, llm)
     assert results[0].outcome == ResultOutcome.passed
     assert results[1].outcome == ResultOutcome.passed
     assert results[1].detail["evidence"][0]["quote"] == "A second, different real sentence."

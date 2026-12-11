@@ -5,10 +5,12 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Column,
     Enum,
     ForeignKey,
     Numeric,
     String,
+    Table,
     Text,
     UniqueConstraint,
     Uuid,
@@ -62,10 +64,10 @@ class Rubric(Base, PkCreatedMixin):
     # family" when re-uploads exist; V-012 only ever has one version to
     # activate.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="false")
-    # V-064 (AC1): a FAMILY-level attribute (denormalized onto every
-    # version row, same as `title`) -- NULL = "not set", eligible for
-    # everything (AC3), never guessed. Kept in sync across a family's
-    # versions by `app/rubric/service.py::set_rubric_family_program`.
+    # Deprecated mirror of the first program in `rubric_program` (lowest
+    # id), or NULL when the format is for every program. Kept only so older
+    # readers keep working; the programs of a format are read from
+    # `rubric_program` (see `app/program_links.py`).
     program_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("program.id"))
     # V-092: the format's citation recency setting, e.g. {"window_years": 3}.
     # Each field is optional and falls back to the configured default, so
@@ -136,3 +138,25 @@ class Criterion(Base, PkCreatedMixin):
     )
 
     rubric: Mapped["Rubric"] = relationship(back_populates="criteria")
+
+
+# The programs a format is offered for. A family-level setting copied onto
+# every version row, like the title. No row for a version means it is offered
+# for every program; nothing is guessed. Deleting either side removes the link.
+rubric_program = Table(
+    "rubric_program",
+    Base.metadata,
+    Column(
+        "rubric_id",
+        BigInteger,
+        ForeignKey("rubric.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "program_id",
+        BigInteger,
+        ForeignKey("program.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)

@@ -10,7 +10,23 @@ export const FINDING_STATE_COPY = {
   loading: "Loading the history.",
   loadFailed: "The history could not be loaded.",
   noNote: "No note was written.",
+  notesHeading: "Notes to the panel",
 } as const;
+
+const NOTE_ACTION_WORDS: Record<string, string> = {
+  dismissed: "dismissed it",
+  confirmed: "confirmed it",
+  source_confirmed: "confirmed the source",
+  restored: "kept it open",
+  values_corrected: "corrected the values",
+  reopened: "reopened it",
+};
+
+/** Who wrote a note and what they were doing: "Ana" or "Cora, kept it open". */
+export function noteByline(author: string, action?: string): string {
+  const words = action ? NOTE_ACTION_WORDS[action] : undefined;
+  return words ? `${author}, ${words}` : author;
+}
 
 export const FINDING_ACTION_WORDS: Record<FindingHistoryAction, string> = {
   dismissed: "dismissed this finding",

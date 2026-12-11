@@ -4189,6 +4189,7 @@
   }
 
   .signal-docx-source-item {
+    position: relative;
     min-width: 0;
   }
 
@@ -4280,6 +4281,13 @@
   .signal-document-docx-location.is-selected {
     background: var(--signal-evidence-selected-surface);
     box-shadow: 0 0 0 var(--signal-review-selected-ring-width) var(--signal-evidence-location-border);
+  }
+
+  /* When the evidence quote itself is marked in the text, only the quote is
+     filled; the paragraph keeps its outline so the quote stays visible. */
+  .signal-document-docx-location--quoted,
+  .signal-document-docx-location--quoted.is-selected {
+    background: transparent;
   }
 
   .signal-document-docx-location--multiple {
@@ -4688,7 +4696,7 @@
     justify-content: center;
     transform: translate(-50%, -50%);
     border: var(--signal-border-emphasis) solid var(--signal-evidence-location-border);
-    border-radius: 50%;
+    border-radius: var(--signal-radius-compact);
     background: var(--signal-evidence-marker-surface);
     color: var(--signal-evidence-marker-ink);
     font-size: var(--signal-type-meta);
@@ -6818,6 +6826,15 @@
 
     .signal-document-docx-paper__body {
       padding: var(--signal-space-5) var(--signal-space-4);
+    }
+
+    /* No room for a margin here: the pins go back above the paragraph. */
+    .signal-comment-aside {
+      position: static;
+      inline-size: auto;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
 
     .signal-document-finding-facts {
@@ -11918,8 +11935,9 @@
     max-inline-size: var(--signal-dialog-wide-width);
   }
 
-  /* Comment marks on the page: a dashed outline and a round pin, so they
-     differ from evidence marks by shape as well as colour. */
+  /* Comment marks: a blue tint and a round pin with the author's initials.
+     Findings keep the yellow fill and a square numbered marker, so the two
+     differ by shape and colour, never colour alone. */
   .signal-comment-layer {
     position: absolute;
     inset: 0;
@@ -11928,12 +11946,13 @@
   }
   .signal-comment-mark {
     position: absolute;
-    border: var(--signal-border-emphasis) dashed var(--signal-evidence-location-border);
+    border: var(--signal-border-hairline) solid var(--color-signal-role-panelist);
     border-radius: var(--signal-radius-compact);
+    background: var(--color-signal-review-bg);
+    mix-blend-mode: multiply;
   }
   .signal-comment-place.is-selected .signal-comment-mark {
-    border-style: solid;
-    background: var(--signal-evidence-selected-surface);
+    border-width: var(--signal-border-emphasis);
   }
   .signal-comment-mark--pending {
     background: var(--signal-brand-selection-soft);
@@ -11941,12 +11960,13 @@
   .signal-comment-pin {
     display: inline-grid;
     place-items: center;
-    inline-size: var(--signal-review-marker-size);
+    min-inline-size: var(--signal-review-marker-size);
     block-size: var(--signal-review-marker-size);
+    padding-inline: var(--signal-space-1);
     flex: 0 0 auto;
     border: var(--signal-border-emphasis) solid var(--color-signal-surface);
-    border-radius: var(--signal-radius-pill) var(--signal-radius-pill) var(--signal-radius-pill) 0;
-    background: var(--color-signal-foundation);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-role-panelist);
     color: var(--color-signal-surface);
     font-size: var(--signal-type-meta);
     font-weight: var(--signal-weight-bold);
@@ -11955,7 +11975,7 @@
     pointer-events: auto;
   }
   .signal-comment-pin.is-selected {
-    background: var(--color-signal-foundation-deep);
+    background: var(--color-signal-role-panelist);
     outline: var(--signal-border-emphasis) solid var(--color-signal-brand);
   }
   .signal-comment-pin--page {
@@ -12002,16 +12022,24 @@
     box-shadow: var(--signal-shadow-floating);
     transform: translate(-100%, var(--signal-space-2));
   }
+  /* Pins and the add control sit in the paper's right margin, beside the
+     paragraph, so they never push its text. */
   .signal-comment-aside {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 100%;
+    inline-size: var(--signal-space-10);
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--signal-space-2);
+    flex-direction: column;
+    gap: var(--signal-space-1);
     align-items: center;
-    justify-content: flex-end;
   }
   .signal-comment-aside__add {
+    display: inline-grid;
+    place-items: center;
+    min-inline-size: var(--signal-space-6);
     min-block-size: var(--signal-space-6);
-    padding: 0 var(--signal-space-2);
+    padding: 0 var(--signal-space-1);
     border: var(--signal-border-hairline) solid var(--color-signal-border-strong);
     border-radius: var(--signal-radius-control);
     background: var(--color-signal-surface);
@@ -12020,18 +12048,26 @@
     font-size: var(--signal-type-label);
     cursor: pointer;
   }
-  /* The add button shows when its paragraph is pointed at or focused, or while adding. */
-  .signal-comment-aside:not(.signal-comment-aside--active) .signal-comment-aside__add {
-    opacity: 0;
-  }
-  *:hover > .signal-comment-aside .signal-comment-aside__add,
-  .signal-comment-aside:focus-within .signal-comment-aside__add,
-  .signal-comment-aside .signal-comment-aside__add:focus-visible {
-    opacity: 1;
-  }
-  .signal-comment-aside--active .signal-comment-aside__add {
+  /* The add button exists only while adding, so it is never a stray Tab stop. */
+  .signal-comment-aside__add {
     border-width: var(--signal-border-emphasis);
     font-weight: var(--signal-weight-semibold);
+  }
+  /* Marked words inside a paragraph: a finding's evidence quote (yellow) or
+     the words a comment was made on (blue, underlined). */
+  .signal-docx-quote {
+    color: inherit;
+    border-radius: var(--signal-radius-compact);
+  }
+  .signal-docx-quote--finding {
+    background: var(--signal-evidence-selected-surface);
+  }
+  .signal-docx-quote--comment {
+    background: var(--color-signal-review-bg);
+    border-block-end: var(--signal-border-emphasis) solid var(--color-signal-role-panelist);
+  }
+  .signal-docx-quote--comment.is-selected {
+    outline: var(--signal-border-emphasis) solid var(--color-signal-role-panelist);
   }
   [data-source-target="true"] {
     outline: var(--signal-border-emphasis) solid var(--signal-evidence-location-border);
@@ -12039,12 +12075,12 @@
     background: var(--signal-evidence-selected-surface);
   }
   .signal-comment-paragraph {
-    outline: var(--signal-border-emphasis) dashed var(--signal-evidence-location-border);
+    outline: var(--signal-border-hairline) solid var(--color-signal-role-panelist);
     outline-offset: var(--signal-space-1);
+    background: var(--color-signal-review-bg);
   }
   .signal-comment-paragraph.is-selected {
-    outline-style: solid;
-    background: var(--signal-evidence-selected-surface);
+    outline-width: var(--signal-border-emphasis);
   }
 
   /* Comments rail */
@@ -12072,8 +12108,8 @@
     border-block-start: var(--signal-border-hairline) solid var(--color-signal-border);
   }
   .signal-comment-item.is-selected {
-    background: var(--signal-brand-selection-soft);
-    box-shadow: inset var(--signal-space-1) 0 0 var(--color-signal-brand);
+    background: var(--color-signal-review-bg);
+    box-shadow: inset var(--signal-space-1) 0 0 var(--color-signal-role-panelist);
   }
   .signal-comment-item__head {
     display: flex;
@@ -12084,16 +12120,48 @@
   .signal-comment-item__number {
     display: inline-grid;
     place-items: center;
-    inline-size: var(--signal-review-marker-size);
+    min-inline-size: var(--signal-review-marker-size);
+    padding-inline: var(--signal-space-1);
     block-size: var(--signal-review-marker-size);
-    border-radius: var(--signal-radius-pill) var(--signal-radius-pill) var(--signal-radius-pill) 0;
-    background: var(--color-signal-foundation);
+    border-radius: var(--signal-radius-pill);
+    background: var(--color-signal-role-panelist);
     color: var(--color-signal-surface);
     font-size: var(--signal-type-meta);
     font-weight: var(--signal-weight-bold);
   }
   .signal-comment-item__place {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-signal-link);
+    font: inherit;
     font-weight: var(--signal-weight-semibold);
+    cursor: pointer;
+  }
+  .signal-comment-item__byline {
+    display: flex;
+    gap: var(--signal-space-1);
+    align-items: center;
+    margin: 0;
+    color: var(--color-signal-ink-secondary);
+    font-size: var(--signal-type-meta);
+  }
+  .signal-panelist-finding[data-selected] {
+    box-shadow: inset var(--signal-space-1) 0 0 var(--color-signal-brand);
+  }
+  .signal-panelist-finding__notes ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: var(--signal-space-2);
+  }
+  .signal-panelist-finding__notes-title {
+    display: flex;
+    gap: var(--signal-space-2);
+    align-items: center;
+    margin: 0;
+    font-size: var(--signal-type-label);
   }
   .signal-comment-item__author {
     display: inline-flex;
@@ -12444,6 +12512,23 @@
     flex-wrap: wrap;
     gap: var(--signal-space-5);
     align-items: flex-end;
+  }
+  .signal-program-picker {
+    display: grid;
+    gap: var(--signal-space-2);
+    margin: 0;
+    border: 0;
+    padding: 0;
+    min-inline-size: 0;
+  }
+  .signal-program-picker legend {
+    padding: 0;
+    font-weight: var(--signal-weight-semibold);
+  }
+  .signal-program-picker__options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--signal-space-2) var(--signal-space-5);
   }
   .signal-check-row {
     display: inline-flex;

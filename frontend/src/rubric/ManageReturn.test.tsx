@@ -6,9 +6,9 @@ import type { RubricListItem } from "../api/types";
 import { ManageRubricPage } from "./Manage";
 
 const OLD: RubricListItem = { id: 10, rubric_family_id: "11111111-1111-1111-1111-111111111111", version: 1, title: "Older rubric.pdf",
-  is_active: true, created_at: "2026-06-01T00:00:00Z", criteria_count: 4, report_count: 3, program: null };
+  is_active: true, created_at: "2026-06-01T00:00:00Z", criteria_count: 4, report_count: 3, program: null, program_ids: [], programs: [] };
 const NEW: RubricListItem = { id: 30, rubric_family_id: "33333333-3333-3333-3333-333333333333", version: 1, title: "Just confirmed.docx",
-  is_active: true, created_at: "2026-11-28T00:00:00Z", criteria_count: 4, report_count: 0, program: null };
+  is_active: true, created_at: "2026-11-28T00:00:00Z", criteria_count: 4, report_count: 0, program: null, program_ids: [], programs: [] };
 
 function detail(item: RubricListItem) {
   return { id: item.id, rubric_family_id: item.rubric_family_id, version: 1, title: item.title, parse_status: "parsed", parse_issues: null,

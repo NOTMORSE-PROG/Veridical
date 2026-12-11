@@ -1,3 +1,4 @@
+import { programsOverlap } from "../domain/rubricEligibility";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useBlocker, useParams } from "react-router";
 import { ApiError } from "../api/client";
@@ -443,11 +444,11 @@ function CriteriaEditor({ id }: { id: number }) {
   const saveTags = useSaveOutcomeTags(id);
   // Read once the rubric is here: a missing rubric needs no outcome list.
   const allOutcomeSets = useAllOutcomeSets({ enabled: Boolean(rubric) });
-  // A set tied to a program tags only that program's rubrics (and rubrics
-  // with no program), so only those sets are offered.
+  // A set for some programs tags only rubrics that share one of them (and
+  // rubrics for every program), so only those sets are offered.
   const outcomeSets: OutcomeSetsState = {
     ...allOutcomeSets,
-    data: allOutcomeSets.data?.filter((set) => !set.program || !rubric?.program || set.program === rubric.program),
+    data: allOutcomeSets.data?.filter((set) => programsOverlap(set.programs, rubric?.programs)),
   };
   const submittedKeys = useRef<string[]>([]);
   const saveErrorRef = useRef<HTMLDivElement>(null);

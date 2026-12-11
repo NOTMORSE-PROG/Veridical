@@ -8,7 +8,7 @@ const MANUSCRIPTS = {
   items: [{ id: 1, group_label: "Group Alpha", ingest_status: "done", created_at: "2026-11-27T01:00:00Z", latest_check_run_id: null, latest_check_run_status: null, program: null }],
   total: 1, page: 1, page_size: 200,
 };
-const GENERAL = { id: 9, rubric_family_id: "fam-g", version: 2, title: "Capstone Format", is_active: true, created_at: "2026-11-01T00:00:00Z", criteria_count: 2, report_count: 0, program: null };
+const GENERAL = { id: 9, rubric_family_id: "fam-g", version: 2, title: "Capstone Format", is_active: true, created_at: "2026-11-01T00:00:00Z", criteria_count: 2, report_count: 0, program: null, program_ids: [], programs: [] };
 const OUTCOMES = { ...GENERAL, id: 12, rubric_family_id: "fam-so", version: 1, title: "SO Research" };
 
 function detail(item: typeof GENERAL, kind: "general" | "student_outcome") {

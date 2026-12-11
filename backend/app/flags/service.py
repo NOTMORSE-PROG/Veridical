@@ -50,6 +50,7 @@ from app.flags.schemas import (
     ConfirmCitationSourceOut,
     ConfirmFindingOut,
     CorrectStatValuesOut,
+    FlagNoteOut,
     FlagOut,
     OverrideFlagOut,
     PassagePairOut,
@@ -324,6 +325,22 @@ async def _stat_values(
     )
 
 
+async def _panelist_notes(
+    session: AsyncSession, check_run_id: int, flag_id: int
+) -> list[FlagNoteOut]:
+    # Read from the audit entries each note writes, the same record the panel
+    # reads, so both show the same notes.
+    from app.panel.findings_read import finding_states
+
+    state = (await finding_states(session, check_run_id, flag_id)).get(flag_id) or {}
+    return [
+        FlagNoteOut(
+            author_name=note["name"], action=note["action"], at=note["at"], text=note["text"]
+        )
+        for note in state.get("notes", [])
+    ]
+
+
 async def _to_flag_out(
     session: AsyncSession,
     flag: Flag,
@@ -334,6 +351,7 @@ async def _to_flag_out(
     assessment_revision: int | None = None,
     with_stat_values: bool = False,
     with_ordinal: bool = False,
+    with_notes: bool = False,
 ) -> FlagOut:
     criterion_text = None
     if result.criterion_id is not None:
@@ -372,6 +390,7 @@ async def _to_flag_out(
         ),
         page_anchor=flag.page_anchor,
         annotation=flag.annotation,
+        notes=await _panelist_notes(session, result.check_run_id, flag.id) if with_notes else [],
         overridden=flag.overridden,
         affects_readiness=exclusion_reason(result.kind.value, detail) is None,
         readiness_exclusion_reason=exclusion_reason(result.kind.value, detail),
@@ -446,6 +465,7 @@ async def get_flag(
         assessment_revision=report.assessment_revision if report is not None else None,
         with_stat_values=True,
         with_ordinal=True,
+        with_notes=True,
     )
 
 

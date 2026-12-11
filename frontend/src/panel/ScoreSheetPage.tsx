@@ -8,7 +8,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
-import type { PanelSheetOut, SheetEntryOut } from "../api/types";
+import type { FlagSummaryOut, PanelSheetOut, SheetEntryOut } from "../api/types";
 import { ManuscriptSourcePane } from "../document/ManuscriptSourcePane";
 import { useReviewWorkspaceCapacity } from "../document/useReviewWorkspaceCapacity";
 import { formatDateTime } from "../domain/localDate";
@@ -94,6 +94,14 @@ export function ScoreSheetPage() {
   const [dropped, setDropped] = useState<ReadonlyMap<number, string>>(new Map());
   const [jump, setJump] = useState<{ page: number | null; paragraph: number | null; attempt: number }>({ page: null, paragraph: null, attempt: 0 });
 
+  // The finding last shown on the paper stays marked until another is chosen.
+  const [shownFinding, setShownFinding] = useState<number | null>(null);
+  // Set when a marker on the paper is clicked: the Findings tab then scrolls to that card.
+  const [findingFocus, setFindingFocus] = useState<{ flagId: number | null; attempt: number }>({ flagId: null, attempt: 0 });
+  const findingFlags = useMemo(() => (report.data?.flags ?? []).map((flag): FlagSummaryOut => ({
+    ...flag, ordinal: flag.ordinal ?? undefined, overridden: flag.overridden ?? false, first_upload_context: false, confirmed_citation_source: flag.confirmed_citation_source ?? false,
+  })), [report.data]);
+  const findingNumbers = useMemo(() => new Map(findingFlags.map((flag, index) => [flag.id, flag.ordinal ?? index + 1])), [findingFlags]);
   const showManuscriptView = () => { if (!layout.split) setView("manuscript"); };
   const comments = useCommentWorkspace({
     audience: "panelist", checkRunId: id, sourceFormat: viewer.data?.source_format,
@@ -229,7 +237,8 @@ export function ScoreSheetPage() {
     void sheet.refetch();
   }
 
-  function openEvidence(anchor: string) {
+  function openEvidence(anchor: string, flagId?: number) {
+    if (flagId !== undefined) setShownFinding(flagId);
     const key = anchorLocationKey(anchor);
     if (!key) return;
     const [kind, value] = key.split(":");
@@ -345,7 +354,8 @@ export function ScoreSheetPage() {
             <div className="signal-document-original-reader">
               <ManuscriptSourcePane run={id} actor={me?.id} visible={layout.split || view === "manuscript"}
                 viewerQuery={viewer} paragraphsQuery={paragraphs} sourceBasePath={`/panel/check-runs/${id}`} reportPath={null}
-                regions={[]} flags={[]} selectedFlagId={null} onSelectFlag={() => undefined}
+                regions={viewer.data?.regions ?? []} flags={findingFlags} findingNumbers={findingNumbers} selectedFlagId={shownFinding}
+                onSelectFlag={(flagId) => { setShownFinding(flagId); setView("findings"); setFindingFocus((current) => ({ flagId, attempt: current.attempt + 1 })); }}
                 requestedPage={jump.page} requestedPageAttempt={jump.attempt}
                 requestedParagraph={jump.paragraph} requestedParagraphAttempt={jump.attempt}
                 focusSelection={false} commentLayer={comments.layer} />
@@ -357,7 +367,7 @@ export function ScoreSheetPage() {
               {activeTab === "comments" ? <>
                 <CommentsRail workspace={comments} headingLevel={2} />
               </>
-                : activeTab === "findings" ? <FindingsTab checkRunId={id} report={report} frozen={frozen} onShow={openEvidence} />
+                : activeTab === "findings" ? <FindingsTab checkRunId={id} report={report} frozen={frozen} selectedFlagId={shownFinding} focusRequest={findingFocus} onShow={(flagId, anchor) => openEvidence(anchor, flagId)} />
                   : activeTab === "result" ? <ResultTab checkRunId={id} sheet={data} report={report} onOpenSheet={() => setView("sheet")} />
                     : <>
                 {frozen && <FrozenNotice record={report.data?.report.result} />}

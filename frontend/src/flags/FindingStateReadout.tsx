@@ -2,10 +2,10 @@
 // on it. Read only: dismissing, confirming, correcting and noting belong to
 // the panel members, so nothing here changes anything.
 import type { FlagOut } from "../api/types";
-import { FINDING_STATE_COPY, FINDING_STATE_LABEL, findingState, historyLine } from "../domain/findingHistory";
+import { FINDING_STATE_COPY, FINDING_STATE_LABEL, findingState, historyLine, noteByline } from "../domain/findingHistory";
 import { formatDateTime } from "../domain/localDate";
+import { SignalIcon, type SignalIconName } from "../ui/icons";
 import { StatusChip, type StatusChipTone } from "../ui/StatusChip";
-import type { SignalIconName } from "../ui/icons";
 import { useFindingHistory } from "./useFlag";
 
 const STATE_LOOK: Record<ReturnType<typeof findingState>, { tone: StatusChipTone; icon: SignalIconName }> = {
@@ -14,7 +14,7 @@ const STATE_LOOK: Record<ReturnType<typeof findingState>, { tone: StatusChipTone
   confirmed: { tone: "warning", icon: "check-circle" },
 };
 
-export function FindingStateReadout({ flag }: { flag: Pick<FlagOut, "id" | "overridden" | "finding_confirmed" | "confirmed_citation_source"> }) {
+export function FindingStateReadout({ flag }: { flag: Pick<FlagOut, "id" | "overridden" | "finding_confirmed" | "confirmed_citation_source" | "notes"> }) {
   const history = useFindingHistory(flag.id);
   const state = findingState(flag);
   const look = STATE_LOOK[state];
@@ -33,9 +33,21 @@ export function FindingStateReadout({ flag }: { flag: Pick<FlagOut, "id" | "over
           {history.data.items.map((item, index) => <li key={`${item.at}-${index}`}>
             <strong>{historyLine(item)}</strong>
             <span className="signal-field-hint"> · {formatDateTime(item.at)}</span>
-            {item.note && <blockquote>{item.note}</blockquote>}
+            {/* A panelist's note is listed under Notes to the panel, so it is not repeated here. */}
+            {item.note && item.actor_role !== "panelist" && <blockquote>{item.note}</blockquote>}
           </li>)}
         </ol>)}
+      {flag.notes && flag.notes.length > 0 && (
+        <section aria-label={FINDING_STATE_COPY.notesHeading}>
+          <h3><SignalIcon name="panel" size={16} /> {FINDING_STATE_COPY.notesHeading}</h3>
+          <ul className="signal-finding-state__history">
+            {flag.notes.map((note, index) => <li key={`${note.at}-${index}`}>
+              <strong>{noteByline(note.author_name, note.action)}:</strong> {note.text}
+              <span className="signal-field-hint"> · {formatDateTime(note.at)}</span>
+            </li>)}
+          </ul>
+        </section>
+      )}
       <p className="signal-field-hint">{FINDING_STATE_COPY.readOnlyNote}</p>
     </section>
   );

@@ -264,9 +264,9 @@ export function StudentOutcomesPage() {
         </Alert>
       ) : (
         <Panel title={current.title} headingLevel={2} headingRef={tableHeadingRef} headingFocusable flush
-          count={<span className="signal-field-hint">Program: {current.program ?? "Not set"} · {current.outcomes.length} {current.outcomes.length === 1 ? "outcome" : "outcomes"} · {taggedTotal} criterion {taggedTotal === 1 ? "tag" : "tags"}</span>}
+          count={<span className="signal-field-hint">Programs: {current.programs.length ? current.programs.join(", ") : "Every program"} · {current.outcomes.length} {current.outcomes.length === 1 ? "outcome" : "outcomes"} · {taggedTotal} criterion {taggedTotal === 1 ? "tag" : "tags"}</span>}
           actions={<>
-            <Button variant="quiet" onClick={() => setEditing({ kind: "edit-set" })}><SetupIcon name="pencil" />Rename or change program</Button>
+            <Button variant="quiet" onClick={() => setEditing({ kind: "edit-set" })}><SetupIcon name="pencil" />Rename or change programs</Button>
             <Button variant="danger-outline" onClick={() => setEditing({ kind: "delete-set", tagCount: taggedTotal || null })}><SetupIcon name="trash" />Delete set</Button>
           </>}>
           {current.outcomes.length === 0 ? (

@@ -6,15 +6,16 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import type { CommentOut } from "../../api/types";
-import { COMMENT_BODY_MAX_CHARS } from "../../config/ui";
+import { COMMENT_BODY_MAX_CHARS, COMMENT_FILTER_MIN_COUNT } from "../../config/ui";
 import { formatDate } from "../../domain/localDate";
 import { Alert } from "../../ui/Alert";
 import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { Panel } from "../../ui/Panel";
 import { Skeleton } from "../../ui/Skeleton";
-import { CountBadge, StatusChip } from "../../ui/StatusChip";
-import { anchorLocation, byNewest, isWholePage } from "./commentGeometry";
+import { CountBadge } from "../../ui/StatusChip";
+import { SignalIcon } from "../../ui/icons";
+import { anchorLocation, authorInitials, byNewest, isWholePage } from "./commentGeometry";
 import { useCreateComment, useDeleteComment, useUpdateComment } from "./useComments";
 import type { CommentWorkspace } from "./useCommentWorkspace";
 
@@ -108,7 +109,9 @@ function CommentItem({ comment, number, workspace }: { comment: CommentOut; numb
   // The author edits their own comment; the instructor may remove anyone's.
   const canDelete = comment.is_mine || workspace.audience === "instructor";
   const author = comment.is_mine ? "You" : comment.author.display_name;
-  const role = comment.author.role === "panelist" ? "Panelist" : comment.author.role === "instructor" ? "Instructor" : null;
+  const role = comment.author.role === "panelist" ? "panelist" : comment.author.role === "instructor" ? "instructor" : null;
+  // A panelist's own comments are private to them; the instructor can read them.
+  const privateToMe = comment.is_mine && workspace.audience === "panelist";
 
   useEffect(() => {
     if (workspace.focusRequest !== comment.id) return;
@@ -119,16 +122,15 @@ function CommentItem({ comment, number, workspace }: { comment: CommentOut; numb
 
   return (
     <li ref={itemRef} tabIndex={-1} id={`comment-item-${comment.id}`}
+      // Clicking the card itself picks it; its own controls keep their own jobs.
+      onClick={(event) => { if (!selected && !(event.target as HTMLElement).closest("button, a, textarea, input, select")) workspace.select(comment.id); }}
       className={selected ? "signal-comment-item is-selected" : "signal-comment-item"} aria-current={selected ? "true" : undefined}
       aria-label={`Comment ${number}, ${anchorLocation(comment.anchor)}, by ${author}`}>
       <div className="signal-comment-item__head">
-        <span className="signal-comment-item__number" aria-hidden="true">{number}</span>
-        <span className="signal-comment-item__place">{anchorLocation(comment.anchor)}</span>
-        <span className="signal-comment-item__author">
-          {author}
-          {role && <StatusChip tone="neutral" icon={role === "Panelist" ? "panel" : "sheets"}>{role}</StatusChip>}
-        </span>
-        <span className="signal-comment-item__date">{formatDate(comment.created_at)}{comment.edited ? ", edited" : ""}</span>
+        <span className="signal-comment-item__number" aria-hidden="true">{authorInitials(comment.author.display_name)}</span>
+        <button type="button" className="signal-comment-item__place" aria-pressed={selected}
+          onClick={() => workspace.goToPlace(comment.id)}
+          aria-label={`Show comment ${number} on the paper, ${anchorLocation(comment.anchor)}`}>{anchorLocation(comment.anchor)}</button>
       </div>
       {comment.anchor.quote && (comment.quote_verified ? (
         <figure className="signal-comment-item__quote">
@@ -162,6 +164,11 @@ function CommentItem({ comment, number, workspace }: { comment: CommentOut; numb
         // Plain text: React writes it as text, and line breaks are kept by CSS.
         <p className="signal-comment-body">{comment.body}</p>
       )}
+      <p className="signal-comment-item__byline">
+        {privateToMe && <><SignalIcon name="lock" size={14} /> </>}
+        {privateToMe ? "My comment, private" : <>{author}{role && !comment.is_mine ? ` (${role})` : ""}</>}
+        {" · "}{formatDate(comment.created_at)}{comment.edited ? ", edited" : ""}
+      </p>
       {remove.isError && <Alert title={errorText(remove.error)} tone="error" role="alert" />}
       {confirmingDelete ? (
         <div className="signal-comment-confirm" role="group" aria-label="Delete this comment?">
@@ -169,10 +176,8 @@ function CommentItem({ comment, number, workspace }: { comment: CommentOut; numb
           <Button variant="secondary" onClick={() => setConfirmingDelete(false)} autoFocus>Keep</Button>
           <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate(comment.id)}>Delete</Button>
         </div>
-      ) : !editing && (
+      ) : !editing && selected && (
         <div className="signal-control-cluster">
-          <Button variant="quiet" onClick={() => workspace.goToPlace(comment.id)}
-            aria-label={`Go to place of comment ${number}, ${anchorLocation(comment.anchor)}`}>Go to place</Button>
           {comment.is_mine && <Button variant="quiet" onClick={() => { setDraft(comment.body); setEditing(true); }}
             aria-label={`Edit comment ${number}`}>Edit</Button>}
           {canDelete && <Button variant="quiet" onClick={() => setConfirmingDelete(true)}
@@ -207,17 +212,16 @@ export function CommentsRail({ workspace, headingLevel = 2, initialAuthorId }: {
     .sort(order === "newest" ? byNewest : () => 0);
 
   return (
-    <section className="signal-comments-rail signal-group-flow" aria-labelledby={`${ids}-title`}>
+    <section className="signal-comments-rail signal-group-flow" data-comment-rail="" aria-keyshortcuts="] [" aria-labelledby={`${ids}-title`}>
       <div className="signal-comments-rail__head">
         {headingLevel === 2
           ? <h2 id={`${ids}-title`} className="signal-panel__title">Comments on the paper</h2>
           : <h3 id={`${ids}-title`} className="signal-panel__title">Comments on the paper</h3>}
         {query.isSuccess && <CountBadge value={comments.length} label={`, ${comments.length} ${comments.length === 1 ? "comment" : "comments"}`} />}
-        <Button variant="secondary" aria-pressed={workspace.addMode} onClick={() => workspace.setAddMode(!workspace.addMode)}>Add comment</Button>
       </div>
       {workspace.addMode && <p className="signal-field-hint" role="status">Select text on the paper, mark an area, or use Comment on this page in the manuscript toolbar.</p>}
-      <p role="status" aria-live="polite" className="signal-visually-hidden">{workspace.announcement}</p>
       <Composer workspace={workspace} />
+      {comments.length > 1 && <p className="signal-field-hint">Press ] or [ to move between comments.</p>}
       {query.isPending ? <Skeleton label="Loading comments" lines={3} />
         : query.isError ? (
           <Alert title="Comments could not be loaded" tone="error" role="alert">
@@ -225,9 +229,9 @@ export function CommentsRail({ workspace, headingLevel = 2, initialAuthorId }: {
             <Button variant="secondary" onClick={() => { void query.refetch(); }}>Try again</Button>
           </Alert>
         ) : comments.length === 0 ? (
-          !workspace.draft && <EmptyState title="No comments yet"><p>Select text or mark an area on the paper to add one. Comments are private to the panelist who wrote them; the instructor can read them.</p></EmptyState>
+          !workspace.draft && <EmptyState title="No comments yet"><p>Choose Add comment in the manuscript toolbar (on the Manuscript tab in a narrow window), then select text or mark an area. Comments are private to the panelist who wrote them; the instructor can read them.</p></EmptyState>
         ) : <>
-          <div className="signal-comments-rail__filters">
+          {(comments.length >= COMMENT_FILTER_MIN_COUNT || author !== "everyone") && <div className="signal-comments-rail__filters">
             {authors.length > 0 && (
               <div className="signal-field">
                 <label htmlFor={`${ids}-show`}>Show</label>
@@ -245,7 +249,7 @@ export function CommentsRail({ workspace, headingLevel = 2, initialAuthorId }: {
                 <option value="newest">Newest first</option>
               </select>
             </div>
-          </div>
+          </div>}
           {shown.length === 0 ? <p>No comment matches this filter. <button type="button" className="signal-link-button" onClick={() => setAuthor("everyone")}>Show everyone</button></p>
             : <ol className="signal-comments-rail__list">
               {shown.map((comment) => <CommentItem key={comment.id} comment={comment} number={numbers.get(comment.id) ?? 0} workspace={workspace} />)}

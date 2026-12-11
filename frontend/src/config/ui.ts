@@ -190,6 +190,11 @@ export const COMMENT_LIST_PAGE_SIZE = 200;
 export const COMMENT_BODY_MAX_CHARS = 4000;
 export const COMMENT_QUOTE_MAX_CHARS = 1000;
 export const COMMENT_RECTS_MAX = 60;
+// Mirrors COMMENT_CONTEXT_MAX_CHARS: the text kept either side of a Word
+// comment's selected words.
+export const COMMENT_CONTEXT_CHARS = 32;
+// The comment filters only help once there is a list worth narrowing.
+export const COMMENT_FILTER_MIN_COUNT = 3;
 // Mirrors PANEL_OVERRIDE_REASON_MAX_CHARS.
 export const PANEL_REASON_MAX_CHARS = 2000;
 
@@ -234,5 +239,3 @@ export const GROUP_TITLE_MAX_CHARS = 500;
 // The group name column holds this many (backend `Group.name`, String(200)).
 export const GROUP_NAME_MAX_CHARS = 200;
 
-/** How long the paragraph a "Show in manuscript" link opened stays highlighted. */
-export const SOURCE_TARGET_HIGHLIGHT_MS = 4000;

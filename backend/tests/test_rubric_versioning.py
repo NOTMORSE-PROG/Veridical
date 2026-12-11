@@ -389,8 +389,8 @@ async def test_two_simultaneously_active_families_carry_distinct_programs(
     async with session_factory() as session:
         cs_id = await session.scalar(select(Program.id).where(Program.name == "CS"))
         it_id = await session.scalar(select(Program.id).where(Program.name == "IT"))
-        await set_rubric_family_program(session, cs_rubric.rubric_family_id, cs_id, instructor_id)
-        await set_rubric_family_program(session, it_rubric.rubric_family_id, it_id, instructor_id)
+        await set_rubric_family_program(session, cs_rubric.rubric_family_id, [cs_id], instructor_id)
+        await set_rubric_family_program(session, it_rubric.rubric_family_id, [it_id], instructor_id)
 
         families = await list_rubric_families(session, instructor_id)
 
@@ -535,7 +535,9 @@ async def test_set_rubric_family_program_updates_every_version_row(
 
     async with session_factory() as session:
         cs_id = await session.scalar(select(Program.id).where(Program.name == "CS"))
-        items = await set_rubric_family_program(session, v1.rubric_family_id, cs_id, instructor_id)
+        items = await set_rubric_family_program(
+            session, v1.rubric_family_id, [cs_id], instructor_id
+        )
 
     assert {item.program for item in items} == {"CS"}
     assert {item.id for item in items} == {v1.id, v2.id}
@@ -549,8 +551,8 @@ async def test_set_rubric_family_program_can_clear_it_back_to_not_set(
     v1 = await _upload(session_factory, tmp_path, monkeypatch, instructor_id, title="V1")
     async with session_factory() as session:
         cs_id = await session.scalar(select(Program.id).where(Program.name == "CS"))
-        await set_rubric_family_program(session, v1.rubric_family_id, cs_id, instructor_id)
-        cleared = await set_rubric_family_program(session, v1.rubric_family_id, None, instructor_id)
+        await set_rubric_family_program(session, v1.rubric_family_id, [cs_id], instructor_id)
+        cleared = await set_rubric_family_program(session, v1.rubric_family_id, [], instructor_id)
     assert all(item.program is None for item in cleared)
 
 
@@ -571,7 +573,7 @@ async def test_set_rubric_family_program_rejects_another_instructors_family(
 
     async with session_factory() as session:
         with pytest.raises(NotFoundError):
-            await set_rubric_family_program(session, v1.rubric_family_id, cs_id, other_id)
+            await set_rubric_family_program(session, v1.rubric_family_id, [cs_id], other_id)
 
 
 async def test_set_rubric_family_program_rejects_an_unknown_program_id(
@@ -582,7 +584,7 @@ async def test_set_rubric_family_program_rejects_an_unknown_program_id(
     v1 = await _upload(session_factory, tmp_path, monkeypatch, instructor_id, title="V1")
     async with session_factory() as session:
         with pytest.raises(NotFoundError):
-            await set_rubric_family_program(session, v1.rubric_family_id, 999_999, instructor_id)
+            await set_rubric_family_program(session, v1.rubric_family_id, [999_999], instructor_id)
 
 
 async def test_a_new_version_uploaded_into_a_scoped_family_inherits_its_program(
@@ -600,7 +602,7 @@ async def test_a_new_version_uploaded_into_a_scoped_family_inherits_its_program(
     v1 = await _upload(session_factory, tmp_path, monkeypatch, instructor_id, title="V1")
     async with session_factory() as session:
         cs_id = await session.scalar(select(Program.id).where(Program.name == "CS"))
-        await set_rubric_family_program(session, v1.rubric_family_id, cs_id, instructor_id)
+        await set_rubric_family_program(session, v1.rubric_family_id, [cs_id], instructor_id)
 
     v2 = await _upload(
         session_factory,

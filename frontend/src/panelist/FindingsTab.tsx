@@ -3,11 +3,12 @@
 // and the instructor read the same thing, and each card says who last acted.
 // Confirm, dismiss and add a note go through the panelist's own routes. Once
 // the chair records the result the tab is read-only until it is reopened.
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { PanelistFlagOut, PanelistReportOut, PublicFindingDetailOut } from "../api/types";
 import { useMe } from "../auth/useAuth";
 import { CHECK_KIND_SHORT_LABEL, checkKindMeta, findingVerificationPrompt, humanize } from "../domain/checkKind";
+import { noteByline } from "../domain/findingHistory";
 import { instructorAnchor } from "../domain/sourceAnchor";
 import { CitationComparison } from "../flags/CitationComparison";
 import { formatDateTime } from "../domain/localDate";
@@ -18,6 +19,7 @@ import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip, type StatusChipTone } from "../ui/StatusChip";
+import { SignalIcon } from "../ui/icons";
 import { actionVerb, findingIsSettled, findingState, writeRefusal } from "./desk";
 import { FrozenNotice } from "./FrozenNotice";
 import { type FindingWrite, useFindingHistory, useFindingWrite } from "./useDesk";
@@ -32,7 +34,7 @@ function kindWords(flag: PanelistFlagOut): string {
   return problem ?? CHECK_KIND_SHORT_LABEL[flag.check_kind] ?? humanize(flag.check_kind);
 }
 
-function History({ checkRunId, flagId }: { checkRunId: number; flagId: number }) {
+function History({ checkRunId, flagId, number }: { checkRunId: number; flagId: number; number: number }) {
   const [open, setOpen] = useState(false);
   const history = useFindingHistory(checkRunId, flagId, open);
   const regionId = useId();
@@ -40,7 +42,7 @@ function History({ checkRunId, flagId }: { checkRunId: number; flagId: number })
     <div className="signal-panelist-finding__history">
       <button type="button" className="signal-link-button" aria-expanded={open} aria-controls={regionId} onClick={() => setOpen((value) => !value)}>
         {open ? "Hide history" : "Show history"}
-        <span className="signal-visually-hidden"> of finding {flagId}</span>
+        <span className="signal-visually-hidden"> of finding {number}</span>
       </button>
       <div id={regionId} hidden={!open}>
         {history.isPending && open && <Skeleton label="Loading the history" lines={2} />}
@@ -62,8 +64,9 @@ function History({ checkRunId, flagId }: { checkRunId: number; flagId: number })
   );
 }
 
-function Composer({ flag, mode, revision, checkRunId, onDone }: {
+function Composer({ flag, number, mode, revision, checkRunId, onDone }: {
   flag: PanelistFlagOut;
+  number: number;
   mode: Compose;
   revision: number | null;
   checkRunId: number;
@@ -79,7 +82,7 @@ function Composer({ flag, mode, revision, checkRunId, onDone }: {
     confirm: { label: "Note (optional)", hint: "Agreeing needs no explanation. A note is shown to the whole panel.", submit: "Confirm finding", busy: "Confirming" },
     dismiss: { label: "Reason for dismissing (required)", hint: "Say why this is not a problem. The whole panel and the instructor read it.", submit: "Dismiss finding", busy: "Dismissing" },
     restore: { label: "Reason for restoring (required)", hint: "Say why this should be open again. The whole panel and the instructor read it.", submit: "Restore finding", busy: "Restoring" },
-    note: { label: "Note (required)", hint: "A note is shown to the whole panel. It does not change the finding's state.", submit: "Save note", busy: "Saving note" },
+    note: { label: "Note to the panel (required)", hint: "A note is shown to the whole panel and the instructor. It does not change the finding's state.", submit: "Save note", busy: "Saving note" },
   }[mode];
   const needsRevision = mode !== "note";
   const invalid = attempted && required && text.trim().length === 0;
@@ -103,7 +106,7 @@ function Composer({ flag, mode, revision, checkRunId, onDone }: {
   const earlier = changesState && flag.last_action && flag.last_action !== "annotated" && flag.last_actor_name
     && !(flag.last_actor_is_you ?? (flag.last_actor_role !== "instructor" && flag.last_actor_name === me?.display_name));
   return (
-    <form className="signal-panelist-finding__form" onSubmit={submit} aria-label={`${copy.submit}, finding ${flag.id}`}>
+    <form className="signal-panelist-finding__form" onSubmit={submit} aria-label={`${copy.submit}, finding ${number}`}>
       {earlier && (
         <Alert title="Someone on the panel has already acted on this" tone="info">
           <p>
@@ -182,7 +185,10 @@ function Evidence({ flag, detail }: { flag: PanelistFlagOut; detail?: PublicFind
   );
 }
 
-function FindingCard({ flag, detail, number, total, checkRunId, revision, frozen, onShow }: {
+function FindingCard({ flag, detail, number, total, checkRunId, revision, frozen, onShow, selected, focusAttempt }: {
+  selected: boolean;
+  /** Changes each time a marker on the paper asks for this card to be shown. */
+  focusAttempt: number;
   flag: PanelistFlagOut;
   detail?: PublicFindingDetailOut;
   number: number;
@@ -190,7 +196,7 @@ function FindingCard({ flag, detail, number, total, checkRunId, revision, frozen
   checkRunId: number;
   revision: number | null;
   frozen: boolean;
-  onShow: (anchor: string) => void;
+  onShow: (flagId: number, anchor: string) => void;
 }) {
   const [compose, setCompose] = useState<Compose | null>(null);
   const state = findingState(flag);
@@ -199,16 +205,26 @@ function FindingCard({ flag, detail, number, total, checkRunId, revision, frozen
   const canConfirm = !frozen && !dismissed && !flag.finding_confirmed;
   const canDismiss = !frozen && !dismissed;
   const headingId = useId();
+  const cardRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!selected || focusAttempt === 0) return;
+    cardRef.current?.scrollIntoView?.({ block: "nearest" });
+    cardRef.current?.focus({ preventScroll: true });
+  }, [selected, focusAttempt]);
+  // Every panelist's note is kept; an older payload carries only the latest.
+  const notes = flag.notes && flag.notes.length > 0 ? flag.notes
+    : flag.annotation && flag.annotation_by_name ? [{ author_name: flag.annotation_by_name, action: "annotated", text: flag.annotation, at: flag.last_action_at ?? null }]
+      : [];
   return (
-    <li className="signal-panelist-finding" data-settled={settled || undefined}>
+    <li ref={cardRef} tabIndex={-1} className="signal-panelist-finding" data-settled={settled || undefined} data-selected={selected || undefined} aria-current={selected ? "true" : undefined}>
       <article aria-labelledby={headingId}>
         <p className="signal-section-kicker">Finding {number} of {total} · {flag.check_family ?? checkKindMeta(flag.check_kind).eyebrow}</p>
         <header className="signal-panelist-finding__head">
           <h3 id={headingId}>{kindWords(flag)}</h3>
           <StatusChip tone={SEVERITY_TONE[flag.severity]} icon={flag.severity === "low" ? "neutral-circle" : "warning"}>{severityLabel(flag.severity)}</StatusChip>
           {flag.page_anchor && (
-            <button type="button" className="signal-link-button" onClick={() => onShow(flag.page_anchor)}>
-              Show in manuscript<span className="signal-visually-hidden"> ({flag.page_anchor}), finding {flag.id}</span>
+            <button type="button" className="signal-link-button" onClick={() => onShow(flag.id, flag.page_anchor)}>
+              Show in manuscript<span className="signal-visually-hidden"> ({instructorAnchor(flag.page_anchor)}), finding {number}</span>
             </button>
           )}
         </header>
@@ -221,36 +237,46 @@ function FindingCard({ flag, detail, number, total, checkRunId, revision, frozen
             </span>
           )}
         </div>
-        {flag.state_note && <p className="signal-panelist-finding__quote">{flag.state_note}</p>}
-        {flag.annotation && (
-          <p className="signal-panelist-finding__quote">
-            <strong>Note{flag.annotation_by_name ? ` from ${flag.annotation_by_name}` : ""}:</strong> {flag.annotation}
-          </p>
+        {flag.state_note && notes.length === 0 && <p className="signal-panelist-finding__quote">{flag.state_note}</p>}
+        {notes.length > 0 && (
+          <section className="signal-panelist-finding__notes" aria-label="Note to the panel">
+            <h4 className="signal-panelist-finding__notes-title"><SignalIcon name="panel" size={16} /> Note to the panel</h4>
+            <ul>
+              {notes.map((note, index) => (
+                <li key={`${note.at ?? "undated"}-${index}`} className="signal-panelist-finding__quote">
+                  <strong>{noteByline(note.author_name, note.action)}:</strong> {note.text}
+                  {note.at && <span className="signal-field-hint"> {formatDateTime(note.at)}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {!frozen && (
-          <div className="signal-control-cluster signal-panelist-finding__actions" role="group" aria-label={`Actions for finding ${flag.id}`}>
+          <div className="signal-control-cluster signal-panelist-finding__actions" role="group" aria-label={`Actions for finding ${number}`}>
             {canConfirm && <Button variant="secondary" aria-pressed={compose === "confirm"} onClick={() => setCompose(compose === "confirm" ? null : "confirm")}>
-              Confirm<span className="signal-visually-hidden"> as an issue, finding {flag.id}</span></Button>}
+              Confirm<span className="signal-visually-hidden"> as an issue, finding {number}</span></Button>}
             {dismissed && <Button variant="secondary" aria-pressed={compose === "restore"} onClick={() => setCompose(compose === "restore" ? null : "restore")}>
-              Restore<span className="signal-visually-hidden"> finding {flag.id}</span></Button>}
+              Restore<span className="signal-visually-hidden"> finding {number}</span></Button>}
             {canDismiss && <Button variant="secondary" aria-pressed={compose === "dismiss"} onClick={() => setCompose(compose === "dismiss" ? null : "dismiss")}>
-              Dismiss<span className="signal-visually-hidden"> finding {flag.id}</span></Button>}
+              Dismiss<span className="signal-visually-hidden"> finding {number}</span></Button>}
             <Button variant="quiet" aria-pressed={compose === "note"} onClick={() => setCompose(compose === "note" ? null : "note")}>
-              Add note<span className="signal-visually-hidden"> to finding {flag.id}</span></Button>
+              Add note<span className="signal-visually-hidden"> to finding {number}</span></Button>
           </div>
         )}
-        {compose && !frozen && <Composer flag={flag} mode={compose} revision={revision} checkRunId={checkRunId} onDone={() => setCompose(null)} />}
-        <History checkRunId={checkRunId} flagId={flag.id} />
+        {compose && !frozen && <Composer flag={flag} number={number} mode={compose} revision={revision} checkRunId={checkRunId} onDone={() => setCompose(null)} />}
+        <History checkRunId={checkRunId} flagId={flag.id} number={number} />
       </article>
     </li>
   );
 }
 
-export function FindingsTab({ checkRunId, report, frozen, onShow }: {
+export function FindingsTab({ checkRunId, report, frozen, onShow, selectedFlagId = null, focusRequest = null }: {
+  selectedFlagId?: number | null;
+  focusRequest?: { flagId: number | null; attempt: number } | null;
   checkRunId: number;
   report: UseQueryResult<PanelistReportOut>;
   frozen: boolean;
-  onShow: (anchor: string) => void;
+  onShow: (flagId: number, anchor: string) => void;
 }) {
   if (report.isPending) return <Skeleton label="Loading the findings" lines={4} />;
   if (report.isError || !report.data) {
@@ -287,7 +313,7 @@ export function FindingsTab({ checkRunId, report, frozen, onShow }: {
       {frozen && <FrozenNotice record={report.data.report.result} />}
       <ul className="signal-panelist-finding-list" aria-label="Findings">
         {[...open, ...settled].map((flag) => (
-          <FindingCard key={flag.id} flag={flag} detail={details.get(flag.id)} number={numbers.get(flag.id) ?? 0} total={flags.length} checkRunId={checkRunId} revision={revision} frozen={frozen} onShow={onShow} />
+          <FindingCard key={flag.id} flag={flag} detail={details.get(flag.id)} number={numbers.get(flag.id) ?? 0} total={flags.length} checkRunId={checkRunId} revision={revision} frozen={frozen} onShow={onShow} selected={flag.id === selectedFlagId} focusAttempt={focusRequest?.flagId === flag.id ? focusRequest.attempt : 0} />
         ))}
       </ul>
     </div>

@@ -20,6 +20,7 @@ from app.panel.sheet_schemas import (
     FindingArithmeticOut,
     FindingHistoryItemOut,
     FindingHistoryOut,
+    PanelistFindingNoteOut,
     PanelistFlagOut,
 )
 from app.panel.wording import panel_wording
@@ -47,12 +48,15 @@ _STATE_ACTIONS = {
 }
 
 
-async def _events(session: AsyncSession, check_run_id: int) -> list[dict[str, Any]]:
-    rows = await session.scalars(
-        select(AuditLog)
-        .where(AuditLog.check_run_id == check_run_id, AuditLog.event_type.in_(_EVENT_ACTIONS))
-        .order_by(AuditLog.id)
+async def _events(
+    session: AsyncSession, check_run_id: int, flag_id: int | None = None
+) -> list[dict[str, Any]]:
+    query = select(AuditLog).where(
+        AuditLog.check_run_id == check_run_id, AuditLog.event_type.in_(_EVENT_ACTIONS)
     )
+    if flag_id is not None:
+        query = query.where(AuditLog.payload["flag_id"].as_integer() == flag_id)
+    rows = await session.scalars(query.order_by(AuditLog.id))
     events = []
     for row in rows:
         payload = row.payload or {}
@@ -92,9 +96,11 @@ def _shown_text(event: dict[str, Any]) -> str | None:
     return event["text"] if event["actor_role"] == "panelist" else None
 
 
-async def finding_states(session: AsyncSession, check_run_id: int) -> dict[int, dict[str, Any]]:
+async def finding_states(
+    session: AsyncSession, check_run_id: int, flag_id: int | None = None
+) -> dict[int, dict[str, Any]]:
     """Per flag: the last state-changing action and the last annotation."""
-    events = await _events(session, check_run_id)
+    events = await _events(session, check_run_id, flag_id)
     names = await _names(session, events)
     former = panel_wording()["former_account"]
     states: dict[int, dict[str, Any]] = {}
@@ -105,6 +111,12 @@ async def finding_states(session: AsyncSession, check_run_id: int) -> dict[int, 
             entry["last"] = {**event, "name": name}
         else:
             entry["note"] = {**event, "name": name}
+        # Every panelist's words are kept, one per audit entry: a note, or the
+        # reason or note given with a confirm, dismiss, restore or correction.
+        # A later action never hides an earlier one. An instructor's earlier
+        # words stay on record but are not part of what the panel reads.
+        if event["actor_role"] == "panelist" and event["text"]:
+            entry.setdefault("notes", []).append({**event, "name": name})
     return states
 
 
@@ -164,6 +176,18 @@ def with_state(
     card: PanelistFlagOut, state: dict[str, Any] | None, reader_id: int | None = None
 ) -> PanelistFlagOut:
     fields = panelist_flag_fields(state)
+    fields["notes"] = [
+        PanelistFindingNoteOut(
+            author_name=note["name"],
+            action=note["action"],
+            is_you=(note["actor_id"] == reader_id)
+            if note["actor_id"] is not None and reader_id is not None
+            else None,
+            at=note["at"],
+            text=note["text"],
+        )
+        for note in (state or {}).get("notes", [])
+    ]
     actor_id = fields.pop("last_actor_id", None)
     if "last_action" in fields:
         fields["last_actor_is_you"] = (

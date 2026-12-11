@@ -98,10 +98,11 @@ export function quoteText(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, COMMENT_QUOTE_MAX_CHARS);
 }
 
-/** "Page 3", "Page 12, marked area" or "Paragraph 48". Word paragraphs are
- * numbered from 1 here, as the document view prints them. */
+/** "Page 3", "Page 12, marked area" or "Extracted paragraph 48". Word
+ * paragraphs are numbered from 1, the same number the findings and the
+ * document view print. */
 export function anchorLocation(anchor: CommentAnchor): string {
-  if (anchor.kind === "docx_paragraph") return `Paragraph ${anchor.paragraph_index + 1}`;
+  if (anchor.kind === "docx_paragraph") return `Extracted paragraph ${anchor.paragraph_index + 1}`;
   if (anchor.quote || isWholePage(anchor)) return `Page ${anchor.page}`;
   return `Page ${anchor.page}, marked area`;
 }
@@ -129,8 +130,16 @@ export function commentNumbers(comments: readonly CommentOut[]): ReadonlyMap<num
   return new Map([...comments].sort(byPlace).map((comment, index) => [comment.id, index + 1]));
 }
 
+/** Up to two capital letters from a name, for a pin: "Ana Reyes" is "AR". */
+export function authorInitials(name: string): string {
+  const words = name.replace(/^(?:dr|prof|mr|mrs|ms)\.?\s+/i, "").split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const letters = words.length === 1 ? [words[0]] : [words[0], words[words.length - 1]];
+  return letters.map((word) => Array.from(word)[0].toUpperCase()).join("");
+}
+
 /** The accessible name of a pin: "Comment 3 by Prof. Reyes, page 12". */
 export function pinName(comment: CommentOut, number: number): string {
-  const place = comment.anchor.kind === "docx_paragraph" ? `paragraph ${comment.anchor.paragraph_index + 1}` : `page ${comment.anchor.page}`;
+  const place = comment.anchor.kind === "docx_paragraph" ? `extracted paragraph ${comment.anchor.paragraph_index + 1}` : `page ${comment.anchor.page}`;
   return `Comment ${number} by ${comment.is_mine ? "you" : comment.author.display_name}, ${place}`;
 }

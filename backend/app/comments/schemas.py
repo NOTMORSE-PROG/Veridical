@@ -33,6 +33,7 @@ _settings = get_settings()
 _BODY_MAX = _settings.comment_body_max_chars
 _QUOTE_MAX = _settings.comment_quote_max_chars
 _RECTS_MAX = _settings.comment_rects_max
+_CONTEXT_MAX = _settings.comment_context_max_chars
 
 Fraction = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Extent = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
@@ -80,6 +81,12 @@ class DocxParagraphAnchor(BaseModel):
     kind: Literal["docx_paragraph"]
     paragraph_index: DbInt = Field(ge=0)
     quote: db_text(_QUOTE_MAX) | None = None
+    # The few characters just before and after the quote in the paragraph (in
+    # the style of a W3C text quote selector). They let the viewer mark only
+    # the selected words, and the right occurrence when the words repeat.
+    # Only meaningful with a quote; without one they are dropped.
+    prefix: db_text(_CONTEXT_MAX) | None = None
+    suffix: db_text(_CONTEXT_MAX) | None = None
 
 
 CommentAnchor = Annotated[PdfRegionAnchor | DocxParagraphAnchor, Field(discriminator="kind")]

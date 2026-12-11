@@ -170,8 +170,11 @@ export interface RubricListItem {
   created_at: string;
   criteria_count: number;
   report_count: number;
-  // V-064 (AC1): a family-level attribute. null = "Not set" -- never
-  // guessed, same convention as ManuscriptListItem.program.
+  // The programs this rubric is offered for, a family-level setting. Empty
+  // means every program; never guessed.
+  program_ids: number[];
+  programs: string[];
+  /** Deprecated: the first of `programs`. Use `programs`. */
   program: string | null;
 }
 
@@ -948,7 +951,7 @@ export interface EscalatedItemOut {
    * compiling -- same convention as `injection_suspected` below. */
   verdict_unrecognized?: boolean;
   support_withheld?: boolean;
-  support_status?: "supported" | "unsupported" | "uncertain" | "incomplete" | null;
+  support_status?: "supported" | "unsupported" | "uncertain" | "incomplete" | "not_reviewed" | null;
   reasoning?: string | null;
   evidence?: { quote: string; anchor: string }[];
   reason: string | null;
@@ -1070,6 +1073,8 @@ export interface FlagOut {
   evidence_excerpt: string;
   page_anchor: string;
   annotation: string | null;
+  /** Every panelist's note on the finding, oldest first. */
+  notes?: { author_name: string; action?: string; at: string; text: string }[];
   overridden: boolean;
   override_reason: string | null;
   ai_verdict_summary: string | null;
@@ -1648,6 +1653,9 @@ export interface RubricPointsSummary {
 export interface Rubric {
   points_summary?: RubricPointsSummary | null;
   program?: string | null;
+  /** The programs this rubric is offered for; empty means every program. */
+  program_ids?: number[];
+  programs?: string[];
   kind?: RubricKind;
   /** This rubric's own pass mark; null when the configured default applies. */
   pass_mark?: number | null;
@@ -1672,8 +1680,12 @@ export interface StudentOutcome {
 export interface StudentOutcomeSet {
   id: number;
   title: string;
+  /** Deprecated: the first of `program_ids`. */
   program_id: number | null;
   program: string | null;
+  /** The programs the set is for; empty means every program. */
+  program_ids: number[];
+  programs: string[];
   created_at: string;
   updated_at: string;
   outcomes: StudentOutcome[];
@@ -1682,8 +1694,12 @@ export interface StudentOutcomeSet {
 export interface StudentOutcomeSetSummary {
   id: number;
   title: string;
+  /** Deprecated: the first of `program_ids`. */
   program_id: number | null;
   program: string | null;
+  /** The programs the set is for; empty means every program. */
+  program_ids: number[];
+  programs: string[];
   created_at: string;
   updated_at: string;
   outcome_count: number;
@@ -2567,6 +2583,10 @@ export interface DocxParagraphAnchor {
   kind: "docx_paragraph";
   paragraph_index: number;
   quote?: string | null;
+  /** The few characters before and after the quote in its paragraph; they let
+   * the viewer mark only the selected words, and the right occurrence. */
+  prefix?: string | null;
+  suffix?: string | null;
 }
 
 export type CommentAnchor = PdfRegionAnchor | DocxParagraphAnchor;
@@ -2706,6 +2726,17 @@ export interface PanelistFlagOut {
   state_note?: string | null;
   annotation?: string | null;
   annotation_by_name?: string | null;
+  /** Every panelist's note on the finding, oldest first. */
+  notes?: PanelistFindingNote[];
+}
+
+export interface PanelistFindingNote {
+  author_name: string;
+  /** "annotated" for a plain note, else the action the words came with. */
+  action?: string;
+  is_you?: boolean | null;
+  at: string;
+  text: string;
 }
 
 export interface PanelistReportOut {

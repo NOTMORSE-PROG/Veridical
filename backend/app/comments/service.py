@@ -149,6 +149,18 @@ def _bounded_anchor(anchor: CommentAnchor, settings: Settings) -> CommentAnchor:
                 field="anchor.rects",
             )
         update["rects"] = sorted(anchor.rects, key=lambda rect: (rect.y, rect.x))
+    if not isinstance(anchor, PdfRegionAnchor):
+        # Surrounding spaces are part of the context, so these are not trimmed.
+        for key in ("prefix", "suffix"):
+            value = getattr(anchor, key)
+            if value is not None and len(value) > settings.comment_context_max_chars:
+                raise CommentInvalidError(
+                    messages.COMMENT_CONTEXT_TOO_LONG.format(
+                        max_chars=settings.comment_context_max_chars
+                    ),
+                    field=f"anchor.{key}",
+                )
+            update[key] = value if quote and value else None
     return anchor.model_copy(update=update)
 
 
@@ -186,9 +198,15 @@ async def _validated_place(
         lambda: asyncio.to_thread(comment_target_for, manuscript, settings, anchor),
     )
     _check_place(anchor, target)
+    stored = anchor.model_dump(mode="json")
+    # Context a comment does not have is left out, so older and plainer
+    # anchors keep their exact shape.
+    for key in ("prefix", "suffix"):
+        if stored.get(key) is None:
+            stored.pop(key, None)
     return {
         "page": anchor.page if isinstance(anchor, PdfRegionAnchor) else None,
-        "anchor": {**anchor.model_dump(mode="json"), _QUOTE_VERIFIED: target.quote_verified},
+        "anchor": {**stored, _QUOTE_VERIFIED: target.quote_verified},
     }
 
 

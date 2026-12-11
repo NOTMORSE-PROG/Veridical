@@ -11,7 +11,7 @@ export function formatChoiceContext(value: RubricListItem, siblings: readonly Ru
   const date = typeof value.created_at === "string" && value.created_at.trim() && Number.isFinite(created.getTime())
     ? `Added ${formatDateTime(created)}` : "Date unavailable";
   const duplicate = siblings.some(other => other.id !== value.id && other.title === value.title && other.version === value.version);
-  return [formatCriteriaCount(value.criteria_count), value.program, date, duplicate ? `Rubric #${value.id}` : null].filter(Boolean).join(" · ");
+  return [formatCriteriaCount(value.criteria_count), value.programs.join(" / "), date, duplicate ? `Rubric #${value.id}` : null].filter(Boolean).join(" · ");
 }
 
 export function formatChoiceLabel(value: RubricListItem, siblings: readonly RubricListItem[]): string {

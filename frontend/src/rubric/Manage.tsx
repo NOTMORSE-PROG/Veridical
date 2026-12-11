@@ -32,6 +32,7 @@ import { Disclosure } from "../ui/Disclosure";
 import { Panel } from "../ui/Panel";
 import { IconChip, SetupIcon } from "../ui/SetupVisuals";
 import { ProgramChips } from "../ui/ProgramChips";
+import { ProgramPicker } from "../ui/ProgramPicker";
 import { RubricIdentityForm } from "./RubricIdentityForm";
 import { KIND_LABEL, criteriaCountText, isRubricDetail, kindLabel, passMarkLabel, passMarkShort } from "./rubricFacts";
 import { KindChip, RubricSummaryTiles, VersionStateChip, type VersionStateWord } from "./RubricVisuals";
@@ -45,38 +46,32 @@ interface DeleteTarget {
   title: string;
 }
 
-function ProgramControl({ familyId, program }: { familyId: string; program: string | null }) {
+function ProgramControl({ familyId, programIds }: { familyId: string; programIds: readonly number[] }) {
   const { data: programs, isPending } = usePrograms();
   const updateProgram = useSetRubricFamilyProgram();
   const [error, setError] = useState<string>();
-  const fieldId = useId();
   if (isPending || !programs?.length) return null;
-  const currentId = program ? programs.find((item) => item.name === program)?.id : undefined;
 
-  async function onChange(value: string) {
+  async function onChange(ids: number[]) {
     setError(undefined);
     try {
-      await updateProgram.mutateAsync({
-        familyId,
-        programId: value ? Number(value) : null,
-      });
+      await updateProgram.mutateAsync({ familyId, programIds: ids });
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not update the program. Try again.");
+      setError(cause instanceof ApiError ? cause.message : "Could not update the programs. Try again.");
     }
   }
 
   return (
     <div className="signal-studio-field">
-      <label htmlFor={fieldId}>Program</label>
-      <select
-        id={fieldId}
-        value={currentId ?? ""}
-        disabled={updateProgram.isPending}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">Not set</option>
-        {programs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
+      <ProgramPicker
+        programs={programs}
+        value={programIds}
+        onChange={onChange}
+        legend="Programs"
+        hint="The programs this rubric can be used for. Choose Every program to offer it for all of them."
+        pending={updateProgram.isPending}
+      />
+      <p role="status" className="signal-field-hint">{updateProgram.isPending ? "Saving…" : updateProgram.isSuccess && !error ? "Saved" : ""}</p>
       {error && <p role="alert">{error}</p>}
     </div>
   );
@@ -137,7 +132,7 @@ function RubricList({ families, selectedId, details }: {
                 <span className="signal-vis-chips">
                   {detail && <KindChip kind={detail.kind} />}
                   <VersionStateChip state={family.is_active ? "Active" : "Draft"} />
-                  <ProgramChips program={family.program} />
+                  <ProgramChips program={family.programs} empty="Every program" />
                 </span>
                 <span className="signal-vis-inline signal-vis-plain">
                   <span>{detail ? passMarkShort(detail) : "Pass mark loading"}</span>
@@ -369,7 +364,7 @@ export function ManageRubricPage() {
           {!activeVersion && <Alert title="No active version" tone="warning">Review and activate a version before starting manuscript checks.</Alert>}
           {details.get(displayVersion.id) && <RubricSummaryTiles rubric={details.get(displayVersion.id)!} />}
           <IdentitySection rubricId={displayVersion.id} />
-          <ProgramControl familyId={family.rubric_family_id} program={displayVersion.program} />
+          <ProgramControl familyId={family.rubric_family_id} programIds={displayVersion.program_ids} />
           {/* Kept out of the identity block: a check setting, not what the rubric is. */}
           <Disclosure summary="Check settings for this rubric (citation recency)" variant="boxed">
             <CitationRecencySetting familyId={family.rubric_family_id} rubricId={displayVersion.id} />

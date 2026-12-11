@@ -71,7 +71,7 @@ export function RerunModal({ onClose, initialManuscriptIds, fromRubric = false }
           m.latest_done_check_run_id !== null &&
           m.latest_done_rubric_family_id !== null &&
           m.latest_done_rubric_family_id === activeFamily?.rubric_family_id &&
-          isRubricEligibleForProgram(m.program, activeFamily?.program) &&
+          isRubricEligibleForProgram(m.program, activeFamily?.programs) &&
           !(m.latest_check_run_status && RUNNING_STATUSES.has(m.latest_check_run_status)),
       ),
     [manuscripts, activeFamily],

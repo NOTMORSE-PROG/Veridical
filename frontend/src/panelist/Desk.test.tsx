@@ -148,6 +148,52 @@ describe("findings tab", () => {
     expect(document.body).not.toHaveTextContent(/fabricat|plagiar/i);
   });
 
+  it("shows every panelist's note on a finding, labelled as a note to the panel", async () => {
+    const flag = { ...FLAG_OPEN, notes: [
+      { author_name: "Ana", is_you: false, at: "2026-11-28T09:00:00Z", text: "Check the table." },
+      { author_name: "Cora", is_you: true, at: "2026-11-28T10:00:00Z", text: "Agree, see page 3." },
+    ] };
+    renderDesk({ "/panel/check-runs/5/sheet": sheet(), "/panel/check-runs/5/report": report({ flags: [flag] }) });
+    await openTab(/Findings/);
+    const notes = await screen.findByRole("region", { name: "Note to the panel" });
+    expect(within(notes).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(notes).getByText("Ana:")).toBeInTheDocument();
+    expect(within(notes).getByText(/Agree, see page 3/)).toBeInTheDocument();
+  });
+
+  it("marks the finding's evidence quote in the Word pane when it is shown in the manuscript", async () => {
+    const flag = { ...FLAG_OPEN, evidence_excerpt: "was tested twice", page_anchor: "\u00b61" };
+    renderDesk({
+      "/panel/check-runs/5/document": {
+        ...VIEWER, source_format: "docx", available: true, unavailable_reason: null,
+        regions: [{ flag_id: 9, kind: "paragraph_only", page: null, end_page: null, bbox: null, all_bboxes: [], paragraph: 1, index: null }],
+      },
+      "/panel/check-runs/5/document/paragraphs": { paragraphs: [{ paragraph: 1, text: "The system was tested twice today.", heading_level: null }], tables: [], images: [], omitted_image_occurrences: 0, native_math: null },
+      "/panel/check-runs/5/sheet": sheet(), "/panel/check-runs/5/report": report({ flags: [flag] }),
+    });
+    await openTab(/Findings/);
+    fireEvent.click(await screen.findByRole("button", { name: /Show in manuscript/ }));
+    await waitFor(() => expect(document.querySelector("mark.signal-docx-quote--finding")?.textContent).toBe("was tested twice"));
+    // Clicking the marked paragraph on the paper opens the finding's card.
+    fireEvent.click(await screen.findByRole("button", { name: /Paragraph location/ }));
+    await waitFor(() => expect(document.querySelector("li.signal-panelist-finding[data-selected]")).toHaveFocus());
+  });
+
+  it("lists the words given with an action in the notes, with who and what they did", async () => {
+    const flag = { ...FLAG_OPEN, notes: [
+      { author_name: "Ana", action: "annotated", at: "2026-11-28T09:00:00Z", text: "Check the table." },
+      { author_name: "Cora", action: "restored", at: "2026-11-28T10:00:00Z", text: "Second look: a one-tailed test." },
+    ], page_anchor: "\u00b620", ordinal: 16, id: 400 };
+    renderDesk({ "/panel/check-runs/5/sheet": sheet(), "/panel/check-runs/5/report": report({ flags: [flag] }) });
+    await openTab(/Findings/);
+    const notes = await screen.findByRole("region", { name: "Note to the panel" });
+    expect(within(notes).getByText("Cora, kept it open:")).toBeInTheDocument();
+    expect(within(notes).getByText("Ana:")).toBeInTheDocument();
+    // One number for the paragraph and the finding: no raw anchor, no internal id.
+    expect(document.body).not.toHaveTextContent(/\u00b620|finding 400/);
+    expect(screen.getByRole("button", { name: /Extracted paragraph 21\), finding 16/ })).toBeInTheDocument();
+  });
+
   it("confirms a finding through the panelist route with the current assessment revision", async () => {
     const after = report();
     const confirmed = { ...FLAG_OPEN, finding_confirmed: true, last_action: "confirmed", last_actor_name: "Prof. Ana Cruz", last_actor_role: "panelist", last_action_at: "2026-11-28T10:00:00Z" };

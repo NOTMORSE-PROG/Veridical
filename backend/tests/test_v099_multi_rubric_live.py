@@ -44,6 +44,7 @@ from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult, CheckRun, CheckRunRubric
 from app.pipeline.machine import run_check_run
 from app.pipeline.service import create_check_run, estimate_rerun_calls
+from app.program_links import replace_rubric_programs
 from app.report.export import build_report_pdf
 from app.report.judgment_schemas import JudgmentRecordIn, JudgmentRevisionIn
 from app.report.judgments import record_judgment, revise_judgment
@@ -1388,9 +1389,9 @@ async def test_a_second_rubric_for_another_program_refuses_the_check(session_fac
         manuscript.group_id = group.id
         await session.commit()
         matching, _ = await _rubric(session, instructor, "CS paper", [{"text": "a"}])
-        matching.program_id = cs_id
+        await replace_rubric_programs(session, [matching.id], [cs_id])
         other, _ = await _rubric(session, instructor, "IT outcomes", [{"text": "b"}])
-        other.program_id = it_id
+        await replace_rubric_programs(session, [other.id], [it_id])
         await session.commit()
 
         with pytest.raises(ConflictError) as refused:

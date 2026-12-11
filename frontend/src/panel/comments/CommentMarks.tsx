@@ -1,12 +1,13 @@
 // Comment marks on one PDF page and the area-marking layer (V-109, 4w).
 // Places are fractions of the page, so marks are positioned in percentages
 // of the page box and stay put at every zoom. Comment marks differ from
-// evidence marks in shape: a dashed outline with no fill and a round pin,
-// against the evidence's filled box and square marker.
+// evidence marks in shape and colour: a blue tint and a round pin with the
+// author's initials, against the evidence's yellow fill and square numbered
+// marker.
 import { type PointerEvent, useRef, useState } from "react";
 import type { CommentOut, CommentRect } from "../../api/types";
 import { COMMENT_DRAG_THRESHOLD_PX } from "../../config/ui";
-import { areaRect, isWholePage, pagePoint, pinName, type PagePoint } from "./commentGeometry";
+import { areaRect, authorInitials, isWholePage, pagePoint, pinName, type PagePoint } from "./commentGeometry";
 
 function percent(rect: CommentRect) {
   return { left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` };
@@ -46,7 +47,7 @@ export function PdfCommentMarks({ page, comments, numbers, selectedId, showMarks
               aria-label={pinName(comment, number)}
               onClick={() => onPin(comment.id)}
             >
-              <span aria-hidden="true">{number}</span>
+              <span aria-hidden="true">{authorInitials(comment.author.display_name)}</span>
             </button>
           </div>
         );

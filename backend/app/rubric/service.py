@@ -10,7 +10,7 @@ import asyncio
 import logging
 import unicodedata
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -36,12 +36,18 @@ from app.ingest.admission import PreparationLease, preparation_scope
 from app.ingest.service import detect_format, save_upload, select_extractor
 from app.llm.base import LLMClient
 from app.models.enums import CriterionScope, CriterionType, RubricKind, RubricParseStatus
-from app.models.group import Program
 from app.models.instructor import Instructor
 from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckRun, CheckRunRubric
 from app.panel.basis import sheet_max_points
 from app.pipeline.applied_rubrics import effective_pass_mark, paper_criteria
+from app.program_links import (
+    check_programs_exist,
+    clean_program_ids,
+    program_names,
+    replace_rubric_programs,
+    rubric_program_ids,
+)
 from app.report.judgments import criterion_scale
 from app.report.rubric_sections import rubric_section_copy
 from app.rubric.issues import (
@@ -146,16 +152,12 @@ async def _create_rubric_from_upload(
     settings = settings or get_settings()
 
     version = 1
-    # V-064 (backend review finding, P1, live-reproduced): a new version
-    # uploaded into an existing family used to always start at
-    # `program_id=None`, silently reverting a family that had a program
-    # set back to "eligible for everything" the moment this new version
-    # was activated -- no error, nothing to notice. Every sibling shares
-    # the same `program_id` (kept in sync by `set_rubric_family_program`,
-    # which updates every row at once), so any one of them names the
-    # family's current value; carried forward here so a routine "upload a
-    # corrected format" action can never silently undo program scoping.
-    family_program_id: int | None = None
+    # A new version starts with the programs of the family. Every sibling
+    # carries the same ones (`set_rubric_family_program` writes every row at
+    # once), so any one of them names the current value. Without this a
+    # routine "upload a corrected format" would silently turn a format for
+    # one program back into one offered for every program.
+    family_program_ids: list[int] = []
     # The family's citation recency setting is carried forward the same way.
     family_citation_recency: dict | None = None
     # A new version starts with the kind and pass mark of the newest one, so
@@ -174,7 +176,7 @@ async def _create_rubric_from_upload(
         if not siblings:
             raise NotFoundError(f"No rubric family {family_id}.")
         version = max(r.version for r in siblings) + 1
-        family_program_id = siblings[0].program_id
+        family_program_ids = (await rubric_program_ids(session, [siblings[0].id]))[siblings[0].id]
         family_citation_recency = siblings[0].citation_recency
         newest = max(siblings, key=lambda r: r.version)
         inherited = {"kind": newest.kind, "pass_mark": newest.pass_mark}
@@ -192,12 +194,14 @@ async def _create_rubric_from_upload(
         instructor_id=instructor_id,
         title=title,
         source_file="",
-        program_id=family_program_id,
+        program_id=family_program_ids[0] if family_program_ids else None,
         citation_recency=family_citation_recency,
         **inherited,
         **({"rubric_family_id": family_id, "version": version} if family_id is not None else {}),
     )
     session.add(rubric)
+    await session.flush()
+    await replace_rubric_programs(session, [rubric.id], family_program_ids)
     await session.commit()
     await session.refresh(rubric)
 
@@ -357,7 +361,7 @@ async def _carry_from_previous_version(
         session,
         instructor_id,
         [oid for ids in previous_tags.values() for oid in ids],
-        rubric.program_id,
+        await _rubric_program_ids(session, rubric.id),
     )
     wanted: dict[int, list[int]] = {}
     not_carried: list[dict] = []
@@ -455,7 +459,9 @@ async def get_rubric(
     rubric.can_edit_criteria = (  # type: ignore[attr-defined]
         rubric.is_latest_version and not await _has_reports(session, rubric_id)
     )
-    rubric.program = await _program_name(session, rubric.program_id)  # type: ignore[attr-defined]
+    shown = await _program_view(session, [rubric.id])
+    rubric.program_ids, rubric.programs = shown[rubric.id]  # type: ignore[attr-defined]
+    rubric.program = rubric.programs[0] if rubric.programs else None  # type: ignore[attr-defined]
     rubric.citation_recency_settings = _recency_view(rubric.citation_recency)  # type: ignore[attr-defined]
     rubric.effective_pass_mark = float(effective_pass_mark(rubric, get_settings()))  # type: ignore[attr-defined]
     rubric.source_summary = source_summary(rubric)  # type: ignore[attr-defined]
@@ -498,10 +504,19 @@ async def set_rubric_family_citation_recency(
     return _recency_view(stored)
 
 
-async def _program_name(session: AsyncSession, program_id: int | None) -> str | None:
-    if program_id is None:
-        return None
-    return await session.scalar(select(Program.name).where(Program.id == program_id))
+async def _rubric_program_ids(session: AsyncSession, rubric_id: int) -> list[int]:
+    return (await rubric_program_ids(session, [rubric_id]))[rubric_id]
+
+
+async def _program_view(
+    session: AsyncSession, rubric_ids: list[int]
+) -> dict[int, tuple[list[int], list[str]]]:
+    """Per version row: its program ids and their names, in program id order."""
+    linked = await rubric_program_ids(session, rubric_ids)
+    names = await program_names(session, [p for ids in linked.values() for p in ids])
+    return {
+        rubric_id: (ids, [names[p] for p in ids if p in names]) for rubric_id, ids in linked.items()
+    }
 
 
 def _points_summary(rubric: Rubric) -> RubricPointsSummaryOut | None:
@@ -614,7 +629,7 @@ async def update_criteria(
         session,
         instructor_id,
         [oid for c in body.criteria for oid in (c.so_outcome_ids or [])],
-        rubric.program_id,
+        await _rubric_program_ids(session, rubric.id),
     )
 
     stale_ids = existing.keys() - incoming_ids
@@ -751,7 +766,7 @@ async def update_outcome_tags(
         session,
         instructor_id,
         [oid for ids in wanted.values() for oid in ids],
-        rubric.program_id,
+        await _rubric_program_ids(session, rubric.id),
     )
     changes = await replace_criterion_tags(session, wanted)
     if changes:
@@ -793,7 +808,16 @@ async def activate_rubric(session: AsyncSession, rubric_id: int, instructor_id: 
     return await get_rubric(session, rubric_id, instructor_id)
 
 
-async def _to_list_item(session: AsyncSession, rubric: Rubric) -> RubricListItem:
+async def _to_list_items(session: AsyncSession, rubrics: Sequence[Rubric]) -> list[RubricListItem]:
+    # One program lookup for the whole list, not one per row.
+    shown = await _program_view(session, [r.id for r in rubrics])
+    return [await _to_list_item(session, r, shown[r.id]) for r in rubrics]
+
+
+async def _to_list_item(
+    session: AsyncSession, rubric: Rubric, shown: tuple[list[int], list[str]]
+) -> RubricListItem:
+    program_ids, programs = shown
     criteria_count = await session.scalar(
         select(func.count()).select_from(Criterion).where(Criterion.rubric_id == rubric.id)
     )
@@ -807,7 +831,9 @@ async def _to_list_item(session: AsyncSession, rubric: Rubric) -> RubricListItem
         created_at=rubric.created_at,
         criteria_count=criteria_count or 0,
         report_count=report_count or 0,
-        program=await _program_name(session, rubric.program_id),
+        program=programs[0] if programs else None,
+        program_ids=program_ids,
+        programs=programs,
     )
 
 
@@ -825,7 +851,7 @@ async def list_rubric_versions(
     ).all()
     if not rubrics:
         raise NotFoundError(f"No rubric family {family_id}.")
-    return [await _to_list_item(session, r) for r in rubrics]
+    return await _to_list_items(session, rubrics)
 
 
 async def list_rubric_families(session: AsyncSession, instructor_id: int) -> list[RubricListItem]:
@@ -846,16 +872,19 @@ async def list_rubric_families(session: AsyncSession, instructor_id: int) -> lis
         if rubric.rubric_family_id not in seen:
             seen.add(rubric.rubric_family_id)
             representatives.append(rubric)
-    return [await _to_list_item(session, r) for r in representatives]
+    return await _to_list_items(session, representatives)
 
 
 async def set_rubric_family_program(
-    session: AsyncSession, family_id: uuid.UUID, program_id: int | None, instructor_id: int
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    program_ids: Sequence[int] | None,
+    instructor_id: int,
 ) -> list[RubricListItem]:
-    """Screen 4m (V-064, AC1): sets (or clears, `program_id=None`) the
-    WHOLE family's program in one write -- every version row, not just
-    the latest, so an older (still-readable, V-013) version of the
-    family never disagrees with its own family's current program.
+    """Screen 4m: sets the programs of the WHOLE family in one write (an
+    empty list clears them: offered for every program) -- every version
+    row, not just the latest, so an older (still-readable, V-013) version
+    of the family never disagrees with its own family's current programs.
     Row-level authorized: a family owned by a different instructor reads
     as NotFoundError, same as every other rubric lookup in this module."""
     await _lock_rubric_family(session, family_id, instructor_id)
@@ -868,19 +897,14 @@ async def set_rubric_family_program(
     ).all()
     if not rubrics:
         raise NotFoundError(f"No rubric family {family_id}.")
-    if program_id is not None and await session.get(Program, program_id) is None:
-        raise NotFoundError(f"No program with id {program_id}.")
-    if program_id is not None:
-        # V-101: a family tied to a program must not keep tags from a set
-        # tied to another program; the instructor removes those first.
-        conflicts = await program_conflicts(
-            session, program_id=program_id, rubric_family_id=family_id
-        )
-        if conflicts:
-            raise OutcomeProgramConflictError(messages.SO_PROGRAM_CONFLICT, conflicts)
-    await session.execute(
-        update(Rubric).where(Rubric.rubric_family_id == family_id).values(program_id=program_id)
-    )
+    wanted = clean_program_ids(program_ids)
+    await check_programs_exist(session, wanted)
+    # V-101: a family tied to programs must not keep tags from a set tied
+    # only to other programs; the instructor removes those first.
+    conflicts = await program_conflicts(session, program_ids=wanted, rubric_family_id=family_id)
+    if conflicts:
+        raise OutcomeProgramConflictError(messages.SO_PROGRAM_CONFLICT, conflicts)
+    await replace_rubric_programs(session, [r.id for r in rubrics], wanted)
     await session.commit()
     return await list_rubric_versions(session, family_id, instructor_id)
 

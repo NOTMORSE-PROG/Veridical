@@ -181,6 +181,16 @@ class StatValuesOut(BaseModel):
     latest_correction: StatCorrectionOut | None
 
 
+class FlagNoteOut(BaseModel):
+    """One panelist's note on a finding, as the instructor reads it. Never
+    part of a share link."""
+
+    author_name: str
+    action: str = "annotated"
+    at: datetime
+    text: str
+
+
 class FlagOut(BaseModel):
     id: int
     # The finding's number in the check and its title: the same ones the
@@ -202,6 +212,9 @@ class FlagOut(BaseModel):
     evidence_excerpt: str
     page_anchor: str
     annotation: str | None
+    # Every panelist's note, oldest first. Filled on the finding's own page
+    # only; empty elsewhere.
+    notes: list[FlagNoteOut] = Field(default_factory=list)
     overridden: bool
     affects_readiness: bool = True
     readiness_exclusion_reason: str | None = None
@@ -292,6 +305,14 @@ class FlagOut(BaseModel):
 
 class AnnotateFlagIn(BaseModel):
     annotation: DbText = Field(min_length=1)
+
+    @field_validator("annotation")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        # Spaces and line breaks alone are not a note.
+        if not value.strip():
+            raise ValueError("Write a note before saving it.")
+        return value
 
 
 class OverrideFlagIn(BaseModel):

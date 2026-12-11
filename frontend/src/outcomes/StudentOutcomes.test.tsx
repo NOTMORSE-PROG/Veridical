@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { StudentOutcomesPage } from "./StudentOutcomes";
 
-const SUMMARY = { id: 3, title: "BSIT outcomes", program_id: null, program: null, created_at: "", updated_at: "", outcome_count: 2, tagged_criteria_count: 4 };
+const SUMMARY = { id: 3, title: "BSIT outcomes", program_id: null, program: null, program_ids: [], programs: [], created_at: "", updated_at: "", outcome_count: 2, tagged_criteria_count: 4 };
 const SET = { ...SUMMARY, outcomes: [
   { id: 71, code: "SO1", title: "Apply computing knowledge", description: "Apply knowledge of computing.", position: 0, tagged_criteria_count: 4 },
   { id: 72, code: "SO2", title: "Analyse a problem", description: null, position: 1, tagged_criteria_count: 0 },
@@ -119,7 +119,7 @@ describe("Student Outcomes screen", () => {
   });
 
   it("opens the newly imported set and says it was imported, even before the list has read it again", async () => {
-    const imported = { id: 9, title: "BSIT Student Outcomes 2026", program_id: null, program: null, created_at: "", updated_at: "",
+    const imported = { id: 9, title: "BSIT Student Outcomes 2026", program_id: null, program: null, program_ids: [], programs: [], created_at: "", updated_at: "",
       outcomes: [{ id: 91, code: "SO7", title: "Communicate", description: null, position: 0, tagged_criteria_count: 0 }] };
     // The set list keeps answering without the new set, as a slow reload would.
     stub([SUMMARY], (url, init) => {
@@ -138,8 +138,71 @@ describe("Student Outcomes screen", () => {
     expect(screen.queryByRole("rowheader", { name: "SO1" })).not.toBeInTheDocument();
   });
 
+  it("creates a set for several programs and sends every chosen program id", async () => {
+    const created = { ...SUMMARY, id: 12, title: "Both programs", program_ids: [1, 2], programs: ["IT", "CS"], outcomes: [] };
+    let body: unknown;
+    stub([SUMMARY], (url, init) => {
+      if (url.pathname === "/programs") return json([{ id: 1, name: "IT" }, { id: 2, name: "CS" }, { id: 3, name: "Other" }]);
+      if (url.pathname === "/so-sets" && init?.method === "POST") { body = JSON.parse(String(init.body)); return json(created, 201); }
+      if (url.pathname === "/so-sets/12") return json(created);
+      return undefined;
+    });
+    renderPage();
+    await screen.findByRole("rowheader", { name: "SO1" });
+    fireEvent.click(screen.getByRole("button", { name: /New outcome set|Start an empty set/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New outcome set" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Both programs" } });
+    expect(within(dialog).getByRole("checkbox", { name: "Every program" })).toBeChecked();
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "IT" }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "CS" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create set" }));
+    await waitFor(() => expect(body).toEqual({ title: "Both programs", program_ids: [1, 2] }));
+  });
+
+  it("treats ticking every program as Every program", async () => {
+    let body: unknown;
+    stub([SUMMARY], (url, init) => {
+      if (url.pathname === "/programs") return json([{ id: 1, name: "IT" }, { id: 2, name: "CS" }]);
+      if (url.pathname === "/so-sets" && init?.method === "POST") { body = JSON.parse(String(init.body)); return json({ ...SUMMARY, id: 12, outcomes: [] }, 201); }
+      return undefined;
+    });
+    renderPage();
+    await screen.findByRole("rowheader", { name: "SO1" });
+    fireEvent.click(screen.getByRole("button", { name: /New outcome set|Start an empty set/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New outcome set" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "All" } });
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "IT" }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "CS" }));
+    expect(within(dialog).getByRole("checkbox", { name: "Every program" })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create set" }));
+    await waitFor(() => expect(body).toEqual({ title: "All", program_ids: [] }));
+  });
+
+  it("sends every chosen program with an imported file", async () => {
+    const imported = { ...SUMMARY, id: 9, title: "so", program_ids: [1], programs: ["IT"],
+      outcomes: [{ id: 91, code: "SO7", title: "Communicate", description: null, position: 0, tagged_criteria_count: 0 }] };
+    let sent: string[] = [];
+    stub([SUMMARY], (url, init) => {
+      if (url.pathname === "/programs") return json([{ id: 1, name: "IT" }, { id: 2, name: "CS" }]);
+      if (url.pathname === "/so-sets/import" && init?.method === "POST") {
+        sent = (init.body as FormData).getAll("program_ids").map(String);
+        return json(imported);
+      }
+      if (url.pathname === "/so-sets/9") return json(imported);
+      return undefined;
+    });
+    renderPage();
+    await screen.findByRole("rowheader", { name: "SO1" });
+    fireEvent.click(screen.getByRole("button", { name: "Upload outcomes file" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upload outcomes file" });
+    fireEvent.change(within(dialog).getByLabelText("Outcomes file"), { target: { files: [new File(["code,title"], "so.csv", { type: "text/csv" })] } });
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "IT" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import outcomes" }));
+    await waitFor(() => expect(sent).toEqual(["1"]));
+  });
+
   it("shows each set as a card with its codes and tagged criteria, and opens the one chosen", async () => {
-    const other = { id: 9, title: "BSCS outcomes", program_id: 1, program: "CS", created_at: "", updated_at: "", outcome_count: 1, tagged_criteria_count: 1 };
+    const other = { id: 9, title: "BSCS outcomes", program_id: 1, program: "CS", program_ids: [1], programs: ["CS"], created_at: "", updated_at: "", outcome_count: 1, tagged_criteria_count: 1 };
     stub([SUMMARY, other], (url) => url.pathname === "/so-sets/9"
       ? json({ ...other, outcomes: [{ id: 90, code: "CS-a", title: "Design", description: null, position: 0, tagged_criteria_count: 1 }] }) : undefined);
     renderPage();
@@ -148,7 +211,7 @@ describe("Student Outcomes screen", () => {
     expect(first).toHaveAttribute("aria-current", "true");
     await waitFor(() => expect(within(first).getByLabelText("2 outcomes")).toHaveTextContent("SO1SO2"));
     expect(within(first).getByText("Tagged in 4 criteria")).toBeVisible();
-    expect(within(first).getByText("Program not set")).toBeVisible();
+    expect(within(first).getByText("Every program")).toBeVisible();
     const second = cards.getByRole("button", { name: /BSCS outcomes/ });
     expect(within(second).getByText("Tagged in 1 criterion")).toBeVisible();
     expect(second).not.toHaveAttribute("aria-current");

@@ -350,7 +350,72 @@ def test_word_file_comment_stores_the_paragraph_not_a_page(world):
         "kind": "docx_paragraph",
         "paragraph_index": paragraph,
         "quote": quote,
+        "prefix": None,
+        "suffix": None,
     }
+
+
+def test_a_word_comment_keeps_the_text_around_its_quote(world):
+    client, ids = world
+    paragraphs = client.get(
+        f"/check-runs/{ids['run_docx']}/document/paragraphs", headers=_as(ids["a"])
+    ).json()["paragraphs"]
+    paragraph = paragraphs[1]["paragraph"]
+    text = paragraphs[1]["text"]
+    quote = text[5:20]
+
+    created = _created(
+        client,
+        ids["run_docx"],
+        ids["a"],
+        anchor={
+            "kind": "docx_paragraph",
+            "paragraph_index": paragraph,
+            "quote": quote,
+            "prefix": text[:5],
+            "suffix": text[20:30],
+        },
+    )
+
+    assert created["anchor"]["prefix"] == text[:5]
+    assert created["anchor"]["suffix"] == text[20:30]
+    listed = client.get(f"/check-runs/{ids['run_docx']}/comments", headers=_as(ids["a"])).json()[
+        "items"
+    ]
+    assert listed[0]["anchor"]["prefix"] == text[:5]
+
+
+def test_context_without_a_quote_is_dropped_and_too_much_is_refused(world):
+    client, ids = world
+    paragraph = client.get(
+        f"/check-runs/{ids['run_docx']}/document/paragraphs", headers=_as(ids["a"])
+    ).json()["paragraphs"][1]["paragraph"]
+    bare = _created(
+        client,
+        ids["run_docx"],
+        ids["a"],
+        anchor={
+            "kind": "docx_paragraph",
+            "paragraph_index": paragraph,
+            "prefix": "before",
+            "suffix": "after",
+        },
+    )
+    assert bare["anchor"].get("prefix") is None and bare["anchor"].get("suffix") is None
+    too_long = client.post(
+        f"/check-runs/{ids['run_docx']}/comments",
+        json={
+            "anchor": {
+                "kind": "docx_paragraph",
+                "paragraph_index": paragraph,
+                "quote": "x",
+                "prefix": "p" * 500,
+            },
+            "body": "Too much context.",
+        },
+        headers=_as(ids["a"]),
+    )
+    assert too_long.status_code in (400, 422)
 
 
 def test_list_is_ordered_by_page_then_place_then_time_and_paginated(world):

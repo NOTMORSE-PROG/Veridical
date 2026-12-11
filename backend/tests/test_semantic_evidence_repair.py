@@ -80,7 +80,6 @@ async def test_repair_retry_is_told_why_and_can_recover():
     assert result.anchors == ["page 30"]
 
 
-def test_repair_note_names_a_quotation_already_used_by_another_criterion():
-    note = _repair_note([BODY], BATCH, "page", {" ".join(BODY.lower().split())})
-    assert "is already the evidence for another criterion" in note
-    assert "appears in" not in note
+def test_repair_note_no_longer_blames_another_criterion_for_a_quotation():
+    note = _repair_note([BODY], BATCH, "page")
+    assert "another criterion" not in note

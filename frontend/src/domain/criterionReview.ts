@@ -38,6 +38,7 @@ export const CRITERION_REVIEW_COPY = {
   reviewManuscript: "Review the manuscript and level descriptions, then choose a grade.",
   supportIncomplete: "The separate evidence review did not finish.",
   supportUnsupported: "The separate evidence review did not support the suggested grade.",
+  supportNotReviewed: "No separate evidence review was run for this criterion, because a quote cannot show it on its own.",
   supportUnconfirmed: "The separate evidence review could not confirm that the evidence supports the suggested grade.",
   sourceInstructions: "Text that may be directed at automated grading needs review.",
   unrecognizedGrade: "The recorded suggestion is not a recognized grade for this criterion.",
@@ -64,6 +65,8 @@ export function criterionReviewNotices(item: EscalatedItemOut): CriterionReviewN
       kind: "support",
       text: item.support_status === "incomplete" || item.review_reason === "support_incomplete"
         ? CRITERION_REVIEW_COPY.supportIncomplete
+        : item.support_status === "not_reviewed"
+          ? CRITERION_REVIEW_COPY.supportNotReviewed
         : item.support_status === "unsupported"
           ? CRITERION_REVIEW_COPY.supportUnsupported
           : CRITERION_REVIEW_COPY.supportUnconfirmed,

@@ -41,6 +41,7 @@ from app.models.rubric import Criterion, Rubric
 from app.models.run import CheckResult
 from app.models.student_outcome import CheckRunOutcomeTag, criterion_student_outcome
 from app.pipeline.service import create_check_run
+from app.program_links import replace_rubric_programs
 from app.report.export import build_report_pdf
 from app.report.service import (
     aggregate_and_score,
@@ -157,6 +158,7 @@ async def _manuscript(session, instructor: Instructor) -> Manuscript:
 
 
 async def _rubric(session, instructor: Instructor, title: str, criteria: list[dict], **fields):
+    program_id = fields.pop("program_id", None)
     rubric = Rubric(
         instructor_id=instructor.id,
         title=title,
@@ -165,6 +167,8 @@ async def _rubric(session, instructor: Instructor, title: str, criteria: list[di
         **fields,
     )
     session.add(rubric)
+    await session.flush()
+    await replace_rubric_programs(session, [rubric.id], [] if program_id is None else [program_id])
     await session.commit()
     rows = [
         Criterion(
@@ -362,7 +366,7 @@ async def test_a_new_set_keeps_its_outcomes_in_the_order_given_and_is_audited(se
             {
                 "instructor_id": instructor.id,
                 "so_set_id": created.id,
-                "program_id": None,
+                "program_ids": [],
                 "outcome_ids": [o.id for o in created.outcomes],
                 "source": "typed",
             }
@@ -440,7 +444,7 @@ async def test_renaming_a_set_and_tying_it_to_a_program(session_factory):
             program.id,
             program.name,
         )
-        assert (await _events(session, "so_set_changed"))[0]["fields"] == ["title", "program_id"]
+        assert (await _events(session, "so_set_changed"))[0]["fields"] == ["title", "program_ids"]
 
 
 # --- replacing outcomes ----------------------------------------------------------
@@ -836,7 +840,7 @@ async def test_a_family_program_change_is_refused_while_tags_from_another_progra
         family_id, rubric_id, row_id = rubric.rubric_family_id, rubric.id, rows[0].id
 
         with pytest.raises(OutcomeProgramConflictError) as excinfo:
-            await set_rubric_family_program(session, family_id, cs_id, instructor.id)
+            await set_rubric_family_program(session, family_id, [cs_id], instructor.id)
         await session.rollback()
 
         assert excinfo.value.details["conflicts"] == [
@@ -844,7 +848,7 @@ async def test_a_family_program_change_is_refused_while_tags_from_another_progra
         ]
         assert (await session.get(Rubric, rubric_id)).program_id is None
         # The matching program is accepted.
-        await set_rubric_family_program(session, family_id, it_id, instructor.id)
+        await set_rubric_family_program(session, family_id, [it_id], instructor.id)
 
 
 async def test_a_new_format_version_carries_scope_and_tags_for_the_same_criteria(
@@ -1047,7 +1051,7 @@ async def test_carried_tags_from_another_programs_set_are_dropped_and_reported(
         any_set = await _set(session, instructor, codes=("A1",))
         v1 = await _upload_version(session, tmp_path, instructor, _response("Has an abstract"))
         await _tag(session, instructor, v1.id, {v1.criteria[0].id: [any_set.outcomes[0].id]})
-        await set_rubric_family_program(session, v1.rubric_family_id, cs_id, instructor.id)
+        await set_rubric_family_program(session, v1.rubric_family_id, [cs_id], instructor.id)
         # A tag that no longer passes the program check, as an older
         # database could hold it.
         await session.execute(
@@ -1083,7 +1087,7 @@ async def test_import_from_the_placeholder_fixture_names_the_set_after_the_file(
             filename="so_placeholder.csv",
             content_type="text/csv",
             title=None,
-            program_id=None,
+            program_ids=None,
             settings=get_settings(),
         )
 

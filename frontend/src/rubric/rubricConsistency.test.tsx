@@ -31,6 +31,8 @@ const CS_RUBRIC: RubricListItem = {
   criteria_count: 10,
   report_count: 0,
   program: "CS",
+  program_ids: [1],
+  programs: ["CS"],
 };
 
 const IT_RUBRIC: RubricListItem = {
@@ -43,6 +45,8 @@ const IT_RUBRIC: RubricListItem = {
   criteria_count: 8,
   report_count: 0,
   program: "IT",
+  program_ids: [2],
+  programs: ["IT"],
 };
 
 const CS_MANUSCRIPT = {

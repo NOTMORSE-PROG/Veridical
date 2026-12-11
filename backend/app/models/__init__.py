@@ -16,7 +16,7 @@ from app.models.library import LibraryEntry
 from app.models.llm import LLMQuotaCounter, LLMResponseCache
 from app.models.manuscript import Manuscript, ManuscriptArchive, ManuscriptChapterArchive
 from app.models.panel import PanelAssignment, PanelSheet, PanelSheetEntry
-from app.models.rubric import Criterion, Rubric
+from app.models.rubric import Criterion, Rubric, rubric_program
 from app.models.run import (
     CheckResult,
     CheckRun,
@@ -32,6 +32,7 @@ from app.models.student_outcome import (
     SoSet,
     StudentOutcome,
     criterion_student_outcome,
+    so_set_program,
 )
 from app.models.upload_attempt import UploadAttempt
 
@@ -68,6 +69,8 @@ __all__ = [
     "SoSet",
     "StudentOutcome",
     "criterion_student_outcome",
+    "rubric_program",
+    "so_set_program",
     "Session",
     "UploadAttempt",
 ]

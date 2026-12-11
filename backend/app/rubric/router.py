@@ -271,7 +271,7 @@ async def set_rubric_family_program_route(
     session: Annotated[AsyncSession, Depends(get_session)],
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> list[RubricListItem]:
-    return await set_rubric_family_program(session, family_id, body.program_id, instructor.id)
+    return await set_rubric_family_program(session, family_id, body.program_ids, instructor.id)
 
 
 @router.put(

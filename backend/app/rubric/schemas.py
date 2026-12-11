@@ -8,7 +8,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.db import DbInt, DbText
 from app.so.schemas import CriterionOutcomeOut, TagCarryReportOut, bounded_tag_ids
@@ -313,9 +313,11 @@ class RubricOut(BaseModel):
     # Authoritative edit gate: history and any version referenced by a check
     # are immutable even when another version becomes active.
     can_edit_criteria: bool = False
-    # V-064 (AC1): a family-level attribute (see the ticket/migration
-    # 0026 for why it's denormalized this way). None = "Not set" -- never
-    # guessed, same convention as `ManuscriptListItem.program`.
+    # The programs this format is offered for (a family-level setting, kept
+    # equal across versions). Empty = every program; never guessed.
+    program_ids: list[int] = []
+    programs: list[str] = []
+    # Deprecated: the first of `programs`, or None. Use `programs`.
     program: str | None
     # V-099: what this rubric grades, and the rating (percent of its own
     # points) a paper must reach on it. `pass_mark` is what this rubric
@@ -352,7 +354,10 @@ class RubricListItem(BaseModel):
     created_at: datetime
     criteria_count: int
     report_count: int
+    # Deprecated: the first of `programs`, or None. Use `programs`.
     program: str | None = None
+    program_ids: list[int] = []
+    programs: list[str] = []
 
 
 class CriterionIn(BaseModel):
@@ -432,10 +437,21 @@ class SetRubricFamilyTitleRequest(BaseModel):
 
 
 class SetRubricFamilyProgramRequest(BaseModel):
-    """PUT /rubric-families/{family_id}/program body (V-064, AC1).
-    `program_id: null` explicitly clears it back to "Not set"."""
+    """PUT /rubric-families/{family_id}/program body. `program_ids` lists the
+    programs the format is for; an empty list means every program. The old
+    single `program_id` (null clears) is still read when `program_ids` is
+    not sent."""
 
-    program_id: DbInt | None
+    program_ids: list[DbInt] | None = None
+    program_id: DbInt | None = None
+
+    @model_validator(mode="after")
+    def _one_way_to_say_it(self) -> "SetRubricFamilyProgramRequest":
+        if self.program_ids is None:
+            if "program_id" not in self.model_fields_set:
+                raise ValueError("Send program_ids (an empty list means every program).")
+            self.program_ids = [] if self.program_id is None else [self.program_id]
+        return self
 
 
 class UpdateCriteriaRequest(BaseModel):

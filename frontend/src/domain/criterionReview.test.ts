@@ -45,7 +45,7 @@ describe("criterion review interpretation", () => {
     expect(notices.map((notice) => notice.text).join(" ")).not.toMatch(/agreed|split|failed criterion|never ran/);
   });
 
-  it.each(["incomplete", "unsupported", "uncertain", null] as const)(
+  it.each(["incomplete", "unsupported", "uncertain", "not_reviewed", null] as const)(
     "keeps evidence-support status %s distinct from manuscript failure", (support_status) => {
       const notices = criterionReviewNotices(item({ support_withheld: true, support_status }));
       expect(notices).toHaveLength(1);
@@ -53,6 +53,11 @@ describe("criterion review interpretation", () => {
       expect(notices[0].text).not.toMatch(/manuscript failed|meets criterion|No grade was accepted/);
     },
   );
+
+  it("says plainly when no evidence review was run", () => {
+    const notices = criterionReviewNotices(item({ support_withheld: true, support_status: "not_reviewed" }));
+    expect(notices).toEqual([{ kind: "support", text: "No separate evidence review was run for this criterion, because a quote cannot show it on its own." }]);
+  });
 
   it("does not derive a completion cause or request count from recorded system prose", () => {
     const result = item({ review_reason: "not_graded", reason: "Batch was interrupted after a request", votes: [null] });

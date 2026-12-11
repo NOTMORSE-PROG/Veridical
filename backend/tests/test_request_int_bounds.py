@@ -262,7 +262,7 @@ def test_every_body_integer_outside_bigint_is_refused(client, operation, trail):
         response = client.request(
             method,
             url,
-            data={trail.split(".")[-1]: str(BIGINT_MAX + 1)},
+            data={trail.split(".")[-1].removesuffix("[]"): str(BIGINT_MAX + 1)},
             files={"file": ("probe.csv", b"code,title\n", "text/csv")},
             headers=headers,
         )

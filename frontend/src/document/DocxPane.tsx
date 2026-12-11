@@ -6,8 +6,7 @@ import { SourceViewDetails } from "./SourceViewDetails";
 // implementations of one idea, not two diverging ones -- DOCX has no page
 // concept, so "jump to the right page" collapses to "scroll to the right
 // paragraph," which needs no render race to guard against at all.
-import { SOURCE_TARGET_HIGHLIGHT_MS } from "../config/ui";
-import { useId, useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState, type ReactNode } from "react";
 import type { DocumentImageOut, DocumentParagraphOut, DocumentTableOut, FlagRegionOut, FlagSummaryOut, NativeMathSourceOut } from "../api/types";
 import { NativeMathPieces, NativeMathInventoryNote, nativeMathInventoryLabel } from "./NativeMathSource";
 import type { Severity } from "../domain/severity";
@@ -19,6 +18,7 @@ import { COMPARISON_LEAD_COPY, comparisonLeadIdentity, isOptionalComparisonLead,
 import { claimFocusContinuation, type FocusContinuation } from "../routing/focusContinuation";
 import { recordSourceReadingPlacement, useDocxReadingPosition } from "./useDocxReadingPosition";
 import { COMMENT_ROOT_ATTRIBUTE, type SourceCommentLayer } from "./sourceCommentLayer";
+import { excerptWords, findQuote, type TextMark, textSegments } from "./textQuote";
 
 function SpinnerIcon() {
   return (
@@ -30,6 +30,7 @@ function SpinnerIcon() {
 }
 
 const EMPTY_FINDING_NUMBERS: ReadonlyMap<number, number> = new Map();
+const NO_COMMENTS: ReadonlySet<number> = new Set();
 const EMPTY_TABLES: DocumentTableOut[] = [];
 const EMPTY_IMAGES: DocumentImageOut[] = [];
 
@@ -108,6 +109,9 @@ export function DocxPane({
   const scrollRef = useRef<HTMLDivElement>(null);
   useDocxReadingPosition(scrollRef, isVisible, !scrollInParent);
   const paragraphPlacement = useRef<{ pending: boolean; ownership: FocusContinuation } | null>(null);
+  // The paragraph last shown from a finding stays marked until another is chosen.
+  const shownTarget = useRef<HTMLElement | null>(null);
+  useEffect(() => () => { shownTarget.current?.removeAttribute("data-source-target"); }, []);
 
   useEffect(() => {
     paragraphPlacement.current?.ownership.dispose();
@@ -122,9 +126,10 @@ export function DocxPane({
     const target = paperRef.current?.querySelector<HTMLElement>(`[data-source-paragraph="${requestedParagraph}"]`);
     if (!target) return;
     placement.pending = false;
-    // Scrolling alone is easy to lose in a long page, so the paragraph is also marked for a moment.
+    // Scrolling alone is easy to lose in a long page, so the paragraph is also marked, and stays marked.
+    shownTarget.current?.removeAttribute("data-source-target");
     target.setAttribute("data-source-target", "true");
-    window.setTimeout(() => target.removeAttribute("data-source-target"), SOURCE_TARGET_HIGHLIGHT_MS);
+    shownTarget.current = target;
     if (onPlaceRequestedParagraph) {
       placement.ownership.dispose();
       onPlaceRequestedParagraph(target);
@@ -198,6 +203,37 @@ export function DocxPane({
     !tables.some((t) => t.paragraph === selectedRegion.paragraph) &&
     !images.some((image) => image.paragraph === selectedRegion.paragraph) &&
     !nativeMath?.containers.some((container) => container.paragraph === selectedRegion.paragraph);
+  // A paragraph's words with the selected finding's evidence quote and any
+  // comment's selected words marked. A quote that cannot be placed leaves the
+  // paragraph unmarked beyond its own outline.
+  function markedParagraph(position: number, text: string): { nodes: ReactNode; matchedComments: ReadonlySet<number>; quoteFound: boolean } {
+    const marks: TextMark[] = [];
+    let quoteFound = false;
+    const selected = selectedFlagId !== null ? flagsById.get(selectedFlagId) : undefined;
+    if (selected && (flagIdsByParagraph.get(position) ?? []).includes(selected.id)) {
+      const range = findQuote(text, excerptWords(selected.evidence_excerpt));
+      if (range) {
+        marks.push({ ...range, findingIds: [selected.id], commentIds: [], selected: true });
+        quoteFound = true;
+      }
+    }
+    const commentMarks = commentLayer?.textMarks?.(position, text) ?? [];
+    marks.push(...commentMarks);
+    const matchedComments = new Set(commentMarks.flatMap((mark) => mark.commentIds));
+    if (marks.length === 0) return { nodes: text, matchedComments, quoteFound };
+    return {
+      matchedComments,
+      quoteFound,
+      nodes: textSegments(text, marks).map((segment, index) => {
+        if (segment.findingIds.length === 0 && segment.commentIds.length === 0) return segment.text;
+        const classes = ["signal-docx-quote"];
+        if (segment.findingIds.length > 0) classes.push("signal-docx-quote--finding");
+        if (segment.commentIds.length > 0) classes.push("signal-docx-quote--comment");
+        if (segment.selected) classes.push("is-selected");
+        return <mark key={index} className={classes.join(" ")} data-comment-span={segment.commentIds[0]}>{segment.text}</mark>;
+      }),
+    };
+  }
   const bodyPositions = [...new Set([
     ...(paragraphs ?? []).map((p) => p.paragraph),
     ...tables.map((table) => table.paragraph),
@@ -219,7 +255,7 @@ export function DocxPane({
       {commentLayer?.statusStrip}
 
       <div ref={scrollRef} data-reading-position={scrollInParent ? undefined : "managed"} role={scrollInParent ? undefined : "region"} tabIndex={scrollInParent ? undefined : 0} aria-label={scrollInParent ? undefined : `${documentLabel}, scrollable`} className="signal-document-scroll signal-document-scroll--docx"
-        {...(commentLayer ? { [COMMENT_ROOT_ATTRIBUTE]: "" } : {})}>
+        {...(commentLayer ? { [COMMENT_ROOT_ATTRIBUTE]: "", "aria-keyshortcuts": "] [" } : {})}>
         <SourceViewDetails id={detailsId} open={detailsOpen} format="docx" comparisonMarkers={comparisonMarkers} freshFormatView={formatDocument}>
           {formatDocument && !paragraphsError && paragraphs && <p>{paragraphs.length} paragraphs · {tables.length} tables · {images.length} drawing occurrences. {nativeMathInventoryLabel(nativeMath)} · Main document body.</p>}
         </SourceViewDetails>
@@ -274,6 +310,7 @@ export function DocxPane({
               cell.pieces.flatMap(piece => piece.kind === "native_math" && piece.occurrence !== null ? [piece.occurrence] : [])) ?? []));
             const gapContainers = nativeContainers.filter(container => container.kind === "paragraph"
               || container.pieces.some(piece => piece.kind === "native_math" && (piece.occurrence === null || !tableOccurrences.has(piece.occurrence))));
+            let matchedComments: ReadonlySet<number> = NO_COMMENTS;
             const renderText = () => {
               if (!p) return null;
             // Found live (report/44, real data): F7 reuse flags can anchor
@@ -291,14 +328,16 @@ export function DocxPane({
                 ? (`h${Math.min(1 + p.heading_level, 6)}` as keyof React.JSX.IntrinsicElements)
                 : null;
 
+            const marked = markedParagraph(p.paragraph, p.text);
+            matchedComments = marked.matchedComments;
             if (!primaryFlag) {
               return HeadingTag ? (
-                <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-text-title signal-gap-before signal-gap-after">
-                  {p.text}
+                <HeadingTag key={p.paragraph} data-source-paragraph={p.paragraph} data-comment-text="" tabIndex={-1} className="signal-text-title signal-gap-before signal-gap-after">
+                  {marked.nodes}
                 </HeadingTag>
               ) : (
-                <p key={p.paragraph} data-source-paragraph={p.paragraph} tabIndex={-1} className="signal-text-body signal-gap-after">
-                  {p.text}
+                <p key={p.paragraph} data-source-paragraph={p.paragraph} data-comment-text="" tabIndex={-1} className="signal-text-body signal-gap-after">
+                  {marked.nodes}
                 </p>
               );
             }
@@ -334,10 +373,10 @@ export function DocxPane({
                   onFocus={() => setHoveredFlagId(primaryFlagId)}
                   onBlur={() => setHoveredFlagId((id) => (id === primaryFlagId ? null : id))}
                   onClick={() => onSelectFlag(primaryFlagId)}
-                  className={`signal-document-docx-location${primaryFlagId === selectedFlagId ? " is-selected" : ""} ${textClassName}`}
+                  className={`signal-document-docx-location${primaryFlagId === selectedFlagId ? " is-selected" : ""}${marked.quoteFound ? " signal-document-docx-location--quoted" : ""} ${textClassName}`}
                 >
                   <span className={`signal-document-marker signal-document-marker--inline${isOptionalComparisonLead(primaryFlag) ? " signal-document-marker--comparison" : ""}`} aria-hidden="true">{primaryIdentity.marker}</span>
-                  <span>{p.text}</span>
+                  <span data-comment-text="">{marked.nodes}</span>
                 </button>
               );
               return HeadingTag ? (
@@ -352,8 +391,8 @@ export function DocxPane({
             }
 
             const multiFlagBlock = (
-              <div className="signal-document-docx-location signal-document-docx-location--multiple">
-                <p className={textClassName}>{p.text}</p>
+              <div className={`signal-document-docx-location signal-document-docx-location--multiple${marked.quoteFound ? " signal-document-docx-location--quoted" : ""}`}>
+                <p className={textClassName} data-comment-text="">{marked.nodes}</p>
                 <div className="signal-inline-row signal-gap-before" role="group" aria-label={`${paragraphFlagIds.length} ${paragraphFlagIds.some((flagId) => { const flag = flagsById.get(flagId); return flag && isOptionalComparisonLead(flag); }) ? "recorded locations" : "findings"} in this paragraph`}>
                   {paragraphFlagIds.map((flagId, i) => {
                     const flag = flagsById.get(flagId);
@@ -397,11 +436,12 @@ export function DocxPane({
             );
             };
             const mediaFlags = !p ? visibleFlagIdsFor(flagIdsByParagraph.get(position) ?? []) : [];
-            const commentClass = commentLayer?.paragraphClassName?.(position);
+            const rendered = renderText();
+            const commentClass = commentLayer?.paragraphClassName?.(position, matchedComments);
             return <section key={position} className={commentClass ? `signal-docx-source-item ${commentClass}` : "signal-docx-source-item"}
               data-source-paragraph={!p ? position : undefined} data-comment-paragraph={position} tabIndex={!p ? -1 : undefined}>
               {commentLayer?.paragraphAside?.(position)}
-              {renderText()}
+              {rendered}
               {gapContainers.length > 0 && <div className="signal-document-reconstruction-note">
                 {gapContainers.map((container, index) => <p key={index}>
                   {!container.pieces.some(piece => piece.kind === "native_math") && <strong>Native Word equation not displayed</strong>}

@@ -627,7 +627,7 @@ export function PdfPane({
       {pdf && requestedPage !== null && (!Number.isSafeInteger(requestedPage) || requestedPage < 1 || requestedPage > pdf.numPages) && <p role="alert" className="signal-document-reconstruction-note">The recorded page is not available in this PDF. Inspect the manuscript manually; no replacement page was selected.</p>}
 
       <div ref={scrollRef} role="region" tabIndex={0} aria-label={`${documentLabel}, scrollable`} className="signal-document-scroll signal-document-scroll--pdf" style={{ overflowAnchor: "none" }}
-        {...(commentLayer ? { [COMMENT_ROOT_ATTRIBUTE]: "" } : {})}>
+        {...(commentLayer ? { [COMMENT_ROOT_ATTRIBUTE]: "", "aria-keyshortcuts": "] [" } : {})}>
         <SourceViewDetails id={detailsId} open={detailsOpen} format="pdf" comparisonMarkers={comparisonMarkers} freshFormatView={formatDocument} />
         {loadError ? (
           <section className="signal-document-paper-state" role="alert">

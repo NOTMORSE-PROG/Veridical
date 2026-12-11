@@ -22,6 +22,7 @@ from app.models.rubric import Rubric
 from app.models.run import CheckRun, ReadinessReport
 from app.pipeline.machine import _transition_after_boundary
 from app.pipeline.service import cancel_check_run, create_check_run, queue_position
+from app.program_links import replace_rubric_programs
 
 live = pytest.mark.skipif(
     "DATABASE_URL" not in os.environ,
@@ -271,6 +272,10 @@ async def _seed_with_programs(
             program_id=rubric_program_id,
         )
         session.add_all([manuscript, rubric])
+        await session.flush()
+        await replace_rubric_programs(
+            session, [rubric.id], [] if rubric_program_id is None else [rubric_program_id]
+        )
         await session.commit()
         return instructor.id, manuscript.id, rubric.id
 
@@ -319,6 +324,41 @@ async def test_create_check_run_allows_an_unset_manuscript_program_against_any_r
     async with session_factory() as session:
         check_run = await create_check_run(session, instructor_id, manuscript_id, rubric_id)
         assert check_run.id is not None
+
+
+async def test_create_check_run_allows_a_rubric_for_both_programs(session_factory):
+    """A format offered for several programs fits a manuscript of any of them."""
+    instructor_id, manuscript_id, rubric_id = await _seed_with_programs(
+        session_factory, manuscript_program="CS", rubric_program="IT"
+    )
+    async with session_factory() as session:
+        both = list(await session.scalars(select(Program.id).where(Program.name.in_(["CS", "IT"]))))
+        await replace_rubric_programs(session, [rubric_id], both)
+        await session.commit()
+        check_run = await create_check_run(session, instructor_id, manuscript_id, rubric_id)
+        assert check_run.id is not None
+
+
+async def test_create_check_run_names_every_program_of_a_refused_rubric(session_factory):
+    instructor_id, manuscript_id, rubric_id = await _seed_with_programs(
+        session_factory, manuscript_program="CS", rubric_program="IT"
+    )
+    async with session_factory() as session:
+        extra = Program(name="Other program")
+        session.add(extra)
+        await session.flush()
+        extra_id = extra.id
+        it_id = await session.scalar(select(Program.id).where(Program.name == "IT"))
+        await replace_rubric_programs(session, [rubric_id], [it_id, extra_id])
+        await session.commit()
+        with pytest.raises(ConflictError, match="CS.*IT / Other program"):
+            await create_check_run(session, instructor_id, manuscript_id, rubric_id)
+        await session.rollback()
+        await session.execute(
+            text("DELETE FROM rubric_program WHERE program_id = :p"), {"p": extra_id}
+        )
+        await session.execute(text("DELETE FROM program WHERE id = :p"), {"p": extra_id})
+        await session.commit()
 
 
 async def test_queue_position_is_unavailable_even_for_creation_ordered_runs(session_factory):

@@ -8,7 +8,7 @@ import { BackgroundUploadsProvider } from "../upload/BackgroundUploads";
 import { UploadManuscriptModal } from "./UploadManuscriptModal";
 import { ingestReceipt } from "../test/uploadReceipts";
 
-const FORMAT = { rubric_family_id: "fam-1", version: 1, is_active: true, created_at: "2026-10-01T08:00:00Z", criteria_count: 9, report_count: 0, program: null };
+const FORMAT = { rubric_family_id: "fam-1", version: 1, is_active: true, created_at: "2026-10-01T08:00:00Z", criteria_count: 9, report_count: 0, program: null, program_ids: [], programs: [] };
 const CS = { ...FORMAT, id: 9, title: "CS capstone rubric" };
 const IT = { ...FORMAT, id: 10, rubric_family_id: "fam-2", title: "IT capstone rubric" };
 

@@ -28,7 +28,7 @@ function SetCard({ set, current, onSelect }: { set: StudentOutcomeSetSummary; cu
               )}
         {/* A card keeps its name, its codes, and chips for the program and the one count. */}
         <span className="signal-vis-chips">
-          <ProgramChips program={set.program} empty="Program not set" />
+          <ProgramChips program={set.programs} empty="Every program" />
           <IconChip icon="tag">{taggedCriteriaLabel(set.tagged_criteria_count)}</IconChip>
         </span>
       </button>

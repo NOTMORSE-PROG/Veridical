@@ -501,7 +501,7 @@ def _to_criterion_result(
         # shown instead, as it is for grades checked under today's rule.
         reasoning=(note and detail.get("grading_reasoning")) or detail.get("reasoning"),
         reason=scope_wording(scope)[0]
-        if scope and detail.get("support_withheld")
+        if scope and detail.get("support_withheld") and not detail.get("no_suggestion")
         else detail.get("reason"),
         evidence=evidence,
         resolution=resolution,

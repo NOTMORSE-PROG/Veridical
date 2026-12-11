@@ -7,7 +7,7 @@ instead of two different error formats.
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.db import DbInt, DbText
 
@@ -34,17 +34,49 @@ class OutcomeIn(BaseModel):
     description: DbText | None = None
 
 
+def _programs_from_either(
+    program_ids: list[int] | None, program_id: int | None, program_id_sent: bool
+) -> list[int] | None:
+    """`program_ids` wins; the deprecated single `program_id` (null = every
+    program) is read only when `program_ids` is not sent."""
+    if program_ids is not None or not program_id_sent:
+        return program_ids
+    return [] if program_id is None else [program_id]
+
+
 class SoSetCreate(BaseModel):
+    """`program_ids` lists the programs the set is for (empty = every program).
+    The single `program_id` is deprecated and read only without `program_ids`."""
+
     title: DbText
+    program_ids: list[DbInt] = Field(default_factory=list)
     program_id: DbInt | None = None
     outcomes: list[OutcomeIn] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _fold_single_program(self) -> "SoSetCreate":
+        if not self.program_ids:
+            self.program_ids = (
+                _programs_from_either(None, self.program_id, "program_id" in self.model_fields_set)
+                or []
+            )
+        return self
+
 
 class SoSetUpdate(BaseModel):
-    """Each field changes only when sent; `program_id: null` clears it."""
+    """Each field changes only when sent; `program_ids: []` makes the set
+    for every program. The single `program_id` is deprecated."""
 
     title: DbText | None = None
+    program_ids: list[DbInt] | None = None
     program_id: DbInt | None = None
+
+    @model_validator(mode="after")
+    def _fold_single_program(self) -> "SoSetUpdate":
+        self.program_ids = _programs_from_either(
+            self.program_ids, self.program_id, "program_id" in self.model_fields_set
+        )
+        return self
 
 
 class OutcomesReplace(BaseModel):
@@ -64,8 +96,12 @@ class OutcomeOut(BaseModel):
 class SoSetOut(BaseModel):
     id: int
     title: str
+    # Deprecated: the first of `program_ids` / `programs`, or None.
     program_id: int | None
     program: str | None
+    # The programs the set is for; empty = every program.
+    program_ids: list[int] = []
+    programs: list[str] = []
     created_at: datetime
     updated_at: datetime
     outcomes: list[OutcomeOut]
@@ -74,8 +110,12 @@ class SoSetOut(BaseModel):
 class SoSetSummaryOut(BaseModel):
     id: int
     title: str
+    # Deprecated: the first of `program_ids` / `programs`, or None.
     program_id: int | None
     program: str | None
+    # The programs the set is for; empty = every program.
+    program_ids: list[int] = []
+    programs: list[str] = []
     created_at: datetime
     updated_at: datetime
     outcome_count: int

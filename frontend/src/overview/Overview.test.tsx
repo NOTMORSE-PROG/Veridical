@@ -12,7 +12,7 @@ const ME = { id: 1, email: "instructor@demo.local", display_name: "Demo Instruct
 
 const ACTIVE_RUBRIC = [{
   id: 9, rubric_family_id: "fam-1", version: 2, title: "Capstone Rubric", is_active: true,
-  created_at: "2026-01-01T00:00:00Z", criteria_count: 24, report_count: 1, program: null,
+  created_at: "2026-01-01T00:00:00Z", criteria_count: 24, report_count: 1, program: null, program_ids: [], programs: [],
 }];
 
 const STATS = {

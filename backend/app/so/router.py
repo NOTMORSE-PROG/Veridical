@@ -70,8 +70,13 @@ async def import_so_set_route(
     session: Annotated[AsyncSession, Depends(get_session)],
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
     title: Annotated[DbText | None, Form()] = None,
+    program_ids: Annotated[list[DbInt] | None, Form()] = None,
     program_id: Annotated[DbInt | None, Form()] = None,
 ) -> SoSetOut:
+    # `program_ids` (repeat the field) names the programs; the single
+    # `program_id` form field is the deprecated way to name one.
+    if program_ids is None and program_id is not None:
+        program_ids = [program_id]
     settings = get_settings()
     # Refuse a spreadsheet or PDF by name before reading any of it.
     import_kind(file.filename or "", file.content_type)
@@ -88,7 +93,7 @@ async def import_so_set_route(
         filename=file.filename or "",
         content_type=file.content_type,
         title=title,
-        program_id=program_id,
+        program_ids=program_ids,
         settings=settings,
     )
 

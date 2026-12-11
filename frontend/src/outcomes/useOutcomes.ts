@@ -77,7 +77,7 @@ function useInvalidateSets() {
 export function useCreateOutcomeSet() {
   const invalidate = useInvalidateSets();
   return useMutation({
-    mutationFn: (body: { title: string; program_id: number | null; outcomes?: StudentOutcomeIn[] }) =>
+    mutationFn: (body: { title: string; program_ids: number[]; outcomes?: StudentOutcomeIn[] }) =>
       api.post<StudentOutcomeSet>("/so-sets", body),
     onSuccess: invalidate,
   });
@@ -86,7 +86,7 @@ export function useCreateOutcomeSet() {
 export function useUpdateOutcomeSet(id: number) {
   const invalidate = useInvalidateSets();
   return useMutation({
-    mutationFn: (body: { title?: string; program_id?: number | null }) =>
+    mutationFn: (body: { title?: string; program_ids?: number[] }) =>
       api.patch<StudentOutcomeSet>(`/so-sets/${id}`, body),
     onSuccess: invalidate,
   });
@@ -113,11 +113,11 @@ export function useDeleteOutcomeSet() {
 export function useImportOutcomeSet() {
   const invalidate = useInvalidateSets();
   return useMutation({
-    mutationFn: ({ file, title, programId }: { file: File; title: string; programId: number | null }) => {
+    mutationFn: ({ file, title, programIds }: { file: File; title: string; programIds: readonly number[] }) => {
       const form = new FormData();
       form.append("file", file);
       if (title.trim()) form.append("title", title.trim());
-      if (programId !== null) form.append("program_id", String(programId));
+      programIds.forEach((id) => form.append("program_ids", String(id)));
       return api.post<StudentOutcomeSet>("/so-sets/import", form);
     },
     onSuccess: invalidate,

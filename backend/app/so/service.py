@@ -28,9 +28,17 @@ from app.errors import (
     StudentOutcomeInUseError,
     StudentOutcomesInvalidError,
 )
-from app.models.group import Program
 from app.models.rubric import Criterion
 from app.models.student_outcome import SoSet, StudentOutcome, criterion_student_outcome
+from app.program_links import (
+    check_programs_exist,
+    clean_program_ids,
+    program_names,
+    programs_overlap,
+    replace_so_set_programs,
+    rubric_program_ids,
+    so_set_program_ids,
+)
 from app.so.schemas import (
     CriterionOutcomeOut,
     OutcomeIn,
@@ -75,12 +83,13 @@ async def _owned_set(
     return so_set
 
 
-async def _program_names(session: AsyncSession, program_ids: Iterable[int | None]) -> dict:
-    wanted = {pid for pid in program_ids if pid is not None}
-    if not wanted:
-        return {}
-    rows = await session.execute(select(Program.id, Program.name).where(Program.id.in_(wanted)))
-    return dict(rows.tuples().all())
+async def _program_view(
+    session: AsyncSession, so_set_ids: list[int]
+) -> dict[int, tuple[list[int], list[str]]]:
+    """Per set: its program ids and their names, in program id order."""
+    linked = await so_set_program_ids(session, so_set_ids)
+    names = await program_names(session, [p for ids in linked.values() for p in ids])
+    return {set_id: (ids, [names[p] for p in ids if p in names]) for set_id, ids in linked.items()}
 
 
 async def _tag_counts(session: AsyncSession, outcome_ids: Iterable[int]) -> dict[int, int]:
@@ -97,12 +106,14 @@ async def _tag_counts(session: AsyncSession, outcome_ids: Iterable[int]) -> dict
 
 async def _set_out(session: AsyncSession, so_set: SoSet) -> SoSetOut:
     counts = await _tag_counts(session, [o.id for o in so_set.outcomes])
-    names = await _program_names(session, [so_set.program_id])
+    program_ids, programs = (await _program_view(session, [so_set.id]))[so_set.id]
     return SoSetOut(
         id=so_set.id,
         title=so_set.title,
-        program_id=so_set.program_id,
-        program=names.get(so_set.program_id),
+        program_id=program_ids[0] if program_ids else None,
+        program=programs[0] if programs else None,
+        program_ids=program_ids,
+        programs=programs,
         created_at=so_set.created_at,
         updated_at=so_set.updated_at,
         outcomes=[
@@ -145,14 +156,16 @@ async def list_sets(
             .limit(page_size)
         )
     ).all()
-    names = await _program_names(session, [so_set.program_id for so_set, _, _ in rows])
+    shown = await _program_view(session, [so_set.id for so_set, _, _ in rows])
     return PaginatedSoSets(
         items=[
             SoSetSummaryOut(
                 id=so_set.id,
                 title=so_set.title,
-                program_id=so_set.program_id,
-                program=names.get(so_set.program_id),
+                program_id=shown[so_set.id][0][0] if shown[so_set.id][0] else None,
+                program=shown[so_set.id][1][0] if shown[so_set.id][1] else None,
+                program_ids=shown[so_set.id][0],
+                programs=shown[so_set.id][1],
                 created_at=so_set.created_at,
                 updated_at=so_set.updated_at,
                 outcome_count=n_outcomes or 0,
@@ -190,11 +203,6 @@ def _clean_title(title: str, settings: Settings) -> str:
     return value
 
 
-async def _check_program(session: AsyncSession, program_id: int | None) -> None:
-    if program_id is not None and await session.get(Program, program_id) is None:
-        raise NotFoundError(f"No program with id {program_id}.")
-
-
 def _raw(outcomes: list[OutcomeIn]) -> list[RawOutcome]:
     return [
         RawOutcome(row, item.code, item.title, item.description, item.id)
@@ -206,7 +214,7 @@ async def _create(
     session: AsyncSession,
     instructor_id: int,
     title: str,
-    program_id: int | None,
+    program_ids: list[int],
     outcomes: list[CleanOutcome],
     settings: Settings,
     *,
@@ -222,10 +230,10 @@ async def _create(
             ],
         )
     title = _clean_title(title, settings)
-    await _check_program(session, program_id)
+    await check_programs_exist(session, program_ids)
     # Stored as plain text and only ever shown as text; there is no
     # spreadsheet export, so no formula escaping is applied.
-    so_set = SoSet(instructor_id=instructor_id, title=title, program_id=program_id)
+    so_set = SoSet(instructor_id=instructor_id, title=title)
     so_set.outcomes = [
         StudentOutcome(
             code=outcome.code,
@@ -237,6 +245,7 @@ async def _create(
     ]
     session.add(so_set)
     await session.flush()
+    await replace_so_set_programs(session, so_set.id, program_ids)
     await write_audit_event(
         session,
         event_type="so_set_created",
@@ -245,7 +254,7 @@ async def _create(
         payload={
             "instructor_id": instructor_id,
             "so_set_id": so_set.id,
-            "program_id": program_id,
+            "program_ids": program_ids,
             "outcome_ids": [o.id for o in so_set.outcomes],
             "source": source,
         },
@@ -259,7 +268,13 @@ async def create_set(
 ) -> SoSetOut:
     outcomes = clean_outcomes(_raw(body.outcomes), settings) if body.outcomes else []
     return await _create(
-        session, instructor_id, body.title, body.program_id, outcomes, settings, source="typed"
+        session,
+        instructor_id,
+        body.title,
+        clean_program_ids(body.program_ids),
+        outcomes,
+        settings,
+        source="typed",
     )
 
 
@@ -271,7 +286,7 @@ async def import_set(
     filename: str,
     content_type: str | None,
     title: str | None,
-    program_id: int | None,
+    program_ids: list[int] | None,
     settings: Settings,
 ) -> SoSetOut:
     """A new set from a CSV or JSON file the router has already read within
@@ -288,7 +303,15 @@ async def import_set(
     else:
         stem = PurePath(filename or "").stem.strip()
         name = stem[: settings.so_set_title_max_chars] or messages.SO_IMPORT_DEFAULT_TITLE
-    return await _create(session, instructor_id, name, program_id, outcomes, settings, source=kind)
+    return await _create(
+        session,
+        instructor_id,
+        name,
+        clean_program_ids(program_ids),
+        outcomes,
+        settings,
+        source=kind,
+    )
 
 
 async def update_set(
@@ -305,18 +328,17 @@ async def update_set(
         if title != so_set.title:
             so_set.title = title
             changed.append("title")
-    if "program_id" in body.model_fields_set and body.program_id != so_set.program_id:
-        await _check_program(session, body.program_id)
-        if body.program_id is not None:
+    if body.program_ids is not None:
+        wanted = clean_program_ids(body.program_ids)
+        if wanted != (await so_set_program_ids(session, [so_set.id]))[so_set.id]:
+            await check_programs_exist(session, wanted)
             conflicts = await program_conflicts(
-                session,
-                program_id=body.program_id,
-                outcome_ids=[o.id for o in so_set.outcomes],
+                session, program_ids=wanted, outcome_ids=[o.id for o in so_set.outcomes]
             )
             if conflicts:
                 raise OutcomeProgramConflictError(messages.SO_PROGRAM_CONFLICT, conflicts)
-        so_set.program_id = body.program_id
-        changed.append("program_id")
+            await replace_so_set_programs(session, so_set.id, wanted)
+            changed.append("program_ids")
     if changed:
         so_set.updated_at = func.now()
         await write_audit_event(
@@ -337,44 +359,52 @@ async def update_set(
 async def program_conflicts(
     session: AsyncSession,
     *,
-    program_id: int,
+    program_ids: list[int],
     outcome_ids: list[int] | None = None,
     rubric_family_id: object | None = None,
 ) -> list[dict]:
-    """Tags that would join a criterion of a format tied to one program with
-    an outcome from a set tied to another. Asked either for a set about to
-    be tied to `program_id` (its `outcome_ids`, against each tagged format's
-    program) or for a format family about to be (each tag's set program
-    against `program_id`). A set or format with no program never clashes."""
+    """Tags that would join a criterion of a format tied to some programs with
+    an outcome from a set tied only to others. Asked either for a set about to
+    be tied to `program_ids` (its `outcome_ids`, against each tagged format's
+    programs) or for a format family about to be (each tag's set programs
+    against `program_ids`). A set or format for every program (no programs)
+    never clashes, and two lists clash only when they share nothing."""
     from app.models.rubric import Rubric
 
+    if not program_ids:
+        return []
     query = (
-        select(_tags.c.criterion_id, _tags.c.student_outcome_id, StudentOutcome.so_set_id)
+        select(
+            _tags.c.criterion_id,
+            _tags.c.student_outcome_id,
+            StudentOutcome.so_set_id,
+            Criterion.rubric_id,
+        )
         .join(StudentOutcome, StudentOutcome.id == _tags.c.student_outcome_id)
-        .join(SoSet, SoSet.id == StudentOutcome.so_set_id)
         .join(Criterion, Criterion.id == _tags.c.criterion_id)
-        .join(Rubric, Rubric.id == Criterion.rubric_id)
         .order_by(_tags.c.criterion_id, _tags.c.student_outcome_id)
     )
     if outcome_ids is not None:
         if not outcome_ids:
             return []
-        query = query.where(
-            _tags.c.student_outcome_id.in_(outcome_ids),
-            Rubric.program_id.is_not(None),
-            Rubric.program_id != program_id,
-        )
+        query = query.where(_tags.c.student_outcome_id.in_(outcome_ids))
     else:
-        query = query.where(
-            Rubric.rubric_family_id == rubric_family_id,
-            SoSet.program_id.is_not(None),
-            SoSet.program_id != program_id,
+        query = query.join(Rubric, Rubric.id == Criterion.rubric_id).where(
+            Rubric.rubric_family_id == rubric_family_id
         )
     rows = (await session.execute(query)).all()
-    return [
-        {"criterion_id": criterion_id, "outcome_id": outcome_id, "so_set_id": set_id}
-        for criterion_id, outcome_id, set_id in rows
-    ]
+    set_programs = await so_set_program_ids(session, {row[2] for row in rows})
+    rubric_programs = await rubric_program_ids(session, {row[3] for row in rows})
+    conflicts = []
+    for criterion_id, outcome_id, set_id, rubric_id in rows:
+        # Asked for a set: the set's new programs meet each tagged format's.
+        # Asked for a format: the format's new programs meet each tag's set.
+        other = rubric_programs[rubric_id] if outcome_ids is not None else set_programs[set_id]
+        if not programs_overlap(program_ids, other):
+            conflicts.append(
+                {"criterion_id": criterion_id, "outcome_id": outcome_id, "so_set_id": set_id}
+            )
+    return conflicts
 
 
 async def _removal_tag_count(session: AsyncSession, outcome_ids: list[int], *, force: bool) -> int:
@@ -509,7 +539,7 @@ async def check_outcome_ids(
     session: AsyncSession,
     instructor_id: int,
     outcome_ids: Iterable[int],
-    rubric_program_id: int | None,
+    rubric_programs: list[int],
 ) -> None:
     """Refuses outcome ids that are not in one of the caller's sets, or that
     come from a set tied to another program than the format's. Holds a share
@@ -520,37 +550,37 @@ async def check_outcome_ids(
         return
     rows = (
         await session.execute(
-            select(StudentOutcome.id, SoSet.program_id)
+            select(StudentOutcome.id, SoSet.id)
             .join(SoSet, SoSet.id == StudentOutcome.so_set_id)
             .where(StudentOutcome.id.in_(wanted), SoSet.instructor_id == instructor_id)
             .with_for_update(read=True, of=StudentOutcome)
         )
     ).all()
-    found = {outcome_id: program_id for outcome_id, program_id in rows}
+    set_programs = await so_set_program_ids(session, {set_id for _, set_id in rows})
+    found = {outcome_id: set_programs[set_id] for outcome_id, set_id in rows}
     missing = [outcome_id for outcome_id in wanted if outcome_id not in found]
     if missing:
         raise InvalidOutcomeTagsError(
             messages.SO_TAGS_UNKNOWN, outcome_ids=missing, reason="not_found"
         )
-    if rubric_program_id is not None:
-        clashing = [
-            outcome_id
-            for outcome_id, program_id in found.items()
-            if program_id is not None and program_id != rubric_program_id
-        ]
-        if clashing:
-            raise InvalidOutcomeTagsError(
-                messages.SO_TAGS_PROGRAM_MISMATCH,
-                outcome_ids=sorted(clashing),
-                reason="program_mismatch",
-            )
+    clashing = [
+        outcome_id
+        for outcome_id, programs in found.items()
+        if not programs_overlap(programs, rubric_programs)
+    ]
+    if clashing:
+        raise InvalidOutcomeTagsError(
+            messages.SO_TAGS_PROGRAM_MISMATCH,
+            outcome_ids=sorted(clashing),
+            reason="program_mismatch",
+        )
 
 
 async def allowed_outcome_ids(
     session: AsyncSession,
     instructor_id: int,
     outcome_ids: Iterable[int],
-    rubric_program_id: int | None,
+    rubric_programs: list[int],
 ) -> set[int]:
     """The subset of `outcome_ids` that `check_outcome_ids` would accept,
     for copying tags without refusing the whole upload."""
@@ -558,14 +588,16 @@ async def allowed_outcome_ids(
     if not wanted:
         return set()
     rows = await session.execute(
-        select(StudentOutcome.id, SoSet.program_id)
+        select(StudentOutcome.id, SoSet.id)
         .join(SoSet, SoSet.id == StudentOutcome.so_set_id)
         .where(StudentOutcome.id.in_(wanted), SoSet.instructor_id == instructor_id)
     )
+    pairs = rows.tuples().all()
+    set_programs = await so_set_program_ids(session, {set_id for _, set_id in pairs})
     return {
         outcome_id
-        for outcome_id, program_id in rows
-        if rubric_program_id is None or program_id is None or program_id == rubric_program_id
+        for outcome_id, set_id in pairs
+        if programs_overlap(set_programs[set_id], rubric_programs)
     }
 
 

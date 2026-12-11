@@ -32,8 +32,9 @@ class SoSet(Base, PkCreatedMixin):
         BigInteger, ForeignKey("instructor.id", ondelete="CASCADE"), index=True
     )
     title: Mapped[str] = mapped_column(String(300))
-    # NULL means the set is not tied to a program and may tag any rubric.
-    # Deleting the program unties the set rather than blocking the delete.
+    # Deprecated mirror of the first program in `so_set_program` (lowest id),
+    # or NULL when the set is for every program. The programs of a set are
+    # read from `so_set_program` (see `app/program_links.py`).
     program_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("program.id", ondelete="SET NULL")
     )
@@ -128,3 +129,25 @@ class CheckRunOutcomeTag(Base):
     # check, then each outcome's place in its set.
     set_order: Mapped[int]
     outcome_position: Mapped[int]
+
+
+# The programs a set is for. No row means the set is not tied to a program
+# and may tag any rubric. Deleting a program unties the set from it rather
+# than blocking the delete.
+so_set_program = Table(
+    "so_set_program",
+    Base.metadata,
+    Column(
+        "so_set_id",
+        BigInteger,
+        ForeignKey("so_set.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "program_id",
+        BigInteger,
+        ForeignKey("program.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)

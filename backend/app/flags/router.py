@@ -69,7 +69,10 @@ async def annotate_flag_route(
     session: Annotated[AsyncSession, Depends(get_session)],
     instructor: Annotated[Instructor, Depends(get_current_instructor)],
 ) -> FlagOut:
-    return await annotate_flag(session, flag_id, instructor.id, body.annotation)
+    # Once the chair records a result, findings are frozen for everyone.
+    return await annotate_flag(
+        session, flag_id, instructor.id, body.annotation, require_open_result=True
+    )
 
 
 @router.post(

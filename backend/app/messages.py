@@ -26,6 +26,9 @@ COMMENT_BODY_TOO_LONG = "A comment can be up to {max_chars} characters. Shorten 
 COMMENT_QUOTE_TOO_LONG = (
     "The selected text is longer than {max_chars} characters. Select a shorter passage."
 )
+COMMENT_CONTEXT_TOO_LONG = (
+    "The text kept around the selection is longer than {max_chars} characters."
+)
 COMMENT_TOO_MANY_RECTS = (
     "The selected area has more than {max_rects} parts. Select a smaller passage."
 )

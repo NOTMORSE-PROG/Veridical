@@ -39,6 +39,7 @@ from app.pipeline.applied_rubrics import (
     paper_criteria,
 )
 from app.pipeline.schemas import RerunEstimateItem, RerunEstimateOut, RubricCallEstimate
+from app.program_links import fits_program, program_names, programs_of_rubric
 from app.report.subject_identity import record_check_subject
 from app.so.snapshot import snapshot_outcome_tags
 
@@ -139,31 +140,28 @@ async def _checkable_rubric(
             "Confirm it on the rubric review screen first."
         )
 
-    # V-064 (AC5): the server-side half of program eligibility -- the
-    # ONLY guard bulk re-run can't route around, per V-041's own lesson
-    # that a client-side-only filter (the frontend picker) missed a real
-    # cross-family submission path. Permissive by default (AC3): a block
-    # fires only when BOTH sides have a program set AND they disagree --
-    # either side unset stays fully eligible, matching the same
-    # never-lock-out-on-missing-data convention program-unset manuscripts
-    # already get everywhere else in this feature.
-    if rubric.program_id is not None:
+    # The server-side half of program eligibility, the one guard a bulk
+    # re-run cannot route around. Permissive by default: a format for every
+    # program, or a manuscript with no program, is always eligible; a block
+    # fires only when the format names programs and the manuscript's is not
+    # one of them (`app/program_links.py::fits_program`).
+    format_program_ids = await programs_of_rubric(session, rubric.id)
+    if format_program_ids:
         manuscript_program_id = None
         if manuscript.group_id is not None:
             manuscript_program_id = await session.scalar(
                 select(Group.program_id).where(Group.id == manuscript.group_id)
             )
-        if manuscript_program_id is not None and manuscript_program_id != rubric.program_id:
+        if not fits_program(format_program_ids, manuscript_program_id):
             manuscript_program_name = await session.scalar(
                 select(Program.name).where(Program.id == manuscript_program_id)
             )
-            rubric_program_name = await session.scalar(
-                select(Program.name).where(Program.id == rubric.program_id)
-            )
+            names = await program_names(session, format_program_ids)
+            rubric_program_name = " / ".join(names[p] for p in format_program_ids if p in names)
             raise ConflictError(
                 f"This manuscript's program ({manuscript_program_name}) doesn't match "
-                f"this rubric's program ({rubric_program_name}). Choose a rubric for "
-                "the right program, or one with no program set."
+                f"this rubric's programs ({rubric_program_name}). Choose a rubric for "
+                "the right program, or one offered for every program."
             )
     return rubric
 

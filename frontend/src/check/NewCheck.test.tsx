@@ -38,6 +38,8 @@ const ONE_ACTIVE_FAMILY = [
     created_at: "2026-01-01T00:00:00Z",
     criteria_count: 24,
     report_count: 0,
+    program_ids: [],
+    programs: [],
   },
 ];
 
@@ -359,8 +361,8 @@ describe("NewCheckModal", () => {
     latest_check_run_status: null,
   };
   const UNSET_PROGRAM_MANUSCRIPT = { ...CS_MANUSCRIPT, id: 2, group_label: "G-Unset", program: null };
-  const CS_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 9, title: "CS Rubric", program: "CS" };
-  const IT_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 10, title: "IT Rubric", program: "IT" };
+  const CS_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 9, title: "CS Rubric", program: "CS", program_ids: [1], programs: ["CS"] };
+  const IT_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 10, title: "IT Rubric", program: "IT", program_ids: [2], programs: ["IT"] };
 
   it("V-064 AC2: auto-selects the single ELIGIBLE rubric once a program-matching manuscript is chosen, not just the single active one overall", async () => {
     vi.stubGlobal(
@@ -375,6 +377,22 @@ describe("NewCheckModal", () => {
     await waitFor(() => expect(select).toHaveValue("1"));
     expect(await screen.findByText(/CS Rubric/)).toBeInTheDocument();
     expect(screen.queryByText(/IT Rubric/)).not.toBeInTheDocument();
+  });
+
+  it("offers a rubric made for both programs to a manuscript of either one", async () => {
+    const BOTH_RUBRIC = { ...ONE_ACTIVE_FAMILY[0], id: 12, title: "Both Rubric", program: "CS", program_ids: [1, 2], programs: ["CS", "IT"] };
+    vi.stubGlobal(
+      "fetch",
+      stubFetchByPath({
+        "/manuscripts": { items: [{ ...CS_MANUSCRIPT, program: "IT" }], total: 1, page: 1, page_size: 200 },
+        "/rubric-families": [BOTH_RUBRIC, CS_RUBRIC],
+      }),
+    );
+    renderWithProviders(<NewCheckModal onClose={() => {}} initialManuscriptId={1} />);
+    const select = await screen.findByRole("combobox", { name: /manuscript/i });
+    await waitFor(() => expect(select).toHaveValue("1"));
+    expect(await screen.findByText(/Both Rubric/)).toBeInTheDocument();
+    expect(screen.queryByText(/CS Rubric/)).not.toBeInTheDocument();
   });
 
   it("V-064 AC4 (UX review finding): a PARTIAL exclusion (1 of 2 active rubrics eligible) is disclosed too, not just the zero-eligible case", async () => {
@@ -431,7 +449,7 @@ describe("NewCheckModal", () => {
   });
 
   it("V-064 AC2: a rubric with no program set stays eligible for a program-set manuscript too", async () => {
-    const unsetRubric = { ...ONE_ACTIVE_FAMILY[0], id: 11, title: "Any Program", program: null };
+    const unsetRubric = { ...ONE_ACTIVE_FAMILY[0], id: 11, title: "Any Program", program: null, program_ids: [], programs: [] };
     vi.stubGlobal(
       "fetch",
       stubFetchByPath({

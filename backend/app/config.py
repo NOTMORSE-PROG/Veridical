@@ -811,7 +811,14 @@ class Settings(BaseSettings):
     # "escalate" keeps the earlier policy: any disagreement or unconfirmed
     # support waits for the instructor. Nothing is decided without at least
     # one pass whose quotes are verified in the manuscript.
-    grading_decision_policy: Literal["escalate", "decide"] = "escalate"
+    # "suggest_supported" decides like "decide" but gives no suggestion (the row is left
+    # for the panel to score) where the evidence review rejected the level or a
+    # grading pass was unsure, and for a whole-paper level only when its quotes
+    # come from at least `semantic_whole_paper_min_chapters` chapters.
+    grading_decision_policy: Literal["escalate", "decide", "suggest_supported"] = "escalate"
+    # Fewest distinct chapters a whole-paper level (tone, flow, error rate) must
+    # quote from under "suggest_supported", since no quote can confirm it alone.
+    semantic_whole_paper_min_chapters: int = Field(default=3, ge=1, le=20)
 
     # --- Accuracy gates: tier promotion + override alarm (V-025, D-012) ------
     # A shadow Tier 0/1 signal class only starts auto-deciding once its
@@ -892,6 +899,9 @@ class Settings(BaseSettings):
     # Rectangles in one PDF anchor. A text selection sends one per line, so
     # this allows a selection of about a page while bounding each row's size.
     comment_rects_max: int = Field(default=60, gt=0)
+    # Characters of text kept before and after the selected words of a Word
+    # comment, so the same words can be found again if they occur twice.
+    comment_context_max_chars: int = Field(default=32, gt=0)
     # Comments one account may have on one check at a time (deleted ones do
     # not count). A defense rarely needs more than a few dozen per person.
     comment_max_per_author_per_run: int = Field(default=200, gt=0)
@@ -1692,6 +1702,8 @@ class Settings(BaseSettings):
     # to lock in, or a stray env var makes different environments diverge
     # silently) -- this setting is for ongoing, post-migration additions.
     default_programs: str = "CS,IT"
+    # Most programs one format or Student Outcome set may be offered for.
+    program_selection_max: int = Field(default=20, ge=1)
     group_create_max_attempts: int = Field(default=3, ge=1)
 
     @property

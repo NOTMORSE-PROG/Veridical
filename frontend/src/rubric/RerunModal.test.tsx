@@ -15,6 +15,8 @@ const ACTIVE_FAMILY: RubricListItem[] = [
     criteria_count: 12,
     report_count: 3,
     program: null,
+    program_ids: [],
+    programs: [],
   },
 ];
 
@@ -579,7 +581,7 @@ describe("RerunModal", () => {
   });
 
   it("V-064 AC5: excludes a manuscript whose program no longer matches the active rubric's, never defaulting it to selected", async () => {
-    const csFamily = [{ ...ACTIVE_FAMILY[0], program: "CS" }];
+    const csFamily = [{ ...ACTIVE_FAMILY[0], program: "CS", program_ids: [1], programs: ["CS"] }];
     vi.stubGlobal(
       "fetch",
       stubBase({
@@ -602,7 +604,7 @@ describe("RerunModal", () => {
   });
 
   it("V-064 AC3: a manuscript with no program set stays eligible for a program-set active rubric", async () => {
-    const csFamily = [{ ...ACTIVE_FAMILY[0], program: "CS" }];
+    const csFamily = [{ ...ACTIVE_FAMILY[0], program: "CS", program_ids: [1], programs: ["CS"] }];
     vi.stubGlobal(
       "fetch",
       stubBase({
@@ -620,7 +622,7 @@ describe("RerunModal", () => {
   });
 
   it("V-064 AC5: a program-mismatched manuscript requested via a single row's Re-run action is disclosed, not silently dropped", async () => {
-    const csFamily = [{ ...ACTIVE_FAMILY[0], program: "CS" }];
+    const csFamily = [{ ...ACTIVE_FAMILY[0], program: "CS", program_ids: [1], programs: ["CS"] }];
     vi.stubGlobal(
       "fetch",
       stubBase({

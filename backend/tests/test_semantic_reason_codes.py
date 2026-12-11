@@ -1,5 +1,5 @@
-"""BUG-515: a criterion left ungraded says why with a stable code, so a quote
-already used for another criterion is not shown as missing from the source."""
+"""A criterion left ungraded says why with a stable code. Rows saved when a quote
+used for another criterion was refused still read as such."""
 
 from app.checks.consistency import run_semantic_checks_with_consistency
 from app.models.enums import ResultOutcome
@@ -21,23 +21,13 @@ def _single(quote):
     return _verdicts((0, quote))
 
 
-async def test_a_quote_already_used_by_another_criterion_is_coded_as_such():
+async def test_a_quote_shared_by_two_criteria_is_not_an_escalation():
     criteria = [FakeCriterion(id=1, text="Methods"), FakeCriterion(id=2, text="Design")]
-    llm = ScriptedLLM(
-        [
-            _verdicts((0, SENTENCE), (1, SENTENCE)),
-            _single(SENTENCE),
-            _verdicts((0, SENTENCE), (1, SENTENCE)),
-            _single(SENTENCE),
-        ]
-    )
+    llm = ScriptedLLM([_verdicts((0, SENTENCE), (1, SENTENCE))] * 2)
     results = await run_semantic_checks_with_consistency(
         FakeSession(), 1, criteria, _extraction(), llm
     )
-    second = next(result for result in results if result.criterion_id == 2)
-    assert second.outcome == ResultOutcome.escalated
-    assert second.detail["reason_codes"] == ["evidence_already_used"]
-    assert ".;" not in second.detail["reason"]
+    assert [result.outcome for result in results] == [ResultOutcome.passed] * 2
 
 
 async def test_a_quote_missing_from_the_source_is_coded_as_not_located():

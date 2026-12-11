@@ -86,6 +86,8 @@ def runtime(tmp_path, monkeypatch):
             raise ValueError("Controlled malformed document")
         return SimpleNamespace(blocks=[])
 
+    # This session is a stand-in with no database behind it, so the program links stay unwritten.
+    monkeypatch.setattr(service, "replace_rubric_programs", AsyncMock())
     monkeypatch.setattr(service, "preparation_scope", scope)
     monkeypatch.setattr(service, "get_storage", lambda _: Store())
     monkeypatch.setattr(service, "select_extractor", lambda _: extract)

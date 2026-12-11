@@ -130,6 +130,18 @@ describe("recorded DOCX source navigation", () => {
     expect(screen.queryByRole("button", { name: /Finding/ })).not.toBeInTheDocument();
   });
 
+  it("keeps the shown paragraph marked until another is shown", async () => {
+    const { rerender } = render(<DocxPane {...props} requestedParagraph={0} requestedParagraphAttempt={1} />);
+    await waitFor(() => expect(screen.getByText("Source heading")).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelectorAll("[data-source-target='true']")).toHaveLength(1);
+    rerender(<DocxPane {...props} requestedParagraph={2} requestedParagraphAttempt={2} />);
+    await waitFor(() => expect(screen.getByText("Source paragraph")).toHaveFocus());
+    const marked = document.querySelectorAll("[data-source-target='true']");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContainElement(screen.getByText("Source paragraph"));
+  });
+
   it("waits for loaded paragraphs before moving to the recorded source", async () => {
     const { rerender } = render(<DocxPane {...props} paragraphs={undefined} paragraphsPending requestedParagraph={2} />);
     expect(screen.getByText(/Loading manuscript text/)).toBeInTheDocument();

@@ -317,7 +317,7 @@ async def test_new_version_refreshes_cached_program_after_family_wait(
         monkeypatch.setattr(changer, "commit", hold_commit)
         uploader_pid = await uploader.scalar(select(func.pg_backend_pid()))
         changing = asyncio.create_task(
-            rubrics.set_rubric_family_program(changer, family_id, program_id, owner)
+            rubrics.set_rubric_family_program(changer, family_id, [program_id], owner)
         )
         tasks = [changing]
         try:
@@ -387,7 +387,7 @@ async def test_family_writers_use_one_order_with_confirmation(
 
         async def mutate():
             if mutation == "program":
-                return await rubrics.set_rubric_family_program(writer, family_id, None, owner)
+                return await rubrics.set_rubric_family_program(writer, family_id, [], owner)
             return await rubrics.activate_rubric(writer, older_id, owner)
 
         try:

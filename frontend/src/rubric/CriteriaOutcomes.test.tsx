@@ -26,8 +26,8 @@ const RUBRIC: Rubric = {
   ],
 };
 
-const SETS = { items: [{ id: 3, title: "BSIT outcomes", program_id: null, program: null, created_at: "", updated_at: "", outcome_count: 2, tagged_criteria_count: 1 }], total: 1, page: 1, page_size: 50 };
-const SET = { id: 3, title: "BSIT outcomes", program_id: null, program: null, created_at: "", updated_at: "", outcomes: [
+const SETS = { items: [{ id: 3, title: "BSIT outcomes", program_id: null, program: null, program_ids: [], programs: [], created_at: "", updated_at: "", outcome_count: 2, tagged_criteria_count: 1 }], total: 1, page: 1, page_size: 50 };
+const SET = { id: 3, title: "BSIT outcomes", program_id: null, program: null, program_ids: [], programs: [], created_at: "", updated_at: "", outcomes: [
   { id: 71, code: "SO1", title: "Apply computing knowledge", description: null, position: 0, tagged_criteria_count: 1 },
   { id: 72, code: "SO2", title: "Analyse a problem", description: null, position: 1, tagged_criteria_count: 0 },
 ] };

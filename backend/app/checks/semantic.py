@@ -24,14 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.checks.levels import level_scale_prompt_fragment, outcome_and_score
 from app.checks.rules.sections import find_section_node, identify_target_section
 from app.checks.schemas import GradeVerdict
+from app.checks.section_roles import load_section_roles
 from app.checks.signals import compute_shadow_signals, shadow_signals_as_detail
 from app.checks.source_quality import source_limitation_detail
 from app.checks.support import (
-    adverse_rating,
-    apply_support,
-    check_support_available,
+    apply_policy_support,
     context_limitation,
-    locatable_subclaim,
+    grading_policy_wording,
+    support_for_policy,
 )
 from app.config import Settings, get_settings
 from app.errors import ApiDownError, VeridicalError
@@ -75,6 +75,11 @@ class SemanticBatch:
     source_scopes: tuple[tuple[TextBlock, ...], ...] | None = None
     source_context: str | None = None
     source_coverage: dict | None = None
+    # Where each chapter starts (page or paragraph number, as the anchors
+    # use), so the chapters a grade's quotes come from can be counted.
+    chapter_starts: tuple[int, ...] = ()
+    # The starts among them that are front or back matter, not a chapter.
+    non_body_chapter_starts: frozenset[int] = frozenset()
 
     @property
     def context_text(self) -> str:
@@ -122,11 +127,10 @@ def _repair_note(
     quotes: list[str] | None,
     batch: SemanticBatch,
     anchor_kind: str,
-    claimed: set[str] | frozenset[str] = frozenset(),
 ) -> str:
     """Why each rejected quotation was refused, for the one retry that
-    repairs a criterion's evidence: it could not be located, or it is
-    already another criterion's evidence. Empty when neither explains it."""
+    repairs a criterion's evidence: it could not be located, or it appears in
+    more than one place. Empty when neither explains it."""
     scopes = batch.source_scopes if batch.source_scopes is not None else (tuple(batch.blocks),)
     layouts = [_normalized_layout(list(scope)) for scope in scopes]
     problems = []
@@ -139,12 +143,7 @@ def _repair_note(
                 places.add(_anchor_at_position(position, spans, anchor_kind))
                 position = text.find(key, position + 1)
         shown = json.dumps(_WHITESPACE.sub(" ", quote).strip()[:160], ensure_ascii=False)
-        if key in claimed:
-            problems.append(
-                f"- {shown} is already the evidence for another criterion; quote a passage "
-                "that shows this criterion."
-            )
-        elif len(places) > 1:
+        if len(places) > 1:
             problems.append(f"- {shown} appears in {len(places)} places.")
         elif not places:
             problems.append(f"- {shown} is not one continuous passage of the source.")
@@ -188,6 +187,37 @@ def _page_scope_context(scopes: tuple[tuple[TextBlock, ...], ...], coverage: dic
             ],
         },
         ensure_ascii=False,
+    )
+
+
+def _chapter_starts(
+    extraction: ExtractionResult, settings: Settings
+) -> tuple[tuple[int, ...], frozenset[int]]:
+    """Start positions of the top-level sections in the anchors' own unit,
+    and which of them are front or back matter (abstract, contents,
+    acknowledgments, references, appendices) rather than chapters."""
+    key = "page" if extraction.anchor_kind == "page" else "paragraph"
+    roles = load_section_roles(settings.section_roles_file)
+    not_body = set(grading_policy_wording()["non_body_roles"])
+    starts: set[int] = set()
+    non_body: set[int] = set()
+    for node in extraction.section_tree.nodes:
+        position = getattr(node, key)
+        if node.level != 1 or position is None:
+            continue
+        starts.add(position)
+        if roles.role_of(node.title) in not_body:
+            non_body.add(position)
+    # Two headings on one position (a chapter label over its title) are one
+    # chapter, and it is a chapter unless every heading there is not.
+    return tuple(sorted(starts)), frozenset(
+        position
+        for position in non_body
+        if all(
+            roles.role_of(n.title) in not_body
+            for n in extraction.section_tree.nodes
+            if n.level == 1 and getattr(n, key) == position
+        )
     )
 
 
@@ -243,6 +273,7 @@ def build_semantic_batches(
         scopes = _split_at_pages(scopes, unread)
         coverage = {**coverage, "unread_pages": unread}
         context = _page_scope_context(scopes, coverage)
+    starts, non_body_starts = _chapter_starts(extraction, settings)
     batch = SemanticBatch(
         "whole document",
         [b for scope in scopes for b in scope],
@@ -252,6 +283,8 @@ def build_semantic_batches(
         source_scopes=scopes,
         source_context=context,
         source_coverage=coverage,
+        chapter_starts=starts,
+        non_body_chapter_starts=non_body_starts,
     )
     return [
         (batch, eligible[start : start + size]) for start in range(0, len(eligible), size)
@@ -339,25 +372,18 @@ def _anchor_at_position(
     return None
 
 
-def _drop_claimed_quotes(
-    quotes: list[str], anchors: list[str], claimed: set[str]
-) -> tuple[list[str], list[str]]:
-    """BUG-176/BUG-155: `_verify_quotes` only checks PROVENANCE (does this
-    text exist in the manuscript) — at whole-document batch scope, that
-    degenerates to "this text exists somewhere", so an arbitrary sentence
-    verifies identically as evidence for every criterion in the batch. The
-    minimum-viable half of the fix (both tickets' own "at minimum" ask):
-    a quote's mere existence never establishes it is ABOUT the criterion
-    it's attached to, but the one thing structurally provable without a
-    relevance model is that the SAME quote cannot honestly be the
-    strongest evidence for two different criteria at once. Drops any
-    quote (and its paired anchor) already claimed by an earlier criterion
-    in this same batch, preserving the 1:1 quote<->anchor pairing
-    `_verify_quotes` already returns."""
+def _unique_quotes(quotes: list[str], anchors: list[str]) -> tuple[list[str], list[str]]:
+    """A quote listed twice for one criterion counts once, keeping the 1:1
+    quote-to-anchor pairing `_verify_quotes` returns. The same quote may
+    still serve two different criteria; the evidence review checks each
+    pairing on its own."""
+    seen: set[str] = set()
     kept_quotes: list[str] = []
     kept_anchors: list[str] = []
     for quote, anchor in zip(quotes, anchors, strict=True):
-        if _normalize(quote) not in claimed:
+        key = _normalize(quote)
+        if key not in seen:
+            seen.add(key)
             kept_quotes.append(quote)
             kept_anchors.append(anchor)
     return kept_quotes, kept_anchors
@@ -666,7 +692,6 @@ async def _grade_single_criterion(
     annotator_stance: str = "",
     recovery_phase: str = "single_criterion",
     rejected_quotes: list[str] | None = None,
-    claimed_quotes: set[str] | None = None,
 ) -> tuple[GradeVerdict, list[str] | None] | None:
     """One-criterion retry, same context — used both when the batch
     response omitted a criterion and when its quotes failed containment,
@@ -687,7 +712,7 @@ async def _grade_single_criterion(
         [criterion],
         prompt_version=prompt_version,
         annotator_stance=annotator_stance,
-        repair_note=_repair_note(rejected_quotes, batch, anchor_kind, claimed_quotes or set()),
+        repair_note=_repair_note(rejected_quotes, batch, anchor_kind),
     )
     try:
         parsed = await _call_grade(
@@ -735,56 +760,12 @@ class GradedVerdict:
     # "evidence_not_located" or "evidence_already_used" (bookkeeping, not a
     # mismatch with the source).
     escalation_code: str | None = None
+    # The pass answered "uncertain" (a reading, not a failure to find
+    # evidence), which the suggest_supported policy leaves for the panel.
+    unsure: bool = False
 
 
 EVIDENCE_NOT_LOCATED = "Could not verify the quoted evidence after a retry."
-EVIDENCE_ALREADY_USED = (
-    "Every quoted piece of evidence for this criterion was already used "
-    "for a different criterion in this batch."
-)
-
-
-def _downgrade_if_claimed(verdict: GradedVerdict, claimed: set[str]) -> GradedVerdict:
-    """BUG-176/BUG-155 (backend review finding, live-reproduced): applies
-    the same anti-reuse guard `grade_batch_verdicts` already applies
-    WITHIN one grading pass, but at the self-consistency VOTE level —
-    `app.checks.consistency.vote_batch` calls `grade_batch_verdicts`
-    TWICE independently (pass_1, pass_2) plus a per-criterion tie-break,
-    each with no visibility into what a SIBLING criterion's WINNING
-    evidence already used. Two internally-clean passes can still each
-    borrow the same quote for two DIFFERENT criteria if pass_1's winner
-    is criterion A and pass_2's winner (via tie-break) is criterion B —
-    the exact BUG-176 disease, reachable one layer higher than the
-    within-pass fix alone reaches. `claimed` is threaded in from
-    `vote_batch`, spanning the whole batch across every pass and any
-    tie-break, not just one grading call. A verdict whose quotes are
-    ENTIRELY already claimed is downgraded to no-verdict (never promote
-    unverified/borrowed evidence to a decided pass/fail, charter rule 1);
-    a verdict with SOME surviving quotes keeps its verdict with only the
-    unclaimed ones."""
-    if verdict.verdict is None or not verdict.quotes or not verdict.anchors:
-        return verdict
-    kept_quotes, kept_anchors = _drop_claimed_quotes(verdict.quotes, verdict.anchors, claimed)
-    if kept_quotes:
-        if len(kept_quotes) == len(verdict.quotes):
-            return verdict
-        return GradedVerdict(
-            verdict.criterion_id,
-            verdict.verdict,
-            verdict.reasoning,
-            kept_quotes,
-            kept_anchors,
-            None,
-        )
-    return GradedVerdict(
-        verdict.criterion_id,
-        None,
-        verdict.reasoning,
-        verdict.quotes,
-        None,
-        EVIDENCE_ALREADY_USED,
-        escalation_code="evidence_already_used",
-    )
 
 
 async def grade_batch_verdicts(
@@ -847,10 +828,6 @@ async def grade_batch_verdicts(
 
     by_index = {v.index: v for v in parsed.verdicts}
     out: dict[int, GradedVerdict] = {}
-    # BUG-176/BUG-155: quotes already attached to an earlier criterion in
-    # THIS batch are never valid evidence for a later one -- tracked
-    # across the whole loop, not reset per-criterion.
-    claimed_quotes: set[str] = set()
     recovered_criteria = 0
     recovery_unavailable = False
     for i, criterion in enumerate(batch_criteria):
@@ -863,6 +840,7 @@ async def grade_batch_verdicts(
                 verdict.evidence_quotes,
                 None,
                 verdict.reasoning,
+                unsure=True,
             )
             continue
         quotes = verdict.evidence_quotes if verdict else None
@@ -875,9 +853,7 @@ async def grade_batch_verdicts(
         if resolved is not None:
             quotes, anchors = resolved
         if anchors is not None:
-            quotes, anchors = _drop_claimed_quotes(quotes, anchors, claimed_quotes)
-            if not quotes:
-                anchors = None  # every quote was borrowed -- same as hallucinated
+            quotes, anchors = _unique_quotes(quotes, anchors)
         if verdict is None or anchors is None:
             if recovered_criteria >= settings.semantic_item_recovery_max_criteria:
                 out[criterion.id] = GradedVerdict(
@@ -906,7 +882,6 @@ async def grade_batch_verdicts(
                     annotator_stance=annotator_stance,
                     recovery_phase="criterion_repair",
                     rejected_quotes=verdict.evidence_quotes if verdict else None,
-                    claimed_quotes=claimed_quotes,
                 )
             except ApiDownError:
                 recovery_unavailable = True
@@ -965,19 +940,16 @@ async def grade_batch_verdicts(
                     retry_verdict.evidence_quotes,
                     None,
                     retry_verdict.reasoning,
+                    unsure=True,
                 )
                 continue
-            already_used = False
             if retry_anchors is not None:
-                retry_quotes, retry_anchors = _drop_claimed_quotes(
-                    retry_verdict.evidence_quotes, retry_anchors, claimed_quotes
+                retry_quotes, retry_anchors = _unique_quotes(
+                    retry_verdict.evidence_quotes, retry_anchors
                 )
-                if not retry_quotes:
-                    retry_anchors, already_used = None, True
             if retry_anchors is None:
                 # The retry reached a verdict but its quotes ALSO failed
-                # containment (or were themselves already claimed by a
-                # sibling criterion) — never promote unverified quotes to
+                # containment — never promote unverified quotes to
                 # a decided pass/fail (charter rule 1), but the raw
                 # quotes/reasoning are real model output, worth carrying
                 # to the panel as "could not verify" rather than dropping
@@ -988,14 +960,11 @@ async def grade_batch_verdicts(
                     retry_verdict.reasoning,
                     retry_verdict.evidence_quotes,
                     None,
-                    EVIDENCE_ALREADY_USED if already_used else EVIDENCE_NOT_LOCATED,
-                    escalation_code="evidence_already_used"
-                    if already_used
-                    else "evidence_not_located",
+                    EVIDENCE_NOT_LOCATED,
+                    escalation_code="evidence_not_located",
                 )
                 continue
             verdict, quotes, anchors = retry_verdict, retry_quotes, retry_anchors
-        claimed_quotes.update(_normalize(q) for q in quotes)
         out[criterion.id] = GradedVerdict(
             criterion.id, verdict.verdict, verdict.reasoning, quotes, anchors, None
         )
@@ -1097,7 +1066,7 @@ async def _grade_batch(
                     },
                 )
             )
-    support = await check_support_available(
+    support, no_suggestion = await support_for_policy(
         batch, candidates, llm, check_run_id=check_run_id, settings=settings
     )
     results: list[CheckResult] = []
@@ -1167,15 +1136,14 @@ async def _grade_batch(
         }
         if level is not None:
             detail["level"] = level.as_detail()
-        outcome, detail = apply_support(
+        outcome, detail = apply_policy_support(
             outcome,
             detail,
             support[criterion.id],
-            decide=get_settings().grading_decision_policy == "decide",
-            adverse=adverse_rating(criterion, outcome, detail),
-            strict=locatable_subclaim(
-                criterion, detail, getattr(batch, "scope_patterns_file", None)
-            ),
+            settings=settings,
+            criterion=criterion,
+            batch=batch,
+            no_suggestion_reason=no_suggestion.get(criterion.id),
         )
         results.append(await _persist(session, check_run_id, criterion, outcome, detail))
     return results

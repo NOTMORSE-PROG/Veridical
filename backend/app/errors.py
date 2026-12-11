@@ -122,6 +122,12 @@ class InvalidPassMarkError(VeridicalError):
     code = "invalid_pass_mark"
 
 
+class InvalidProgramSelectionError(VeridicalError):
+    """More programs chosen for one format or set than a single item may carry."""
+
+    code = "invalid_program_selection"
+
+
 class RubricChangedError(ConflictError):
     """The format changed since the client loaded it (another tab saved)."""
 
@@ -441,6 +447,7 @@ HTTP_STATUS: dict[str, int] = {
     "rubric_changed": 409,
     "invalid_rubric_selection": 422,
     "invalid_pass_mark": 422,
+    "invalid_program_selection": 422,
     "unresolved_rubric_issues": 409,
     "acknowledgement_note_required": 422,
     "acknowledgement_reason_mismatch": 422,

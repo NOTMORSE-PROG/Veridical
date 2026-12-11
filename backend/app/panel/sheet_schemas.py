@@ -476,6 +476,20 @@ class FindingArithmeticOut(BaseModel):
     values: list[dict[str, str | float | int]] = Field(default_factory=list)
 
 
+class PanelistFindingNoteOut(BaseModel):
+    """One panelist's note on a finding. Every note stays; a later one never
+    replaces an earlier one. Shared with the whole panel and the instructor."""
+
+    author_name: str
+    # What the author was doing: "annotated" for a plain note, otherwise the
+    # confirm, dismiss, restore or correction the words came with.
+    action: str = "annotated"
+    # True when the reader wrote it; None when the author or reader is unknown.
+    is_you: bool | None = None
+    at: datetime
+    text: str
+
+
 class PanelistFlagOut(BaseModel):
     id: int
     # The finding's number in the check: the same one the instructor sees.
@@ -522,6 +536,9 @@ class PanelistFlagOut(BaseModel):
     state_note: str | None = None
     annotation: str | None = None
     annotation_by_name: str | None = None
+    # Every panelist's note on the finding, oldest first, each with its
+    # author. `annotation` above stays as the latest one for older readers.
+    notes: list[PanelistFindingNoteOut] = Field(default_factory=list)
     # Withheld (null) until this panelist's sheet is submitted.
     affects_readiness: bool | None = None
     readiness_exclusion_reason: str | None = None

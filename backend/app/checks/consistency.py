@@ -33,9 +33,7 @@ from app.checks.semantic import (
     PROMPT_VERSION,
     GradedVerdict,
     SemanticBatch,
-    _downgrade_if_claimed,
     _grade_single_criterion,
-    _normalize,
     _persist,
     build_semantic_batches,
     grade_batch_verdicts,
@@ -43,11 +41,12 @@ from app.checks.semantic import (
 from app.checks.signals import compute_shadow_signals, shadow_signals_as_detail
 from app.checks.source_quality import source_limitation_detail, unread_page_scope
 from app.checks.support import (
-    adverse_rating,
-    apply_support,
-    check_support_available,
+    apply_policy_support,
     context_limitation,
-    locatable_subclaim,
+    decides,
+    grading_policy_wording,
+    support_for_policy,
+    withholds_unsure,
 )
 from app.config import Settings, get_settings
 from app.errors import ApiDownError
@@ -105,6 +104,9 @@ class VoteResult:
     decision_basis: str | None = None
     # Stable codes for `escalation_reason` (see `GradedVerdict.escalation_code`).
     escalation_codes: tuple[str, ...] = ()
+    # What the passes said when the vote left no grade because a reading was
+    # unsure.
+    proposed_reasoning: str | None = None
 
 
 def _scale_position(criterion: Any, verdict: str) -> float | None:
@@ -186,19 +188,13 @@ async def _vote_for_criterion(
     *,
     prompt_version: str = PROMPT_VERSION,
     skip_tie_break: bool = False,
-    claimed_quotes: set[str] | None = None,
+    settings: Settings | None = None,
 ) -> VoteResult:
-    # BUG-176/BUG-155: pass_1 and pass_2 are each internally clean (no
-    # quote reused WITHIN one pass, `grade_batch_verdicts`'s own guard),
-    # but nothing before this compared ACROSS the two independent passes
-    # -- pass_1's evidence for criterion A and pass_2's evidence for
-    # criterion B could still be the identical borrowed quote. `claimed`
-    # spans the whole batch across every pass and any tie-break (threaded
-    # in from `vote_batch`), not just one grading call.
-    claimed = claimed_quotes if claimed_quotes is not None else set()
-    g1 = _downgrade_if_claimed(g1, claimed)
-    g2 = _downgrade_if_claimed(g2, claimed)
-    decide = get_settings().grading_decision_policy == "decide"
+    settings = settings or get_settings()
+    decide = decides(settings)
+    unavailable = g1.failure_outcome is not None or g2.failure_outcome is not None
+    if withholds_unsure(settings) and (g1.unsure or g2.unsure) and not unavailable:
+        return _unsure_vote([g1.verdict, g2.verdict], [g1, g2])
     if g1.verdict is None or g2.verdict is None:
         # dict.fromkeys, not a plain list: the two grading passes fail with
         # the SAME reason far more often than not (same manuscript, same
@@ -271,6 +267,14 @@ async def _vote_for_criterion(
             ResultOutcome.api_down,
             "tie_break",
         )
+    if (
+        withholds_unsure(settings)
+        and tie is not None
+        and tie[0].verdict.strip().lower() == "uncertain"
+    ):
+        return _unsure_vote(
+            [g1.verdict, g2.verdict, None], [g1, g2], tie_reasoning=tie[0].reasoning
+        )
     if tie is None or tie[1] is None:
         decided = (
             _decided_vote(criterion, [g1, g2], [g1.verdict, g2.verdict, None]) if decide else None
@@ -302,36 +306,14 @@ async def _vote_for_criterion(
             unverified or None,
             escalation_codes=("evidence_not_located",),
         )
-    g3 = _downgrade_if_claimed(
-        GradedVerdict(
-            criterion.id,
-            tie_verdict.verdict,
-            tie_verdict.reasoning,
-            tie_verdict.evidence_quotes,
-            tie_anchors,
-            None,
-        ),
-        claimed,
+    g3 = GradedVerdict(
+        criterion.id,
+        tie_verdict.verdict,
+        tie_verdict.reasoning,
+        tie_verdict.evidence_quotes,
+        tie_anchors,
+        None,
     )
-    if g3.verdict is None and decide:
-        decided = _decided_vote(criterion, [g1, g2], [g1.verdict, g2.verdict, None])
-        if decided is not None:
-            return decided
-    if g3.verdict is None:
-        # The tie-break reached a real verdict, but every quote it offered
-        # was already claimed by an earlier criterion in this batch --
-        # same treatment as the tie_anchors-is-None branch above (never
-        # promote borrowed evidence to a decided majority), not a crash
-        # waiting to happen in `_tally` below (which assumes every vote is
-        # a real string).
-        return VoteResult(
-            None,
-            0.0,
-            [g1.verdict, g2.verdict, None],
-            None,
-            g3.escalation_reason,
-            _collect_unverified_quotes(g1, g2) or list(tie_verdict.evidence_quotes or []),
-        )
     votes = [g1.verdict, g2.verdict, g3.verdict]
     majority, agreement = _tally(votes)
     if majority is None and decide:
@@ -340,6 +322,28 @@ async def _vote_for_criterion(
             return decided
     winner = next((g for g in (g1, g2, g3) if g.verdict == majority), None)
     return VoteResult(majority, agreement, votes, winner, None)
+
+
+def _unsure_vote(
+    votes: list[str | None], passes: list[GradedVerdict], tie_reasoning: str | None = None
+) -> VoteResult:
+    """A reading was unsure: no grade is taken from the other readings. What
+    the passes said stays with the row so the panel can read it."""
+    said = [g.reasoning for g in passes if g.unsure] + [tie_reasoning]
+    said += [g.reasoning for g in passes if not g.unsure]
+    reasoning = " ".join(dict.fromkeys(text for text in said if text))
+    return VoteResult(
+        None,
+        0.0,
+        votes,
+        None,
+        grading_policy_wording()["reading_unsure"],
+        _collect_unverified_quotes(*passes),
+        escalation_codes=tuple(
+            dict.fromkeys(g.escalation_code for g in passes if g.escalation_code)
+        ),
+        proposed_reasoning=reasoning or None,
+    )
 
 
 def _vote_detail(
@@ -370,6 +374,8 @@ def _vote_detail(
         detail["reason"] = (
             vote.escalation_reason or "The self-consistency vote reached no majority."
         )
+        if vote.proposed_reasoning:
+            detail["proposed_reasoning"] = vote.proposed_reasoning
         if vote.unverified_quotes:
             detail["unverified_evidence"] = vote.unverified_quotes
     return detail
@@ -413,19 +419,12 @@ async def vote_batch(
     LLM-call audit rows and cache keys, never a persisted foreign key
     here).
 
-    BUG-176/BUG-155's `claimed_quotes` (below) is a fresh, empty set on
-    every call and never needs to survive a restart: this function
-    returns nothing to the caller until every criterion in the batch is
-    voted, and `_vote_batch` doesn't persist a single row until THIS
-    whole call returns -- a `QuotaExhaustedError` anywhere inside (the
-    batch call, a retry, a tie-break) propagates out before any of this
-    batch's criteria are written, so a resumed run always re-grades the
-    ENTIRE topical cohort fresh (backend review, traced live: the
-    resumability test's own fixture puts its two semantic criteria in
-    DIFFERENT batches precisely so a quota cut lands on a batch boundary,
-    never mid-batch). If a future change ever persists criteria
-    incrementally WITHIN one batch, this invariant would need
-    re-examining before claimed_quotes could safely stay ephemeral."""
+    Nothing is persisted until this whole call returns: a
+    `QuotaExhaustedError` anywhere inside (the batch call, a retry, a
+    tie-break) propagates out before any of this batch's criteria are
+    written, so a resumed run always re-grades the entire topical cohort
+    fresh. A quote may serve more than one criterion; the evidence review
+    checks each pairing."""
     # API availability failures return attributed, unassessed records; quota
     # still propagates before this cohort is persisted, as documented above.
     # Each pass reads the SAME text under a genuinely different stance
@@ -485,14 +484,6 @@ async def vote_batch(
     injection_signal = detect_injection_signal(batch.context_text)
 
     voted: list[VotedCriterion] = []
-    # BUG-176/BUG-155: spans every criterion in this batch AND every pass/
-    # tie-break that graded them -- pass_1 and pass_2 are each internally
-    # clean on their own (grade_batch_verdicts' own within-pass guard),
-    # but nothing before this compared the WINNING evidence across
-    # criteria once voting mixes passes together (backend review finding,
-    # live-reproduced: pass_1's winner for criterion A and pass_2's winner
-    # for criterion B could still be the identical borrowed quote).
-    claimed_quotes: set[str] = set()
     for criterion in batch_criteria:
         vote = await _vote_for_criterion(
             criterion,
@@ -504,10 +495,8 @@ async def vote_batch(
             pass_2[criterion.id],
             prompt_version=prompt_version,
             skip_tie_break=injection_signal.suspected,
-            claimed_quotes=claimed_quotes,
+            settings=settings,
         )
-        if vote.winner is not None and vote.winner.quotes:
-            claimed_quotes.update(_normalize(q) for q in vote.winner.quotes)
         outcome, score = gate_vote(
             vote.majority_verdict, vote.agreement, settings, criterion=criterion
         )
@@ -599,23 +588,21 @@ async def vote_batch(
         and v.detail.get("verdict")
         and not v.detail.get("injection_suspected")
     ]
-    support = await check_support_available(
+    support, no_suggestion = await support_for_policy(
         batch, candidates, llm, check_run_id=check_run_id, settings=settings
     )
-    decide = settings.grading_decision_policy == "decide"
     return [
         VotedCriterion(
             v.criterion,
             v.vote,
-            *apply_support(
+            *apply_policy_support(
                 v.outcome,
                 v.detail,
                 support[v.criterion.id],
-                decide=decide,
-                adverse=adverse_rating(v.criterion, v.outcome, v.detail),
-                strict=locatable_subclaim(
-                    v.criterion, v.detail, getattr(batch, "scope_patterns_file", None)
-                ),
+                settings=settings,
+                criterion=v.criterion,
+                batch=batch,
+                no_suggestion_reason=no_suggestion.get(v.criterion.id),
             ),
         )
         if v.criterion.id in support

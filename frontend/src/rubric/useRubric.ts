@@ -189,14 +189,13 @@ export function useDeleteRubric() {
   });
 }
 
-// V-064 (AC1, screen 4m): sets (or clears, program_id: null) the WHOLE
-// family's program in one write -- every version, not just the one
-// currently shown.
+// Screen 4m: sets the programs of the WHOLE family in one write (an empty
+// list means every program) -- every version, not just the one currently shown.
 export function useSetRubricFamilyProgram() {
   const invalidate = useInvalidateVersionLists();
   return useMutation({
-    mutationFn: ({ familyId, programId }: { familyId: string; programId: number | null }) =>
-      api.put<RubricListItem[]>(`/rubric-families/${familyId}/program`, { program_id: programId }),
+    mutationFn: ({ familyId, programIds }: { familyId: string; programIds: readonly number[] }) =>
+      api.put<RubricListItem[]>(`/rubric-families/${familyId}/program`, { program_ids: programIds }),
     onSuccess: invalidate,
   });
 }

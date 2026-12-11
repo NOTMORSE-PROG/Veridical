@@ -396,6 +396,78 @@ def test_panelists_can_confirm_annotate_and_resolve_in_bulk(world):
     ]
 
 
+def test_a_panelists_manuscript_view_carries_a_region_for_each_finding(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1"])
+    flag = _flag_id(url, ids)
+    viewer = client.get(f"/panel/check-runs/{ids['run1']}/document", headers=_as(ids["p1"]))
+    assert viewer.status_code == 200, viewer.text
+    assert flag in [region["flag_id"] for region in viewer.json()["regions"]]
+
+
+def test_every_panelists_note_stays_on_the_finding(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    flag = _flag_id(url, ids)
+    first = _finding(client, ids, "p1", flag, "annotate", {"annotation": "Check the table."})
+    assert first.status_code == 200, first.text
+    second = _finding(client, ids, "p2", flag, "annotate", {"annotation": "Agree, page 3."})
+    assert second.status_code == 200, second.text
+    notes = second.json()["flags"][0]["notes"]
+    assert [(n["author_name"], n["text"], n["is_you"]) for n in notes] == [
+        ("Dr. One", "Check the table.", False),
+        ("Dr. Two", "Agree, page 3.", True),
+    ]
+    # The latest note keeps its old single-field home for older readers.
+    assert second.json()["flags"][0]["annotation"] == "Agree, page 3."
+    again = _finding(client, ids, "p1", flag, "annotate", {"annotation": "A second thought."})
+    assert [n["text"] for n in again.json()["flags"][0]["notes"]] == [
+        "Check the table.",
+        "Agree, page 3.",
+        "A second thought.",
+    ]
+    # The instructor reads the same notes on the finding, with authors.
+    detail = client.get(f"/flags/{flag}", headers=_as(ids["a"])).json()
+    assert [(n["author_name"], n["text"]) for n in detail["notes"]] == [
+        ("Dr. One", "Check the table."),
+        ("Dr. Two", "Agree, page 3."),
+        ("Dr. One", "A second thought."),
+    ]
+
+
+def test_the_words_given_with_an_action_stay_in_the_notes_too(world):
+    client, ids, url = world
+    _assign(client, ids, "g1", ["p1", "p2"])
+    flag = _flag_id(url, ids)
+    revision = _revision(client, ids, "p1")
+    first = _finding(
+        client,
+        ids,
+        "p1",
+        flag,
+        "confirm-finding",
+        {"note": "Looks wrong to me.", "expected_revision": revision},
+    )
+    assert first.status_code == 200, first.text
+    second = _finding(
+        client,
+        ids,
+        "p2",
+        flag,
+        "override",
+        {
+            "reason": "A one-tailed test was used.",
+            "expected_revision": _revision(client, ids, "p2"),
+        },
+    )
+    assert second.status_code == 200, second.text
+    notes = second.json()["flags"][0]["notes"]
+    assert [(n["author_name"], n["action"], n["text"]) for n in notes] == [
+        ("Dr. One", "confirmed", "Looks wrong to me."),
+        ("Dr. Two", "dismissed", "A one-tailed test was used."),
+    ]
+
+
 def test_an_instructors_earlier_words_are_not_shown_to_panelists(world):
     client, ids, url = world
     _assign(client, ids, "g1", ["p1"])

@@ -33,6 +33,7 @@ export type SignalIconName =
   | "more"
   | "location"
   | "pencil"
+  | "lock"
   | "comment";
 
 const PATHS: Record<SignalIconName, ReactNode> = {
@@ -67,6 +68,7 @@ const PATHS: Record<SignalIconName, ReactNode> = {
   location: <><path d="M12 21s6.5-5.6 6.5-10.75a6.5 6.5 0 0 0-13 0C5.5 15.4 12 21 12 21Z" /><circle cx="12" cy="10.25" r="2.25" /></>,
   pencil: <><path d="m4.5 19.5 1-4 10-10 3 3-10 10z" /><path d="m13.5 7.5 3 3" /></>,
   comment: <path d="M5 5.5h14v10H11l-4 3.5v-3.5H5z" />,
+  lock: <><rect x="5.5" y="10.5" width="13" height="9" rx="1.5" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /></>,
 };
 
 export function SignalIcon({ name, size = 20 }: { name: SignalIconName; size?: 14 | 16 | 20 | 24 }) {

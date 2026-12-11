@@ -20,6 +20,8 @@ const V2: RubricListItem = {
   criteria_count: 5,
   report_count: 0,
   program: null,
+  program_ids: [],
+  programs: [],
 };
 
 const V1: RubricListItem = {
@@ -32,6 +34,8 @@ const V1: RubricListItem = {
   criteria_count: 4,
   report_count: 3,
   program: null,
+  program_ids: [],
+  programs: [],
 };
 
 function rubricDetail(item: RubricListItem, extra: Record<string, unknown> = {}) {
@@ -387,7 +391,7 @@ describe("ManageRubricPage", () => {
     expect(screen.getAllByText("Reports pinned").length).toBe(1);
   });
 
-  it("V-064 AC1: shows 'Not set' when the family has no program, and offers real seeded programs to pick from", async () => {
+  it("offers every program as a choice, with Every program checked when the family has none", async () => {
     vi.stubGlobal(
       "fetch",
       stubFetchByPath({
@@ -400,19 +404,19 @@ describe("ManageRubricPage", () => {
       }),
     );
     renderWithProviders(<ManageRubricPage />);
-    const select = await screen.findByLabelText("Program");
-    expect(select).toHaveValue("");
-    expect(screen.getByRole("option", { name: "CS" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "IT" })).toBeInTheDocument();
+    const group = await screen.findByRole("group", { name: "Programs" });
+    expect(within(group).getByRole("checkbox", { name: "Every program" })).toBeChecked();
+    expect(within(group).getByRole("checkbox", { name: "CS" })).not.toBeChecked();
+    expect(within(group).getByRole("checkbox", { name: "IT" })).not.toBeChecked();
   });
 
-  it("V-064 AC1: shows the family's already-set program as actually selected, not blank", async () => {
-    const csFamily: RubricListItem = { ...V1, program: "CS" };
+  it("shows the programs already set as checked, and not Every program", async () => {
+    const both: RubricListItem = { ...V1, program: "CS", program_ids: [1, 2], programs: ["CS", "IT"] };
     vi.stubGlobal(
       "fetch",
       stubFetchByPath({
-        "/rubric-families": [csFamily],
-        [`/rubric-families/${FAMILY_ID}/versions`]: [csFamily],
+        "/rubric-families": [both],
+        [`/rubric-families/${FAMILY_ID}/versions`]: [both],
         "/programs": [
           { id: 1, name: "CS" },
           { id: 2, name: "IT" },
@@ -420,40 +424,75 @@ describe("ManageRubricPage", () => {
       }),
     );
     renderWithProviders(<ManageRubricPage />);
-    const select = await screen.findByLabelText("Program");
-    await waitFor(() => expect(select).toHaveValue("1"));
+    const group = await screen.findByRole("group", { name: "Programs" });
+    expect(within(group).getByRole("checkbox", { name: "CS" })).toBeChecked();
+    expect(within(group).getByRole("checkbox", { name: "IT" })).toBeChecked();
+    expect(within(group).getByRole("checkbox", { name: "Every program" })).not.toBeChecked();
   });
 
-  it("V-064 AC1: changing the program PUTs the family's new program_id", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  function programFetch(family: RubricListItem) {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(typeof input === "string" ? input : input.toString(), "http://localhost").pathname;
-      if (path === "/rubric-families") return new Response(JSON.stringify([V1]), { status: 200 });
+      if (path === "/rubric-families") return new Response(JSON.stringify([family]), { status: 200 });
       if (path === `/rubric-families/${FAMILY_ID}/versions`) {
-        return new Response(JSON.stringify([V1]), { status: 200 });
+        return new Response(JSON.stringify([family]), { status: 200 });
       }
       if (path === "/programs") {
         return new Response(JSON.stringify([{ id: 1, name: "CS" }, { id: 2, name: "IT" }]), { status: 200 });
       }
       if (path === `/rubric-families/${FAMILY_ID}/program` && init?.method === "PUT") {
-        return new Response(JSON.stringify([{ ...V1, program: "IT" }]), { status: 200 });
+        return new Response(JSON.stringify([family]), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+  }
+
+  function putBody(fetchMock: ReturnType<typeof programFetch>) {
+    const call = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT") as
+      | [string, RequestInit]
+      | undefined;
+    return JSON.parse((call?.[1]?.body as string) ?? "{}");
+  }
+
+  it("choosing programs PUTs every chosen program id for the whole family", async () => {
+    const fetchMock = programFetch(V1);
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithProviders(<ManageRubricPage />);
+    const group = await screen.findByRole("group", { name: "Programs" });
+    fireEvent.click(within(group).getByRole("checkbox", { name: "CS" }));
+    await waitFor(() => expect(putBody(fetchMock)).toEqual({ program_ids: [1] }));
+  });
+
+  it("choosing Every program PUTs an empty list", async () => {
+    const both: RubricListItem = { ...V1, program: "CS", program_ids: [1, 2], programs: ["CS", "IT"] };
+    const fetchMock = programFetch(both);
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithProviders(<ManageRubricPage />);
+    const group = await screen.findByRole("group", { name: "Programs" });
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Every program" }));
+    await waitFor(() => expect(putBody(fetchMock)).toEqual({ program_ids: [] }));
+  });
+
+  it("shows the server's refusal when a program choice conflicts with outcome tags", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(typeof input === "string" ? input : input.toString(), "http://localhost").pathname;
+      if (path === "/rubric-families" || path === `/rubric-families/${FAMILY_ID}/versions`) {
+        return new Response(JSON.stringify([V1]), { status: 200 });
+      }
+      if (path === "/programs") return new Response(JSON.stringify([{ id: 1, name: "CS" }]), { status: 200 });
+      if (init?.method === "PUT") {
+        return new Response(
+          JSON.stringify({ error: { code: "outcome_program_conflict", message: "Some criteria are tagged with outcomes from a set for a different program.", details: {} } }),
+          { status: 409 },
+        );
       }
       return new Response("{}", { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<ManageRubricPage />);
-    const select = await screen.findByLabelText("Program");
-    fireEvent.change(select, { target: { value: "2" } });
-
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining(`/rubric-families/${FAMILY_ID}/program`),
-        expect.objectContaining({ method: "PUT" }),
-      ),
-    );
-    const call = fetchMock.mock.calls.find(
-      ([, init]) => init?.method === "PUT",
-    ) as [string, RequestInit] | undefined;
-    expect(JSON.parse((call?.[1]?.body as string) ?? "{}")).toEqual({ program_id: 2 });
+    const group = await screen.findByRole("group", { name: "Programs" });
+    fireEvent.click(within(group).getByRole("checkbox", { name: "CS" }));
+    expect(await screen.findByText(/different program/)).toBeInTheDocument();
   });
 
   it("V-064: renders no program control when no programs are configured on the account", async () => {

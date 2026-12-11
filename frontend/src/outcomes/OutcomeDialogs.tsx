@@ -8,6 +8,7 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Disclosure } from "../ui/Disclosure";
+import { ProgramPicker } from "../ui/ProgramPicker";
 import { SetupIcon } from "../ui/SetupVisuals";
 import { outcomeRowErrors, useImportOutcomeSet } from "./useOutcomes";
 
@@ -135,11 +136,11 @@ export function SetDialog({ set, programs, busy, serverError, onSave, onClose }:
   programs: readonly ProgramOut[];
   busy: boolean;
   serverError: string | null;
-  onSave: (value: { title: string; program_id: number | null }) => void;
+  onSave: (value: { title: string; program_ids: number[] }) => void;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(set?.title ?? "");
-  const [programId, setProgramId] = useState<string>(set?.program_id ? String(set.program_id) : "");
+  const [programIds, setProgramIds] = useState<number[]>(set?.program_ids ?? []);
   const [attempted, setAttempted] = useState(false);
   const base = useId();
   const titleError = !title.trim() ? "Enter a name for the set." : undefined;
@@ -147,7 +148,7 @@ export function SetDialog({ set, programs, busy, serverError, onSave, onClose }:
     event?.preventDefault();
     setAttempted(true);
     if (titleError) return;
-    onSave({ title: title.trim(), program_id: programId ? Number(programId) : null });
+    onSave({ title: title.trim(), program_ids: programIds });
   }
   return (
     <Dialog
@@ -164,13 +165,8 @@ export function SetDialog({ set, programs, busy, serverError, onSave, onClose }:
           <input id={`${base}-title`} className="signal-input" value={title} onChange={(event) => setTitle(event.target.value)}
             aria-invalid={attempted && Boolean(titleError) || undefined} aria-describedby={describedBy(`${base}-title`, false, attempted && Boolean(titleError))} />
         </Field>
-        <Field id={`${base}-program`} label="Program" help="A set tied to a program can tag only that program's rubrics, and rubrics with no program.">
-          <select id={`${base}-program`} className="signal-input" value={programId} onChange={(event) => setProgramId(event.target.value)}
-            aria-describedby={`${base}-program-help`}>
-            <option value="">No program</option>
-            {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
-          </select>
-        </Field>
+        <ProgramPicker programs={programs} value={programIds} onChange={setProgramIds} legend="Programs"
+          hint="A set can tag rubrics for any of the programs you choose, and rubrics offered for every program." />
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
     </Dialog>
@@ -233,7 +229,7 @@ export function ImportDialog({ programs, onImported, onClose }: {
   const importSet = useImportOutcomeSet();
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
-  const [programId, setProgramId] = useState("");
+  const [programIds, setProgramIds] = useState<number[]>([]);
   const [attempted, setAttempted] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const base = useId();
@@ -243,7 +239,7 @@ export function ImportDialog({ programs, onImported, onClose }: {
   function submit() {
     setAttempted(true);
     if (!file) { fileRef.current?.focus(); return; }
-    importSet.mutate({ file, title, programId: programId ? Number(programId) : null }, {
+    importSet.mutate({ file, title, programIds }, {
       onSuccess: (set) => onImported(set),
       onError: () => fileRef.current?.focus(),
     });
@@ -291,12 +287,7 @@ export function ImportDialog({ programs, onImported, onClose }: {
         <Field id={`${base}-title`} label="Name of the new set (optional)" help="Left empty, the set gets a default name you can change later.">
           <input id={`${base}-title`} className="signal-input" value={title} onChange={(event) => setTitle(event.target.value)} aria-describedby={`${base}-title-help`} />
         </Field>
-        <Field id={`${base}-program`} label="Program (optional)">
-          <select id={`${base}-program`} className="signal-input" value={programId} onChange={(event) => setProgramId(event.target.value)}>
-            <option value="">No program</option>
-            {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
-          </select>
-        </Field>
+        <ProgramPicker programs={programs} value={programIds} onChange={setProgramIds} legend="Programs (optional)" />
         <p className="signal-field-hint">The file becomes a new outcome set; an existing set is edited in its table.</p>
       </div>
     </Dialog>

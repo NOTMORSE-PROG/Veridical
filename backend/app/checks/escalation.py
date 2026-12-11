@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.checks.levels import is_levelled, match_level_by_ordinal, outcome_and_score
+from app.checks.support import NOT_REVIEWED, decides, grading_policy_wording
 from app.config import Settings, get_settings
 from app.errors import ConflictError, NotFoundError
 from app.models.audit import AuditLog
@@ -118,10 +119,7 @@ def gate_vote(
     settings = settings or get_settings()
     if majority_verdict is None:
         return ResultOutcome.escalated, None
-    if (
-        settings.grading_decision_policy != "decide"
-        and agreement < settings.escalation_agreement_threshold
-    ):
+    if not decides(settings) and agreement < settings.escalation_agreement_threshold:
         return ResultOutcome.escalated, None
     outcome, score, _level = outcome_and_score(criterion, majority_verdict)
     return outcome, score
@@ -244,8 +242,11 @@ def select_resolution(
 
     if resolution == RESOLUTION_ACCEPT_MAJORITY:
         if detail.get("support_withheld"):
+            not_reviewed = (detail.get("support_check") or {}).get("status") == NOT_REVIEWED
             raise ConflictError(
-                "The evidence review did not establish this suggested grade. "
+                grading_policy_wording()["accept_not_reviewed"]
+                if not_reviewed
+                else "The evidence review did not establish this suggested grade. "
                 "The panel can score this criterion on its own sheet instead."
             )
         if majority_verdict is None:
