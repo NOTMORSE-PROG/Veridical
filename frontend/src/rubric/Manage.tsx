@@ -392,7 +392,6 @@ export function ManageRubricPage() {
         <ol>
           {orderedVersions.map((version) => (
             <li key={version.id}>
-              <span className="signal-version-history__node" aria-hidden="true" />
               <div className="signal-version-history__summary">
                 <p><strong>v{version.version}</strong><span>{version.title}</span></p>
                 <span>{formatDate(version.created_at)}</span>

@@ -450,7 +450,16 @@ export type CriterionRuleFacts =
   | { rule_id: "margins_spacing"; checked_pages_or_sections?: number | null; side?: "left" | "top" | "right" | "bottom" | null; actual_pts?: number | null }
   | { rule_id: "citation_style_sniff"; threshold_relation: "met" | "below" };
 
+/** How the submitted sheets scored one criterion: counts per level, never names. */
+export interface PanelCriterionLevels {
+  n_scored: number;
+  levels: { level_name: string; count: number }[];
+  /** Null until two sheets have scored it. */
+  agree: boolean | null;
+}
+
 export interface ResultRowCommon {
+  panel_levels?: PanelCriterionLevels | null;
   /** Whose level this is: the system's suggestion, or one recorded before panels. Never a panel score. */
   level_label?: string | null;
   criterion_id: number;
@@ -1129,6 +1138,9 @@ export interface ConfirmCitationSourceOut extends FlagOut {
  * for why: a summary row's job is "enough to decide whether to click,"
  * not "enough to skip clicking"). */
 export interface FlagSummaryOut {
+  /** The finding's one number and title, the same on every screen. */
+  ordinal?: number;
+  title?: string | null;
   citation_metadata_review_warning?: "quoted_title_projection_unverified" | null;
   affects_readiness?: boolean;
   readiness_exclusion_reason?: string | null;
@@ -1622,7 +1634,19 @@ export interface RubricLevel {
   origin?: "instructor";
 }
 
+/** The rubric's points as the report and the score sheets total them. */
+export interface RubricPointsSummary {
+  panel_max_points: number;
+  paper_max_points: number;
+  presentation_max_points: number;
+  pass_points_panel: number | null;
+  pass_points_paper: number | null;
+  /** One plain sentence saying which total is which. */
+  note: string | null;
+}
+
 export interface Rubric {
+  points_summary?: RubricPointsSummary | null;
   program?: string | null;
   kind?: RubricKind;
   /** This rubric's own pass mark; null when the configured default applies. */
@@ -2677,6 +2701,8 @@ export interface PanelistFlagOut {
   last_actor_name?: string | null;
   last_actor_role?: "panelist" | "instructor" | null;
   last_action_at?: string | null;
+  /** True when the last action on the finding was the reading panelist's own. */
+  last_actor_is_you?: boolean | null;
   state_note?: string | null;
   annotation?: string | null;
   annotation_by_name?: string | null;
@@ -2729,4 +2755,48 @@ export interface PanelistDecisionIn {
 export interface PanelistReopenIn {
   reason: string;
   expected_revision: number;
+}
+
+// Panelist desk: fields the backend adds to findings and the result rules.
+// All optional, so the desk reads them when present and falls back when not.
+export interface PanelistFlagOut {
+  /** The finding's number on the check, the same one the instructor sees. */
+  ordinal?: number | null;
+  /** The finding's title, as the instructor side names it. */
+  title?: string | null;
+  /** The check it comes from, in the instructor's words. */
+  check_family?: string | null;
+  what_to_check?: string | null;
+  location?: string | null;
+  /** The numbers it rests on: reported against recalculated, and the values used. */
+  arithmetic?: { reported?: string | null; recalculated?: string | null; values?: { label: string; value: string | number }[] } | null;
+}
+
+/** Whether recording one result needs a written note, and why. */
+export interface PanelistNoteRule {
+  note_required: boolean;
+  because?: ("panel_pass_mark" | "system_reading")[];
+  reason?: string | null;
+}
+
+/** When the chair's note is required, per result, stated before they choose. */
+export interface PanelistNoteRules {
+  min_length: number;
+  panel_state: PanelPassState;
+  panel_reading?: string | null;
+  by_decision: Partial<Record<Decision, PanelistNoteRule>>;
+}
+
+export interface PanelistReportOut {
+  decision_note_rules?: PanelistNoteRules | null;
+}
+
+export interface PanelistRestoreIn {
+  reason: string;
+  expected_revision: number;
+}
+
+export interface PanelistReportOut {
+  /** The saved detail behind each finding: reasoning, compared numbers, pairs. */
+  finding_details?: PublicFindingDetailOut[];
 }

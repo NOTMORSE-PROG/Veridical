@@ -15,7 +15,7 @@ import { panelProgress, pointsBar } from "./reportVisualData";
 
 const PANEL_SCORES_COPY = {
   title: "Panel scores",
-  intro: "The panel members' own scores per rubric, presentation criteria included, kept apart from the readiness band and from your rubric points.",
+  intro: "The panel members' own scores per rubric, presentation criteria included, kept apart from the readiness band and from the system's own points.",
   noSheet: "No score sheet submitted yet",
   noScale: "No points scale, so the panel has nothing to score",
   met: "Panel mean reaches the pass mark",

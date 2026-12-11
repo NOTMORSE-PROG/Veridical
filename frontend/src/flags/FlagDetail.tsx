@@ -153,7 +153,7 @@ function FindingReasoning({ flag }: { flag: FlagOut }) {
   const { reasoningText } = evidenceDisplayState(flag);
   return <>
     {reasoningText && (!isPValueFinding(flag.ai_verdict_summary) || flag.p_value_comparison) && <div className="signal-reasoning"><h3>{flag.citation_metadata_review_warning ? "Original recorded explanation" : "Recorded reasoning"}</h3><p>{systemFindingCopy(reasoningText, flag.ai_verdict_summary, "reasoning")}</p></div>}
-    <div className="signal-reasoning"><h3>What the instructor should verify</h3><p>{findingVerificationPrompt(flag.check_kind, flag.ai_verdict_summary, !!flag.passage_pair, !!flag.citation_metadata_comparison)}</p></div>
+    <div className="signal-reasoning"><h3>What to check</h3><p>{findingVerificationPrompt(flag.check_kind, flag.ai_verdict_summary, !!flag.passage_pair, !!flag.citation_metadata_comparison)}</p></div>
   </>;
 }
 

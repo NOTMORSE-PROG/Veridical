@@ -6,7 +6,6 @@
 // sentence returned beside it.
 import type { CriterionLevel, FlagSummaryOut, PanelSummaryOut, RatingBasis, ReportOut, ResultRowCommon, RubricLevel, RubricSection } from "../api/types";
 import { isOptionalComparisonLead } from "../domain/comparisonLeadIdentity";
-import { isUncountedRecencyNote } from "../domain/findingSummary";
 import { isLegacyUndecided } from "../domain/undecidedPairs";
 import { formatPoints, passMarkText } from "../rubric/rubricFacts";
 import { clusterFlagFindings } from "./flagClusters";
@@ -210,8 +209,8 @@ export interface SeverityCounts { high: number; med: number; low: number }
  * rubric does not count and undecided pairs are not findings.
  */
 export function openFindingSeverity(flags: readonly FlagSummaryOut[]): SeverityCounts {
-  const counted = flags.filter((flag) => !isOptionalComparisonLead(flag) && !isUncountedRecencyNote(flag) && !isLegacyUndecided(flag)
-    && !flag.overridden && !flag.finding_confirmed);
+  // Every finding is counted, dismissed or not, so this agrees with the Findings tab, the list and the panel's own view.
+  const counted = flags.filter((flag) => !isOptionalComparisonLead(flag) && !isLegacyUndecided(flag));
   const rank: Record<FlagSummaryOut["severity"], number> = { high: 3, med: 2, low: 1 };
   const counts: SeverityCounts = { high: 0, med: 0, low: 0 };
   for (const cluster of clusterFlagFindings([...counted])) {

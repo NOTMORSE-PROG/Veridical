@@ -22,7 +22,7 @@ export const SOURCE_AGE_NOTE_NAME = "Source-age note";
 
 // What the finding is called in a list, a header or a status line.
 export function findingName(finding: Pick<ReviewFinding, "number" | "isSourceAgeNote">): string {
-  return finding.isSourceAgeNote ? SOURCE_AGE_NOTE_NAME : `Finding ${finding.number}`;
+  return finding.isSourceAgeNote && !(finding.number > 0) ? SOURCE_AGE_NOTE_NAME : `Finding ${finding.number}`;
 }
 
 const SEVERITY_RANK: Record<FlagSummaryOut["severity"], number> = {
@@ -98,7 +98,8 @@ export function buildReviewFindings(flags: FlagSummaryOut[]): ReviewFinding[] {
     const isSourceAgeNote = members.every(isUncountedRecencyNote);
     return {
       key,
-      number: isOptionalComparisonLead(representative) ? index + 1 : isSourceAgeNote ? 0 : ++otherNumber,
+      // The server numbers every finding once, so every screen (and the panel's own view) uses its number.
+      number: isOptionalComparisonLead(representative) ? index + 1 : (representative.ordinal ?? 0) > 0 ? representative.ordinal! : isSourceAgeNote ? 0 : ++otherNumber,
       isSourceAgeNote,
       flags: members,
       representative,

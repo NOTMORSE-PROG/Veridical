@@ -233,3 +233,6 @@ export const PANEL_CHECK_STALE_MS = 60_000;
 export const GROUP_TITLE_MAX_CHARS = 500;
 // The group name column holds this many (backend `Group.name`, String(200)).
 export const GROUP_NAME_MAX_CHARS = 200;
+
+/** How long the paragraph a "Show in manuscript" link opened stays highlighted. */
+export const SOURCE_TARGET_HIGHLIGHT_MS = 4000;

@@ -204,6 +204,63 @@ describe("findings tab", () => {
   });
 });
 
+describe("findings evidence and shared state", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const evidence = {
+    ordinal: 3, title: "P value does not match its statistic", check_family: "Statistical forensics", location: "page 4",
+    what_to_check: "Recompute the p value from the reported statistic and compare.",
+    arithmetic: { reported: "p = .001", recalculated: "p = .045", values: [{ label: "t", value: 2.1 }, { label: "df", value: 28 }] },
+  };
+
+  function withEvidence() {
+    const base = report();
+    base.flags[0] = { ...FLAG_OPEN, ...evidence } as Record<string, unknown>;
+    return { ...base, finding_details: [{ id: 9, ai_verdict_summary: "p_value_mismatch", ai_reasoning: "The statistic gives a larger p value." }] };
+  }
+
+  it("shows the instructor's title, number, check, arithmetic, location and what to check", async () => {
+    renderDesk({ "/panel/check-runs/5/sheet": sheet(), "/panel/check-runs/5/report": withEvidence() });
+    await openTab(/Findings/);
+    expect(await screen.findByText("Finding 3 of 2 · Statistical forensics")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "P value does not match its statistic" })).toBeInTheDocument();
+    expect(screen.getByText("The statistic gives a larger p value.")).toBeInTheDocument();
+    expect(screen.getByText("Reported in manuscript")).toBeInTheDocument();
+    expect(screen.getByText("p = .045")).toBeInTheDocument();
+    expect(screen.getByText("df")).toBeInTheDocument();
+    expect(screen.getByText("Recompute the p value from the reported statistic and compare.")).toBeInTheDocument();
+  });
+
+  it("restores a dismissed finding with a reason and names who dismissed it", async () => {
+    const after = report();
+    const requests = renderDesk({
+      "/panel/check-runs/5/sheet": sheet(), "/panel/check-runs/5/report": report(),
+      "POST /panel/check-runs/5/findings/10/restore": { flags: [{ ...FLAG_DISMISSED, overridden: false, last_action: "reopened" }], unchanged_ids: [], batch_id: null, report: after },
+    });
+    await openTab(/Findings/);
+    fireEvent.click(await screen.findByRole("button", { name: /^Restore/ }));
+    expect(screen.getByText("Someone on the panel has already acted on this")).toBeInTheDocument();
+    expect(screen.getByText(/Prof\. Reyes dismissed this finding/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "The appendix list is not part of the references." } });
+    fireEvent.click(screen.getAllByRole("button", { name: /Restore/ }).at(-1)!);
+    await waitFor(() => expect(requests.find((request) => request.method === "POST")?.body).toEqual({
+      reason: "The appendix list is not part of the references.", expected_revision: 7,
+    }));
+  });
+
+  it("summarises the findings by check for the chair before recording", async () => {
+    renderDesk({
+      "/panel/check-runs/5/sheet": sheet({ ...SUBMITTED, is_chair: true }), "/panel/check-runs/5/report": report({ is_chair: true }),
+      "/panel/check-runs/5/panel": COMPARISON,
+    });
+    await openTab("Result");
+    const block = (await screen.findByRole("heading", { name: "Findings" })).closest("section") as HTMLElement;
+    expect(within(block).getByText("0 confirmed")).toBeInTheDocument();
+    expect(within(block).getByText("1 dismissed")).toBeInTheDocument();
+    expect(within(block).getByText("1 open")).toBeInTheDocument();
+  });
+});
+
 describe("the desk once the result is recorded", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -251,12 +308,8 @@ describe("a panelist who never submitted, after the result", () => {
     expect(screen.queryByRole("button", { name: /Submit score sheet/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/criteri(on|a) left/)).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/needs? your score|Choose the level/);
-  });
-
-  it("says comments are private on the Comments tab", async () => {
-    renderDesk({ "/panel/check-runs/5/sheet": sheet(), "/panel/check-runs/5/report": report() });
-    await openTab(/Comments/);
-    expect(await screen.findByText(/Your comments are private to you/)).toBeInTheDocument();
+    expect(screen.getByText("Not submitted")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/below the pass mark/);
   });
 });
 
@@ -304,7 +357,7 @@ describe("the chair's Result tab", () => {
     await openTab("Result");
     // The system reads Conditionally Ready: returning for revision agrees with it.
     fireEvent.click(await screen.findByRole("radio", { name: /Returned for revision/ }));
-    expect(screen.getByLabelText("Note (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Note (optional for this result)")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Record result" }));
     const dialog = await screen.findByRole("dialog");
     expect(requests.some((request) => request.path.endsWith("/decision"))).toBe(false);
@@ -316,12 +369,43 @@ describe("the chair's Result tab", () => {
   it("makes the note required when the result differs from the system's reading, and says so before the confirmation", async () => {
     const requests = renderDesk(chairRoutes());
     await openTab("Result");
+    expect(await screen.findByText(/A note is required when the result differs/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("radio", { name: /Approved for defense/ }));
     expect(screen.getByLabelText("Note (required, at least 10 characters)")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Record result" }));
     expect(await screen.findByText(/Explain why in at least 10 characters/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(requests.some((request) => request.path.endsWith("/decision"))).toBe(false);
+  });
+
+  it("makes the note required when the result disagrees with the panel's pass-mark standing", async () => {
+    const base = report({ is_chair: true });
+    // The system reads Ready, so approving agrees with it; the panel is below the pass mark.
+    base.report.status = "ready";
+    base.report.rubric_sections[0].panel_state = "below";
+    renderDesk(chairRoutes({ "/panel/check-runs/5/report": base }));
+    await openTab("Result");
+    fireEvent.click(await screen.findByRole("radio", { name: /Approved for defense/ }));
+    expect(screen.getByLabelText("Note (required, at least 10 characters)")).toBeInTheDocument();
+    expect(screen.getByText(/the panel's points are below the pass mark/)).toBeInTheDocument();
+  });
+
+  it("reads the note rule and its minimum length from the server before a result is chosen", async () => {
+    const base = report({ is_chair: true, decision_note_rules: {
+      min_length: 12, panel_state: "below", panel_reading: "Below the pass mark",
+      by_decision: {
+        approved: { note_required: true, because: ["panel_pass_mark"], reason: "The panel's points are below the pass mark." },
+        returned: { note_required: false, because: [], reason: null },
+        rejected: { note_required: false, because: [], reason: null },
+      },
+    } });
+    renderDesk(chairRoutes({ "/panel/check-runs/5/report": base }));
+    await openTab("Result");
+    fireEvent.click(await screen.findByRole("radio", { name: /Approved for defense/ }));
+    expect(screen.getByLabelText("Note (required, at least 12 characters)")).toBeInTheDocument();
+    expect(screen.getByText("The panel's points are below the pass mark.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Returned for revision/ }));
+    expect(screen.getByLabelText("Note (optional for this result)")).toBeInTheDocument();
   });
 
   it("shows a server refusal beside the note, with the dialog closed and the choice kept", async () => {

@@ -2,7 +2,7 @@ import { ApiError } from "../api/client";
 // Words and small rules the panelist desk shares (V-116). A state is always
 // an icon and a word, never a colour alone, and a finding is described as a
 // possible inconsistency, never as something a student did.
-import type { PanelistFlagOut, PanelPassState } from "../api/types";
+import type { Decision, PanelistFlagOut, PanelistNoteRules, PanelPassState } from "../api/types";
 import type { SignalIconName } from "../ui/icons";
 import type { StatusChipTone } from "../ui/StatusChip";
 
@@ -69,7 +69,39 @@ const NEEDS_REASON: Readonly<Record<string, readonly string[]>> = {
   rejected: ["ready", "needs_review"],
 };
 
-export function resultNeedsReason(decision: string, systemStatus: string | null | undefined): boolean {
-  if (!systemStatus) return false;
-  return NEEDS_REASON[decision]?.includes(systemStatus) ?? false;
+export interface NoteRule {
+  required: boolean;
+  /** Why, in a sentence, when it is required. */
+  reason: string | null;
+}
+
+type Sections = readonly { panel_state?: PanelPassState | null }[];
+
+/** Where the panel's own points stand against the pass marks: below if any
+ * rubric is below, met only when every rubric is met, otherwise unknown. */
+function panelStanding(sections: Sections): "met" | "below" | null {
+  const states = sections.map((section) => section.panel_state ?? "waiting");
+  if (states.includes("below")) return "below";
+  return states.length > 0 && states.every((state) => state === "met") ? "met" : null;
+}
+
+/** Whether the note is required for a chosen result, and the shortest note
+ * the server accepts. The server states both; until it does (an older
+ * answer), the same rule is read from the system's reading and the panel's
+ * pass-mark standing. */
+export function noteRule(
+  decision: string,
+  view: { status?: string | null; rubric_sections?: Sections },
+  rules?: PanelistNoteRules | null,
+): NoteRule & { minLength: number | null } {
+  const stated = rules?.by_decision?.[decision as Decision];
+  if (stated) return { required: stated.note_required, reason: stated.reason ?? null, minLength: rules?.min_length ?? null };
+  const reasons: string[] = [];
+  if (view.status && NEEDS_REASON[decision]?.includes(view.status)) reasons.push("it differs from the system's reading");
+  const standing = panelStanding(view.rubric_sections ?? []);
+  if (decision === "approved" && standing === "below") reasons.push("the panel's points are below the pass mark");
+  if (decision === "rejected" && standing === "met") reasons.push("the panel's points meet the pass mark");
+  return reasons.length > 0
+    ? { required: true, reason: `Required because ${reasons.join(" and ")}.`, minLength: null }
+    : { required: false, reason: null, minLength: null };
 }

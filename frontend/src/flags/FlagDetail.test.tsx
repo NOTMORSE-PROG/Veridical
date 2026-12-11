@@ -146,7 +146,7 @@ describe("FlagDetailPage", () => {
     expect(screen.getByText("Not supported")).toBeInTheDocument();
     expect(screen.getByText("High severity")).toBeInTheDocument();
     expect(screen.queryByText("Agreement 100%")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "What the instructor should verify" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "What to check" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Show recorded location" })).toBeInTheDocument();
   });
 

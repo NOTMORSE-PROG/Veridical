@@ -397,7 +397,7 @@ describe("AuditLogPage", () => {
     };
     vi.stubGlobal("fetch", stubFetchByPath({ "/audit": overridden }));
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
-    expect((await screen.findAllByText("Flag overridden")).length).toBe(1);
+    expect((await screen.findAllByText("Finding dismissed")).length).toBe(1);
     expect(screen.queryAllByText("flag_overridden")).toHaveLength(0);
   });
 
@@ -434,8 +434,8 @@ describe("AuditLogPage", () => {
       stubFetchByPath({ "/audit": { items: [], total: 0, page: 1, page_size: 25 } }),
     );
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
-    expect((await screen.findAllByText("No system activity or instructor actions have been recorded yet.")).length).toBeGreaterThanOrEqual(1);
-    expect(await screen.findByText("No system activity or instructor actions have been recorded yet.", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect((await screen.findAllByText("No system activity or user actions have been recorded yet.")).length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText("No system activity or user actions have been recorded yet.", { selector: '[role="status"]' })).toBeInTheDocument();
   });
 
   it("BUG-188: opens with an instructor explanation and keeps exact data in a closed technical disclosure", async () => {
@@ -480,7 +480,7 @@ describe("AuditLogPage", () => {
       }),
     );
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
-    await screen.findAllByText("Flag overridden");
+    await screen.findAllByText("Finding dismissed");
     expect(screen.queryByText(/grading passes|0\.91/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: /^View details for entry #/ })[0]);
@@ -528,16 +528,16 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<AuditLogPage />, { route: "/audit?check_run_id=7&filter=Escalations", path: "/audit" });
     await screen.findAllByText("Criterion judgment recorded");
-    expect(screen.getByRole("button", { name: "Earlier judgments" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Older history: criterion judgments" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
     expect(new URL(String(fetchMock.mock.calls[0][0]), "http://localhost").searchParams.get("event_type")).toBe("escalation_resolved");
     fireEvent.click(screen.getByRole("button", { name: "All" }));
-    fireEvent.click(screen.getByRole("button", { name: "Earlier judgments" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Earlier judgments" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Older history: criterion judgments" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Older history: criterion judgments" })).toHaveAttribute("aria-pressed", "true"));
     expect(screen.queryByRole("button", { name: "Escalations" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Judgments on assessed criteria" }));
+    fireEvent.click(screen.getByRole("button", { name: "Older history: assessed criteria" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(call => new URL(String(call[0]), "http://localhost").searchParams.get("event_type") === "judgment_recorded")).toBe(true));
-    expect(screen.getByRole("button", { name: "Judgments on assessed criteria" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Older history: assessed criteria" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("BUG-463: the revision filter queries exact revisions, resets page and closes the previous detail", async () => {
@@ -545,9 +545,9 @@ describe("AuditLogPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<AuditLogPage />, { route: "/audit?check_run_id=7&filter=Escalations&page=2&detail=42", path: "/audit" });
     await screen.findByRole("dialog");
-    fireEvent.click(screen.getByRole("button", { name: "Judgment revisions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Older history: judgment revisions" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Judgment revisions" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Older history: judgment revisions" })).toHaveAttribute("aria-pressed", "true");
     const request = fetchMock.mock.calls.map(call => new URL(String(call[0]), "http://localhost"))
       .find(url => url.searchParams.get("event_type") === "judgment_revised");
     expect(request?.searchParams.get("check_run_id")).toBe("7");
@@ -817,7 +817,7 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
     await screen.findAllByText("AI call");
     expect(
-      screen.getByText("Trace system activity and instructor actions. VERIDICAL does not allow a history entry to be edited or deleted."),
+      screen.getByText("Trace system activity and the actions of instructors and the panel. VERIDICAL does not allow a history entry to be edited or deleted."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Audit entries cannot be edited or deleted\.?$/)).not.toBeInTheDocument();
 
@@ -834,7 +834,7 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { route: "/audit", path: "/audit" });
 
     expect(
-      (await screen.findAllByText("No system activity or instructor actions have been recorded yet.")).length,
+      (await screen.findAllByText("No system activity or user actions have been recorded yet.")).length,
     ).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("No history entries match this filter.")).not.toBeInTheDocument();
 

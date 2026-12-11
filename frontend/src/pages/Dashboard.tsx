@@ -296,6 +296,7 @@ function WorkQueueRecord({
         {row.latest_readiness
           ? <ReadinessBand status={row.latest_readiness} />
           : <span className="signal-record__not-available">Not available yet</span>}
+        {(row.latest_decision || (row.latest_check_run_status === "done" && panel !== undefined)) && <span className="signal-record__label">Panel</span>}
         {row.latest_decision ? (
           <p>Result recorded: <strong>{DECISION_LABEL[row.latest_decision]}</strong></p>
         ) : row.latest_check_run_status === "done" && panel !== undefined ? (

@@ -1110,7 +1110,7 @@ describe("rubric sections on the report (V-108)", () => {
     // The summary keeps to three things: the band, the findings and the sheets.
     expect(within(summary).queryByText("Criteria")).not.toBeInTheDocument();
     expect(within(summary).queryByText("Recorded result")).not.toBeInTheDocument();
-    const findings = within(summary).getByText("Open findings").closest("div")!;
+    const findings = within(summary).getByText("Findings").closest("div")!;
     await waitFor(() => expect(within(findings).getByText("High severity").closest(".signal-severity-band")).toHaveTextContent("High severity1"));
     expect(within(findings).getByText("Medium severity").closest(".signal-severity-band")).toHaveTextContent("Medium severity0");
     expect(within(findings).getByText("Low severity").closest(".signal-severity-band")).toHaveTextContent("Low severity1");

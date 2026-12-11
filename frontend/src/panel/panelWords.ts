@@ -128,6 +128,7 @@ export const SHEET_COPY = {
   sureTitle: "Suggestion",
   sureChip: "System sure",
   sureLineShort: "Filled in for you. It counts only once you confirm it.",
+  sureLineClosed: "The system suggested this level.",
   unsureTitle: "Suggestion, for reference",
   unsureChip: "Not sure",
   unsureLineShort: "Not filled in: the system was not sure, so it suggested no level. You choose the level.",

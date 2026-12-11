@@ -48,6 +48,7 @@ function useRefreshDesk(checkRunId: number) {
 export type FindingWrite =
   | { kind: "confirm"; flagId: number; note: string | null; revision: number }
   | { kind: "dismiss"; flagId: number; reason: string; revision: number }
+  | { kind: "restore"; flagId: number; reason: string; revision: number }
   | { kind: "annotate"; flagId: number; annotation: string };
 
 function findingRequest(checkRunId: number, write: FindingWrite): Promise<PanelistFindingActionOut> {
@@ -57,6 +58,8 @@ function findingRequest(checkRunId: number, write: FindingWrite): Promise<Paneli
       return api.post<PanelistFindingActionOut>(`${base}/confirm-finding`, { note: write.note, expected_revision: write.revision });
     case "dismiss":
       return api.post<PanelistFindingActionOut>(`${base}/override`, { reason: write.reason, expected_revision: write.revision });
+    case "restore":
+      return api.post<PanelistFindingActionOut>(`${base}/restore`, { reason: write.reason, expected_revision: write.revision });
     case "annotate":
       return api.post<PanelistFindingActionOut>(`${base}/annotate`, { annotation: write.annotation });
   }

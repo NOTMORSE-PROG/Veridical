@@ -6,8 +6,9 @@
 // and findings are frozen until the chair reopens it.
 import { type FormEvent, forwardRef, useEffect, useId, useRef, useState } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { Decision, PanelistChairComparisonOut, PanelistReportOut, PanelistResultRecord, PanelSheetOut } from "../api/types";
+import type { Decision, PanelistChairComparisonOut, PanelistFlagOut, PanelistReportOut, PanelistResultRecord, PanelSheetOut } from "../api/types";
 import { INSTRUCTOR_NOTE_MAX_LENGTH, RESOLUTION_REASON_MIN_LENGTH } from "../config/ui";
+import { CHECK_KIND_SHORT_LABEL, humanize } from "../domain/checkKind";
 import { DECISION_LABEL, DECISION_TONE } from "../domain/decisionTone";
 import { formatDateTime } from "../domain/localDate";
 import { passMarkText } from "../rubric/rubricFacts";
@@ -22,9 +23,8 @@ import { StatusChip } from "../ui/StatusChip";
 import { entryFor, isIn, totalFor } from "../panel/comparisonView";
 import { points } from "../panel/panelWords";
 import { ratingOutOf100 } from "../panel/panelVisuals";
-import { PASS_STATE_LOOK, resultNeedsReason, writeRefusal } from "./desk";
+import { PASS_STATE_LOOK, noteRule, writeRefusal } from "./desk";
 import { useChairComparison, useRecordResult, useReopenResult } from "./useDesk";
-import { READINESS_LABEL } from "../domain/readinessTone";
 
 const DECISION_CHOICES: readonly { decision: Decision; description: string }[] = [
   { decision: "approved", description: "The group may proceed to defense." },
@@ -146,6 +146,35 @@ function SystemReading({ report }: { report: PanelistReportOut["report"] }) {
   );
 }
 
+/** Where the panel's findings stand, by check, before the chair records. */
+function FindingsSummary({ flags }: { flags: readonly PanelistFlagOut[] }) {
+  if (flags.length === 0) return null;
+  const rows = new Map<string, { confirmed: number; dismissed: number; open: number }>();
+  for (const flag of flags) {
+    const row = rows.get(flag.check_kind) ?? { confirmed: 0, dismissed: 0, open: 0 };
+    if (flag.finding_confirmed) row.confirmed += 1;
+    else if (flag.overridden) row.dismissed += 1;
+    else row.open += 1;
+    rows.set(flag.check_kind, row);
+  }
+  const total = (key: "confirmed" | "dismissed" | "open") => [...rows.values()].reduce((sum, row) => sum + row[key], 0);
+  return (
+    <section className="signal-panelist-result__block" aria-labelledby="panelist-result-findings">
+      <h3 id="panelist-result-findings">Findings</h3>
+      <p className="signal-vis-chips">
+        <StatusChip tone="info" icon="check-circle">{total("confirmed")} confirmed</StatusChip>
+        <StatusChip tone="neutral" icon="minus">{total("dismissed")} dismissed</StatusChip>
+        <StatusChip tone={total("open") > 0 ? "warning" : "success"} icon={total("open") > 0 ? "clock" : "check"}>{total("open")} open</StatusChip>
+      </p>
+      <ul className="signal-panelist-findings-summary">
+        {[...rows.entries()].map(([kind, row]) => (
+          <li key={kind}><strong>{CHECK_KIND_SHORT_LABEL[kind] ?? humanize(kind)}</strong>: {row.confirmed} confirmed, {row.dismissed} dismissed, {row.open} open</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function MissingWarning({ comparison }: { comparison: PanelistChairComparisonOut }) {
   const missing = comparison.panelists.filter((seat) => seat.on_panel && !isIn(seat));
   if (missing.length === 0) return null;
@@ -225,8 +254,8 @@ function ReopenDialog({ checkRunId, revision, onClose }: { checkRunId: number; r
   );
 }
 
-function DecisionForm({ enabled, revision, checkRunId, systemStatus, whyId, onRecorded }: {
-  enabled: boolean; revision: number | null; checkRunId: number; systemStatus?: string | null; whyId?: string; onRecorded?: () => void;
+function DecisionForm({ enabled, revision, checkRunId, view, rules, whyId, onRecorded }: {
+  enabled: boolean; revision: number | null; checkRunId: number; view?: PanelistReportOut["report"]; rules?: PanelistReportOut["decision_note_rules"]; whyId?: string; onRecorded?: () => void;
 }) {
   const record = useRecordResult(checkRunId);
   const [decision, setDecision] = useState<Decision | null>(null);
@@ -239,14 +268,16 @@ function DecisionForm({ enabled, revision, checkRunId, systemStatus, whyId, onRe
   const noteId = useId();
   const errorId = useId();
   const ready = enabled && decision !== null && revision !== null;
-  const needsReason = decision !== null && resultNeedsReason(decision, systemStatus);
-  const reading = systemStatus ? READINESS_LABEL[systemStatus as keyof typeof READINESS_LABEL] ?? systemStatus : null;
-  const tooShort = note.trim().length < RESOLUTION_REASON_MIN_LENGTH;
+  const rule = decision !== null && view ? noteRule(decision, view, rules) : null;
+  const needsReason = rule?.required ?? false;
+  // The server states the shortest note; until it does, the shared setting stands in.
+  const minLength = rules?.min_length ?? RESOLUTION_REASON_MIN_LENGTH;
+  const tooShort = note.trim().length < minLength;
 
   function ask() {
     if (!ready) return;
     if (needsReason && tooShort) {
-      setNoteError(`Explain why in at least ${RESOLUTION_REASON_MIN_LENGTH} characters.${reading ? ` Your result differs from the system's reading, ${reading}.` : ""}`);
+      setNoteError(`Explain why in at least ${minLength} characters. ${rule?.reason ?? ""}`.trim());
       document.getElementById(noteId)?.focus();
       return;
     }
@@ -281,15 +312,16 @@ function DecisionForm({ enabled, revision, checkRunId, systemStatus, whyId, onRe
           </label>
         ))}
       </fieldset>
-      <label htmlFor={noteId}>{needsReason ? `Note (required, at least ${RESOLUTION_REASON_MIN_LENGTH} characters)` : "Note (optional)"}</label>
+      <label htmlFor={noteId}>{decision === null ? "Note" : needsReason ? `Note (required, at least ${minLength} characters)` : "Note (optional for this result)"}</label>
       <textarea id={noteId} rows={3} maxLength={INSTRUCTOR_NOTE_MAX_LENGTH} value={note} disabled={!enabled}
         aria-required={needsReason || undefined} aria-invalid={noteError ? true : undefined} aria-describedby={noteError ? errorId : undefined}
         onChange={(event) => { setNote(event.target.value); setNoteError(null); }} />
       {noteError && <p id={errorId} role="alert" className="signal-field-error">{noteError}</p>}
       <p className="signal-field-hint">
-        {needsReason
-          ? `Your result differs from the system's reading${reading ? `, ${reading}` : ""}, so the record needs your reason.`
-          : "The note is shown in the report. It is required only when your result differs from the system's reading."}
+        {decision === null
+          ? `A note is required when the result differs from the system's reading or from where the panel's points stand against the pass mark. Choose a result to see whether it is required.`
+          : needsReason ? (rule?.reason ?? "A note is required for this result.")
+            : "The note is shown in the report. It is not required for this result."}
       </p>
       {enabled && revision === null && <p className="signal-field-hint">Reload the page before recording. The current assessment could not be read.</p>}
       <div><Button variant="primary" disabled={!ready} onClick={ask}>Record result</Button></div>
@@ -355,10 +387,11 @@ export function ResultTab({ checkRunId, sheet, report, onOpenSheet }: {
       <PanelPoints sections={view.rubric_sections} />
       <SheetsSideBySide comparison={comparison.data} />
       <SystemReading report={view} />
+      <FindingsSummary flags={report.data.flags ?? []} />
       {!recorded && (
         <>
           <MissingWarning comparison={comparison.data} />
-          <DecisionForm enabled revision={revision} checkRunId={checkRunId} systemStatus={view.status ?? null} onRecorded={() => { justRecorded.current = true; }} />
+          <DecisionForm enabled revision={revision} checkRunId={checkRunId} view={view} rules={report.data.decision_note_rules} onRecorded={() => { justRecorded.current = true; }} />
         </>
       )}
       {reopening && revision !== null && <ReopenDialog checkRunId={checkRunId} revision={revision} onClose={() => setReopening(false)} />}

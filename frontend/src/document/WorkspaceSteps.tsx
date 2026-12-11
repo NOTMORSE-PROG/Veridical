@@ -19,7 +19,7 @@ export interface WorkspaceStepCounts {
 // stay numbers. A count that is not known yet is left out, never shown as 0.
 function tabItems(counts: WorkspaceStepCounts): TabItem<ReportStep>[] {
   const count: Record<ReportStep, { count?: number; countLabel?: string }> = {
-    findings: { count: counts.openFindings, countLabel: "open" },
+    findings: { count: counts.openFindings, countLabel: counts.openFindings === 1 ? "finding" : "findings" },
     grades: { count: counts.recordedGrades, countLabel: counts.recordedGrades === undefined ? undefined : counts.recordedGrades === 1 ? "grade" : "grades" },
     decision: {},
   };

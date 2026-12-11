@@ -144,11 +144,11 @@ describe("open findings by severity", () => {
     expect(openFindingSeverity(flags)).toEqual({ high: 1, med: 1, low: 1 });
   });
 
-  it("leaves out findings the instructor dismissed or confirmed", () => {
+  it("counts dismissed and confirmed findings too, so the number matches the list", () => {
     expect(openFindingSeverity([
       flag({ id: 1, severity: "high", overridden: true }),
       flag({ id: 2, severity: "med", evidence_excerpt: "B", finding_confirmed: true }),
-    ])).toEqual({ high: 0, med: 0, low: 0 });
+    ])).toEqual({ high: 1, med: 1, low: 0 });
   });
 });
 

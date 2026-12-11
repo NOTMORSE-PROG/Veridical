@@ -12,6 +12,7 @@ import { formatPoints, kindLabel, outOf100, passMarkText } from "../rubric/rubri
 import { AiSuggestionDisclosure } from "./AiSuggestion";
 import { workspaceStepPath } from "./reviewStep";
 import { RUBRIC_POINTS_SEPARATION, panelSheetsText, rubricResult } from "./rubricResult";
+import { PanelLevelsLine } from "./PanelLevelsLine";
 import { CriterionStateChip, PointsBar, PointsBarKey } from "./ReportVisuals";
 import { criterionState, rubricPoints, systemPoints } from "./reportVisualData";
 
@@ -163,6 +164,7 @@ function SectionCriteria({ section }: { section: RubricSection }) {
               <th scope="row" className="signal-points-table__criterion">
                 <span>{row.text}</span>
                 <CriterionStateChip state={criterionState(row)}>{recordedBy(row)}</CriterionStateChip>
+                <PanelLevelsLine levels={row.panel_levels} />
                 <AiSuggestionDisclosure suggestion={row.ai_suggestion} skippedReason={row.ai_suggestion_skipped_reason} level={row.level} criterionText={row.text} />
               </th>
               <td>

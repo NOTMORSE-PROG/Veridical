@@ -43,9 +43,9 @@ const FILTERS: ReadonlyArray<{ label: string; value?: string; eventType?: string
   { label: "Panel actions", eventTypePrefix: "panel_" },
   { label: "Results", value: "Results", eventTypePrefix: "report_" },
   { label: "Finding actions", eventTypePrefix: "flag_" },
-  { label: "Earlier judgments", value: "Escalations", eventType: "escalation_resolved" },
-  { label: "Judgments on assessed criteria", eventType: "judgment_recorded" },
-  { label: "Judgment revisions", eventType: "judgment_revised" },
+  { label: "Older history: criterion judgments", value: "Escalations", eventType: "escalation_resolved" },
+  { label: "Older history: assessed criteria", eventType: "judgment_recorded" },
+  { label: "Older history: judgment revisions", eventType: "judgment_revised" },
 ];
 
 const ACTOR_ROLE_WORD: Record<string, string> = { instructor: "instructor", panelist: "panel member", panel_chair: "panel chair" };
@@ -60,9 +60,13 @@ const EVENT_LABELS: Record<string, string> = {
   judgment_revised: "Criterion judgment revised",
   judgment_recorded: "Criterion judgment recorded",
   manuscript_group_selected: "Saved group assigned",
-  flag_overridden: "Flag overridden",
-  flag_annotated: "Flag annotated",
+  flag_overridden: "Finding dismissed",
+  flag_annotated: "Finding noted",
   flag_finding_confirmed: "Finding confirmed",
+  flag_reopened: "Finding restored",
+  flag_restored: "Finding restored",
+  flag_reopened_by_correction: "Finding restored",
+  flag_values_corrected: "Finding values corrected",
   rubric_parse_attempt: "Rubric parse attempt",
   rubric_issue_acknowledged: "Rubric wording kept",
   rubric_issues_annotated: "Rubric items recorded",
@@ -528,7 +532,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
     setAnnouncement(
       data.items.length === 0
         ? activeFilter.label === "All" && checkRunId === undefined
-          ? "No system activity or instructor actions have been recorded yet."
+          ? "No system activity or user actions have been recorded yet."
           : `No history entries match this filter${scope}.`
         : `Showing ${data.items.length} of ${data.total} event${data.total === 1 ? "" : "s"}${scope}.`,
     );
@@ -563,7 +567,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
     <div className="signal-route signal-page-flow signal-audit">
       <HistoryHeader current="activity" headingRef={headingRef} headingId="audit-log-heading" />
       <p className="signal-text-help">
-        Trace system activity and instructor actions. VERIDICAL does not allow a history entry to be edited or deleted.
+        Trace system activity and the actions of instructors and the panel. VERIDICAL does not allow a history entry to be edited or deleted.
       </p>
 
       {checkRunId !== undefined && (
@@ -749,7 +753,7 @@ function OwnedAuditLogPage({ owner }: { owner: AuditOwner }) {
             {data && data.items.length === 0 && (
               <div role="row"><p role="cell" aria-colspan={3} className="signal-text-help">
                 {activeFilter.label === "All" && checkRunId === undefined
-                  ? "No system activity or instructor actions have been recorded yet."
+                  ? "No system activity or user actions have been recorded yet."
                   : "No history entries match this filter."}
               </p></div>
             )}

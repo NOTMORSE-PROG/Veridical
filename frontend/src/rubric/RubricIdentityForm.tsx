@@ -44,19 +44,23 @@ function lockReason(rubric: Rubric): string | null {
 /** "= 9 of 12 points", beside the input as it is typed, so the unit "out of
  * 100" is never read without the rubric's own points it stands for. Null
  * while the value is not a pass mark, or the rubric has no points scale. */
-function passMarkPointsBeside(rubric: Pick<Rubric, "criteria" | "pass_mark" | "effective_pass_mark">, raw: string, invalid: boolean): string | null {
-  const possible = paperPointsPossible(rubric.criteria);
+function passMarkPointsBeside(rubric: Pick<Rubric, "criteria" | "pass_mark" | "effective_pass_mark" | "points_summary">, raw: string, invalid: boolean): string | null {
+  // The panel's total is the one the report and the score sheets use, so it leads when the server sends it.
+  const panelTotal = rubric.points_summary?.panel_max_points ?? 0;
+  const possible = panelTotal > 0 ? panelTotal : paperPointsPossible(rubric.criteria);
   if (invalid || possible <= 0) return null;
   const typed = raw.trim();
   const value = typed === "" ? (rubric.pass_mark == null ? rubric.effective_pass_mark : undefined) : Number(typed);
   if (value === undefined || !Number.isFinite(value)) return null;
-  return `= ${formatPoints(Math.round(possible * value) / 100)} of ${formatPoints(possible)} points`;
+  // Presentation criteria are scored by the panel, not on the paper, so say what the total covers.
+  const covers = panelTotal > 0 ? "" : rubric.criteria.some((criterion) => criterion.scope === "presentation") ? " on the paper criteria" : "";
+  return `= ${formatPoints(Math.round(possible * value) / 100)} of ${formatPoints(possible)} points${covers}`;
 }
 
 function passMarkHelp(rubric: Rubric, raw: string, invalid: boolean): string {
   const typed = raw.trim();
   if (invalid) return "Whole numbers or up to two decimals, from 1 to 100.";
-  const possible = paperPointsPossible(rubric.criteria);
+  const possible = rubric.points_summary?.panel_max_points || paperPointsPossible(rubric.criteria);
   if (typed === "") {
     return rubric.pass_mark == null && rubric.effective_pass_mark !== undefined
       ? `Uses the default. ${passMarkText(rubric.effective_pass_mark, possible)}.`
@@ -153,6 +157,7 @@ function IdentityFields({ rubric, onSaved, onEdit }: { rubric: Rubric; onSaved: 
         {/* A locked pass mark is already drawn above; the line stays for the
             field's description but is not repeated on screen. */}
         <p id={`${base}-pass-help`} className={locked ? "signal-visually-hidden" : "signal-field-hint"}>{passMarkHelp(rubric, passMark, Boolean(error))}</p>
+        {rubric.points_summary?.note && <p className="signal-field-hint">{rubric.points_summary.note}</p>}
         {attempted && error && <p id={`${base}-pass-error`} role="alert" className="signal-field__error">{error}</p>}
       </div>
       {!hasLevelledPaperCriterion(rubric.criteria) && (

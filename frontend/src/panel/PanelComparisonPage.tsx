@@ -444,7 +444,7 @@ function PassMarkBars({ section, columns, counts }: {
                 </IconChip>
               )}
             </span>
-            <PassMarkTrack size="sm" passMark={section.pass_mark} provisional={bar.key === "mean" && meanProvisional}
+            <PassMarkTrack size="sm" passMark={section.pass_mark} endLabel={points(section.max_points)} provisional={bar.key === "mean" && meanProvisional}
               value={bar.points === null ? undefined : ratingOutOf100(bar.points, bar.maxPoints)} text={bar.text} />
           </li>
         ))}

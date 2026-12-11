@@ -355,7 +355,6 @@ export function ScoreSheetPage() {
             {layout.split && <Tabs tabs={tabs} value={activeTab} onChange={setView} label="Score sheet views" idPrefix={TABS_ID} />}
             <div {...tabPanelProps(TABS_ID, activeTab === "manuscript" ? "sheet" : activeTab)} className="signal-score-sheet__panel">
               {activeTab === "comments" ? <>
-                <p className="signal-field-hint">Your comments are private to you. Other panelists cannot read them; the instructor can.</p>
                 <CommentsRail workspace={comments} headingLevel={2} />
               </>
                 : activeTab === "findings" ? <FindingsTab checkRunId={id} report={report} frozen={frozen} onShow={openEvidence} />
@@ -406,7 +405,7 @@ export function ScoreSheetPage() {
                   <section key={section.rubric_id} className="signal-score-sheet__section" aria-labelledby={`sheet-section-${section.rubric_id}`}>
                     <div className="signal-score-sheet__section-head">
                       <h3 id={`sheet-section-${section.rubric_id}`}>{section.title}</h3>
-                      <SectionPoints section={section} pending={pending} />
+                      <SectionPoints section={section} pending={pending} notSubmitted={frozen && !submitted} />
                     </div>
                     {section.entries.length === 0 && <p>No criterion in this rubric has levels, so there is nothing to score here.</p>}
                     {section.entries.map((entry) => {
@@ -428,7 +427,7 @@ export function ScoreSheetPage() {
                     })}
                   </section>
                 ))}
-                <PanelistReport checkRunId={id} report={report} sheet={data} />
+                <PanelistReport checkRunId={id} report={report} sheet={data} notSubmitted={frozen && !submitted} />
                 {submitted || frozen ? (
                   <SheetFooter>
                     <ActionLink to="/my-sheets" variant="secondary" direction="back">Back to my manuscripts</ActionLink>
@@ -609,7 +608,9 @@ function SubmitBar({ blockers, remaining, disabled, onSubmit }: {
 /** A section's points as the panelist's own: only confirmed rows count. While
  * suggestions are still unconfirmed the total that includes them is named
  * as such, never as the panelist's. */
-function SectionPoints({ section, pending }: { section: PanelSheetOut["sections"][number]; pending: ReadonlyMap<number, PendingChange> }) {
+function SectionPoints({ section, pending, notSubmitted = false }: { section: PanelSheetOut["sections"][number]; pending: ReadonlyMap<number, PendingChange>; notSubmitted?: boolean }) {
+  // A sheet that was never submitted and is now closed has no points to rate.
+  if (notSubmitted) return <div className="signal-score-sheet__points"><p>Your points: <strong>Not submitted</strong></p></div>;
   const mine = confirmedPoints(section.entries, pending);
   const unconfirmed = section.entries.filter((entry) => entry.level_name !== null && !entry.confirmed).length;
   const complete = section.entries.every((entry) => entry.level_name !== null && entry.confirmed && !pending.has(entry.criterion_id));
@@ -712,7 +713,7 @@ function sheetSectionFor(section: ReportSection, sheet: PanelSheetOut): SheetSec
     ?? sheet.sections.find((item) => item.title === section.title);
 }
 
-function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; report: ReturnType<typeof usePanelistReport>; sheet: PanelSheetOut }) {
+function PanelistReport({ checkRunId, report, sheet, notSubmitted = false }: { checkRunId: number; report: ReturnType<typeof usePanelistReport>; sheet: PanelSheetOut; notSubmitted?: boolean }) {
   return (
     <Disclosure summary="The system's reading of this manuscript (read only)" variant="boxed" className="signal-score-sheet__report">
       {report.isPending ? <Skeleton label="Loading the report" lines={3} />
@@ -739,7 +740,7 @@ function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; rep
           <div className="signal-group-flow" data-check-run={checkRunId}>
             <p className="signal-field-hint">The system's reading is only a suggestion; your sheet is your own scoring. They are shown side by side and never combined. The panel's points come from the submitted sheets.</p>
             {report.data.report.rubric_sections.map((section) => (
-              <ReportSectionCompare key={section.position} section={section} sheetSection={sheetSectionFor(section, sheet)} />
+              <ReportSectionCompare key={section.position} section={section} sheetSection={notSubmitted ? undefined : sheetSectionFor(section, sheet)} notSubmitted={notSubmitted} />
             ))}
           </div>
         )}
@@ -752,7 +753,7 @@ function PanelistReport({ checkRunId, report, sheet }: { checkRunId: number; rep
  * each criterion with the system's level and the panelist's level side by
  * side. A criterion with no system level says so in a chip instead of
  * leaving a blank. */
-function ReportSectionCompare({ section, sheetSection }: { section: ReportSection; sheetSection: SheetSection | undefined }) {
+function ReportSectionCompare({ section, sheetSection, notSubmitted = false }: { section: ReportSection; sheetSection: SheetSection | undefined; notSubmitted?: boolean }) {
   const reportPoints = section.achieved_points ?? null;
   const max = section.max_points ?? sheetSection?.max_points ?? null;
   // The system's own points are a suggestion, not a result, so the bar is
@@ -783,6 +784,12 @@ function ReportSectionCompare({ section, sheetSection }: { section: ReportSectio
               <PassMarkTrack size="sm" passMark={section.pass_mark} value={reportPoints === null ? undefined : ratingOutOf100(reportPoints, max)}
                 text={reportPoints === null ? "No points on the report yet"
                   : <PassPositionText value={reportPoints} passMark={section.pass_mark} maxPoints={max} lead={reportWord} unconfirmed={unconfirmed} />} />
+            </li>
+          )}
+          {notSubmitted && (
+            <li className="signal-vis-pass-bars__row">
+              <span className="signal-vis-person"><strong>Your sheet</strong></span>
+              <span>Not submitted</span>
             </li>
           )}
           {sheetSection && (

@@ -1919,36 +1919,16 @@
     list-style: none;
   }
 
-  .signal-version-history ol::before {
-    content: "";
-    position: absolute;
-    inset-block: var(--signal-version-rail-offset);
-    inset-inline-start: var(--signal-version-rail-offset);
-    width: var(--signal-border-emphasis);
-    background: var(--color-signal-border-strong);
-  }
-
   .signal-version-history li {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--signal-version-actions-width);
     align-items: center;
     gap: var(--signal-space-5);
-    margin-inline-start: var(--signal-space-8);
     border: var(--signal-border-hairline) solid var(--color-signal-border);
     border-radius: var(--signal-radius-control);
     padding: var(--signal-space-4) var(--signal-space-5);
     background: var(--color-signal-surface);
-  }
-
-  .signal-version-history__node {
-    position: absolute;
-    inset-inline-start: calc((var(--signal-space-8) + var(--signal-version-rail-offset)) * -1);
-    width: var(--signal-version-node-size);
-    height: var(--signal-version-node-size);
-    border: var(--signal-border-emphasis) solid var(--color-signal-foundation);
-    border-radius: var(--signal-radius-pill);
-    background: var(--color-signal-brand);
   }
 
   .signal-version-history__summary p {
@@ -6940,10 +6920,6 @@
       gap: var(--signal-space-3);
       margin-inline-start: var(--signal-space-6);
       padding: var(--signal-space-4);
-    }
-
-    .signal-version-history__node {
-      inset-inline-start: calc((var(--signal-space-6) + var(--signal-version-rail-offset)) * -1);
     }
 
     .signal-version-history__actions {
@@ -12056,6 +12032,11 @@
   .signal-comment-aside--active .signal-comment-aside__add {
     border-width: var(--signal-border-emphasis);
     font-weight: var(--signal-weight-semibold);
+  }
+  [data-source-target="true"] {
+    outline: var(--signal-border-emphasis) solid var(--signal-evidence-location-border);
+    outline-offset: var(--signal-space-1);
+    background: var(--signal-evidence-selected-surface);
   }
   .signal-comment-paragraph {
     outline: var(--signal-border-emphasis) dashed var(--signal-evidence-location-border);

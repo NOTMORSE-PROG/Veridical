@@ -65,7 +65,7 @@ function AiSuggestionPanel({ entry, onOpenEvidence, useSuggestion, editable }: {
       </div>
       {/* Plain ink, not the suggestion panel's yellow uppercase eyebrow, which
           read at about 1.4:1 on this background and shouted a full sentence. */}
-      <p className="signal-ai-suggestion__unsure">{injection ? (editable ? SHEET_COPY.unsureInjectionShort : SHEET_COPY.unsureInjectionClosed) : unsure ? (editable ? SHEET_COPY.unsureLineShort : SHEET_COPY.unsureLineClosed) : SHEET_COPY.sureLineShort}</p>
+      <p className="signal-ai-suggestion__unsure">{injection ? (editable ? SHEET_COPY.unsureInjectionShort : SHEET_COPY.unsureInjectionClosed) : unsure ? (editable ? SHEET_COPY.unsureLineShort : SHEET_COPY.unsureLineClosed) : (editable ? SHEET_COPY.sureLineShort : SHEET_COPY.sureLineClosed)}</p>
       <Disclosure summary="Why this suggestion" summaryLabel={`Why this suggestion: ${entry.text}`}>
         <div className="signal-copy-flow">
           <p className="signal-ai-suggestion__label">{explanation?.label?.trim() || SUGGESTION_LABEL}</p>

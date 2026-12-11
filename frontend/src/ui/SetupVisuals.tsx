@@ -108,7 +108,7 @@ export function IconChip({ icon, tone = "neutral", label, className, children }:
  * the D-038 form ("Pass mark: 75 out of 100 (9 of 12 points)") and is what
  * a screen reader gets; the track itself is a picture of it.
  */
-export function PassMarkTrack({ passMark, value, text, size = "md", provisional = false, className }: {
+export function PassMarkTrack({ passMark, value, text, size = "md", provisional = false, className, endLabel = "100" }: {
   passMark: number;
   // The rating reached, on the same scale of 100. Left out for a bare pass mark.
   value?: number;
@@ -118,6 +118,8 @@ export function PassMarkTrack({ passMark, value, text, size = "md", provisional 
   // fill is drawn as a dashed outline, so it does not read as a settled bar.
   provisional?: boolean;
   className?: string;
+  // The number at the right end. The rail is always drawn on a scale of 100; name the points when the rubric is out of fewer.
+  endLabel?: ReactNode;
 }) {
   return (
     <span className={cx("signal-vis-track", size === "sm" && "signal-vis-track--sm", provisional && "signal-vis-track--provisional", className)}>
@@ -130,7 +132,7 @@ export function PassMarkTrack({ passMark, value, text, size = "md", provisional 
           )}
           <line className="signal-vis-track__tick" x1={scalePosition(passMark)} x2={scalePosition(passMark)} y1="0" y2="100%" />
         </svg>
-        <span className="signal-vis-track__end">100</span>
+        <span className="signal-vis-track__end">{endLabel}</span>
       </span>
       <span className="signal-vis-track__text">{text}</span>
     </span>

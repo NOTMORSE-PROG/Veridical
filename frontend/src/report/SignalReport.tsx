@@ -228,7 +228,7 @@ export function SignalReportPage() {
               </Disclosure>}
             </div>
             <dl className="signal-rv-summary__facts">
-              <SummaryFact label="Open findings">
+              <SummaryFact label="Findings">
                 {/* Counted the way the Findings filters count them, once the list has loaded. */}
                 {severity ? <span className="signal-rv-severity-row">
                   <SeverityBand severity="high" count={severity.high} />

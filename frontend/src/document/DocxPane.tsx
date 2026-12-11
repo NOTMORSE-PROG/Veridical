@@ -6,6 +6,7 @@ import { SourceViewDetails } from "./SourceViewDetails";
 // implementations of one idea, not two diverging ones -- DOCX has no page
 // concept, so "jump to the right page" collapses to "scroll to the right
 // paragraph," which needs no render race to guard against at all.
+import { SOURCE_TARGET_HIGHLIGHT_MS } from "../config/ui";
 import { useId, useEffect, useRef, useState } from "react";
 import type { DocumentImageOut, DocumentParagraphOut, DocumentTableOut, FlagRegionOut, FlagSummaryOut, NativeMathSourceOut } from "../api/types";
 import { NativeMathPieces, NativeMathInventoryNote, nativeMathInventoryLabel } from "./NativeMathSource";
@@ -121,6 +122,9 @@ export function DocxPane({
     const target = paperRef.current?.querySelector<HTMLElement>(`[data-source-paragraph="${requestedParagraph}"]`);
     if (!target) return;
     placement.pending = false;
+    // Scrolling alone is easy to lose in a long page, so the paragraph is also marked for a moment.
+    target.setAttribute("data-source-target", "true");
+    window.setTimeout(() => target.removeAttribute("data-source-target"), SOURCE_TARGET_HIGHLIGHT_MS);
     if (onPlaceRequestedParagraph) {
       placement.ownership.dispose();
       onPlaceRequestedParagraph(target);

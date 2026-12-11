@@ -24,7 +24,7 @@ import { markFlagViewed, useViewedFlagIds } from "../domain/flagViewed";
 import { COMPARISON_LEAD_COPY, COMPARISON_LEAD_HEADING_ID, comparisonLeadFilter, comparisonLeadIdentity, isOptionalComparisonLead } from "../domain/comparisonLeadIdentity";
 import { ComparisonLeadList } from "../report/ComparisonLeadList";
 import { comparisonLeadCollection, type ComparisonLeadCollection } from "../report/comparisonLeadCollection";
-import { IntegrityModuleNavigation, IntegrityModuleSummary, selectedIntegrityModule } from "../report/IntegrityModules";
+import { INTEGRITY_MODULES, IntegrityModuleNavigation, IntegrityModuleSummary, selectedIntegrityModule } from "../report/IntegrityModules";
 import { StatisticalCheckScope } from "../report/StatisticalCheckScope";
 import { OriginalityScope } from "../report/OriginalityScope";
 import { useFlag } from "../flags/useFlag";
@@ -53,6 +53,7 @@ import { clearRouteReturnFocus, pendingRouteReturnElement, rememberRouteReturnFo
 import { criterionRecordId, revealCriterionRecord, SAVED_CRITERION_PARAM } from "../report/savedJudgment";
 import { claimFocusContinuation, type FocusContinuation } from "../routing/focusContinuation";
 import { ActionLink } from "../ui/ActionLink";
+import { reportResult } from "../domain/panelStatus";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -70,7 +71,6 @@ import { buildProcessSteps, panelProcessFacts } from "../domain/processSteps";
 import { CommentsRail } from "../panel/comments/CommentsRail";
 import { useCommentWorkspace } from "../panel/comments/useCommentWorkspace";
 import { PanelStatusPanel } from "../report/PanelStatusPanel";
-import { PanelScoresPanel } from "../report/PanelScoresPanel";
 import { RubricPointsPanel } from "../report/RubricSections";
 import { appliedRubricsText, rubricNameByCriterion } from "../rubric/rubricFacts";
 import { useSelectedSourceReveal } from "./useSelectedSourceReveal";
@@ -144,12 +144,12 @@ function commentAuthorParam(value: string | null): number | undefined {
 }
 
 function parseFilter(value: string | null): ReviewFilter {
-  return value === "resolved" || value === "all" ? value : "open";
+  return value === "resolved" || value === "open" ? value : "all";
 }
 
 function findingTitle(finding: ReviewFinding): string {
   const flag = finding.representative;
-  return problemLabel(flag.problem_kind) ?? flag.criterion_text ?? checkKindMeta(flag.check_kind).title;
+  return flag.title ?? problemLabel(flag.problem_kind) ?? flag.criterion_text ?? checkKindMeta(flag.check_kind).title;
 }
 
 function regionForFinding(finding: ReviewFinding, regions: FlagRegionOut[]): FlagRegionOut | null {
@@ -449,7 +449,7 @@ function SelectedFindingEvidence({ comparisonHost, comparisonVisible, finding, f
         {recordedReasoning && <p>{recordedReasoning}</p>}
         <p className="signal-field-hint">This is the system's explanation. You decide whether it holds.</p>
       </section>}
-      {!wholeComparisonWithoutPair && <section aria-labelledby="verify-heading" className="signal-document-detail-section signal-document-detail-section--verify"><h3 id="verify-heading">What the instructor should verify</h3><p>{verificationPrompt}</p></section>}
+      {!wholeComparisonWithoutPair && <section aria-labelledby="verify-heading" className="signal-document-detail-section signal-document-detail-section--verify"><h3 id="verify-heading">What to check</h3><p>{verificationPrompt}</p></section>}
       {optional && (!pValueFinding || flag.p_value_comparison) && <details className="signal-document-recorded-reasoning"><summary>{flag.citation_metadata_review_warning ? "Original recorded explanation and technical details" : "Recorded reasoning and technical details"}</summary>
         {optional && <dl className="signal-document-finding-facts">
           <div><dt>Check</dt><dd>{kindMeta.eyebrow}</dd></div>
@@ -507,7 +507,7 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
               rules, says so above itself. */}
           {(readFailed || unconfirmedAutomaticRuleRows(report.results).length > 0) && <p className="signal-text-overline">{readFailed ? "Last loaded system readiness" : "Saved readiness band"}</p>}
           <ReadinessBandLarge status={report.status} />
-          <p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity findings."}</p>
+          {!reportResult(report) && <p>{report.reason ?? "This band comes from the recorded criterion outcomes and integrity findings."}</p>}
           <RuleScopeSummary rows={report.results} checkRunId={report.check_run_id} />
           <Disclosure summary="What this band is based on">
             <div className="signal-copy-flow">
@@ -518,8 +518,7 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
         </Panel>
         {/* Each rubric's own points: a separate panel from the band (D-038). */}
         <RubricPointsPanel sections={report.rubric_sections ?? []} />
-        <PanelScoresPanel summary={report.panel_summary} checkRunId={report.check_run_id} />
-        <Panel title="What is still open" headingId="decision-summary-heading" headingLevel={2} flow="copy">
+        {!reportResult(report) && <Panel title="What is still open" headingId="decision-summary-heading" headingLevel={2} flow="copy">
           {/* A tick where nothing is left, a note where something is still open for the panel. */}
           <Checklist label="What is still open">
             <ChecklistItem state={report.pending_review_count > 0 ? "note" : "done"} label="Criteria left for the panel" value={report.pending_review_count}
@@ -530,10 +529,10 @@ function ReadinessDecision({ checkRunId, step, report: loadedReport, pending, er
               action={<ActionLink to={`/report/${report.check_run_id}?section=limits`} variant="quiet">View limits</ActionLink>} />
             {report.panel_summary && <ChecklistItem state={report.panel_summary.submitted < report.panel_summary.assigned ? "note" : "done"} label="Panel score sheets"
               value={`${report.panel_summary.submitted} of ${report.panel_summary.assigned} in`}
-              action={<ActionLink to={`/panel/checks/${report.check_run_id}`} variant="quiet">Open panel comparison</ActionLink>} />}
+              />}
           </Checklist>
-        </Panel>
-        <PanelStatusPanel report={report} />
+        </Panel>}
+        <PanelStatusPanel report={report} showBand={false} />
       </div>}
     </div>
   );
@@ -729,7 +728,7 @@ export function SignalDocumentViewerPage() {
   // The findings list under the check tiles can be closed; choosing a check
   // opens it again.
   const [findingsListClosed, setFindingsListClosed] = useState(false);
-  const selectedModule = selectedIntegrityModule(selectedFinding?.representative.check_kind ?? searchParams.get("module") ?? findings[0]?.representative.check_kind ?? null);
+  const selectedModule = selectedIntegrityModule(selectedFinding?.representative.check_kind ?? searchParams.get("module") ?? INTEGRITY_MODULES.find((module) => otherFindings.some((finding) => finding.representative.check_kind === module.kind))?.kind ?? findings[0]?.representative.check_kind ?? null);
   const moduleFindings = otherFindings.filter(finding => finding.representative.check_kind === selectedModule);
   const selectedComparison = Boolean(selectedFinding && isOptionalComparisonLead(selectedFinding.representative));
 
@@ -1282,7 +1281,7 @@ export function SignalDocumentViewerPage() {
               </div>
               <aside ref={inspectorRef} tabIndex={-1} id="review-panel" role="tabpanel" aria-labelledby="review-tab" data-active={activeTab === "review"} className="signal-document-inspector">
                 <WorkspaceStepNavigation current={step} onSelect={goToStep} counts={{
-                  openFindings: openFindingCount,
+                  openFindings: flags ? otherFindings.length : undefined,
                   recordedGrades: stepReport?.results.filter((row) => row.outcome !== "escalated").length }}
                   comments={{ count: commentWorkspace.query.data ? commentWorkspace.comments.length : undefined, selected: commentsOpen, onSelect: openComments }} />
                 {/* Lists only: an open criterion or finding keeps the pane for itself. */}

@@ -10,7 +10,7 @@ const SHARED_EVENTS: ReadonlySet<string> = new Set([
   "flag_overridden", "flag_annotated", "flag_finding_confirmed", "citation_source_confirmed",
   // A corrected statistic is typed by the person correcting it; when the
   // recheck reopens a finding it is still their correction that did it.
-  "flag_values_corrected", "flag_reopened_by_correction",
+  "flag_values_corrected", "flag_reopened_by_correction", "flag_restored",
   "report_decided", "report_reopened",
 ]);
 const INSTRUCTOR_EVENTS: ReadonlySet<string> = new Set([
